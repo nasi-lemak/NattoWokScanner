@@ -65,6 +65,11 @@ fn window_of(t: DateTime<Local>) -> (Window, NaiveDate) {
     (w, date)
 }
 
+/// Whether two times fall in the same time window of the same day.
+pub fn same_window(a: DateTime<Utc>, b: DateTime<Utc>) -> bool {
+    window_of(a.with_timezone(&Local)) == window_of(b.with_timezone(&Local))
+}
+
 /// Which windows get a scheduled test on a given day: evenings (the busy
 /// time) whenever possible, the others in rotation.
 pub fn windows_for_day(per_day: u8, date: NaiveDate) -> Vec<Window> {
@@ -313,6 +318,8 @@ mod tests {
         assert!(due(late, 4, &[]));
         assert!(!due(late, 4, &[result(local(20, 19), 100.0)]));
         assert!(!due(late, 0, &[]));
+        assert!(same_window(local(20, 23), local(21, 2)), "one night spans midnight");
+        assert!(!same_window(local(20, 9), local(20, 13)));
         // A night test at 02:00 counts for the night that began the evening before.
         let night = local(21, 5);
         assert!(!due(night, 4, &[result(local(20, 23), 100.0)]));

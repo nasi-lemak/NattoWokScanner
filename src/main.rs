@@ -1253,6 +1253,10 @@ async fn run(cli: Cli) -> Result<()> {
             std::fs::write(&tmp, oui::encode_table(&rows)?)?;
             std::fs::rename(&tmp, &path)?;
             println!("Updated: {} manufacturers (was: {before}). Saved to {}", rows.len(), path.display());
+            println!(
+                "{}",
+                paint.dim("A dashboard or background service that's already running uses it after it restarts.")
+            );
             Ok(())
         }
         #[cfg(not(feature = "tls"))]
@@ -1283,7 +1287,10 @@ async fn run(cli: Cli) -> Result<()> {
                 catalog.flaws.len(),
                 path.display()
             );
-            println!("{}", paint.dim("Run a scan to check your devices against it."));
+            println!(
+                "{}",
+                paint.dim("Scans use it from now on. A dashboard or background service that's already running uses it after it restarts.")
+            );
             Ok(())
         }
         Command::Info { json } => {
@@ -1547,7 +1554,7 @@ fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
     println!("  {}\n", paint.bold(&headline));
     if check.isolated {
         println!(
-            "  {} No other devices are visible. Hotel and guest Wi-Fi often hide devices from each other,\n    so a camera on it wouldn't show up either. Rely on the checks below.\n",
+            "  {} No other devices are visible. Either nothing else is switched on, or the network hides devices\n    from each other (common on hotel and guest Wi-Fi), and then a camera wouldn't show up either.\n    Do the checks below.\n",
             paint.yellow("!")
         );
     }

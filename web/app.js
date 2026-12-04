@@ -868,7 +868,7 @@ function renderRoom(d) {
   const tone = likely.length ? "fail" : unsure.length || check.hotspots.length || check.isolated ? "warn" : "pass";
   const seen = check.devices.length;
   const sub = `On “${esc(check.network)}” · checked ${esc(ago(check.checked_at))} · ${seen} other device${seen === 1 ? "" : "s"} seen`;
-  const isolated = check.isolated ? `<div class="check"><p><strong>This network hides devices from each other.</strong> Hotel and guest Wi-Fi often do, so a camera on it wouldn't show up either. Rely on the checks by hand below.</p></div>` : "";
+  const isolated = check.isolated ? `<div class="check"><p><strong>Nothing found except the router.</strong> Either nothing else is switched on, or this network hides devices from each other (common on hotel and guest Wi-Fi), and then a camera on it wouldn't show up either. Do the checks by hand below.</p></div>` : "";
   const gone = check.gone.length ? `<div class="check gone"><p><strong>Gone since the last check:</strong> ${check.gone.map((x) => esc(x.name)).join(", ")}. If you just unplugged something, that's what it was.</p></div>` : "";
   const hotspots = check.hotspots.length ? `<div class="finding medium">
       <h3>Wi-Fi networks named like a camera's own hotspot <span class="badge warn">have a look</span></h3>

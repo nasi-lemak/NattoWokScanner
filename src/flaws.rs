@@ -178,12 +178,16 @@ fn has_model(hay: &str, token: &str) -> bool {
 /// The flaws that apply to a device: (matched by model, the model name
 /// matched) and those matched by brand and type alone.
 pub fn matching<'a>(d: &Device, catalog: &'a Catalog) -> (Vec<(&'a Flaw, String)>, Vec<&'a Flaw>) {
-    let maker = norm(&format!(
+    // Whole words of the maker's name, hyphens dropped ("TP-LINK" -> "TPLINK"),
+    // matched at the start so "ASUSTek" is ASUS but "Pegasus" isn't.
+    let maker = format!(
         "{} {}",
         d.vendor.as_deref().unwrap_or_default(),
         d.upnp.as_ref().and_then(|u| u.manufacturer.as_deref()).unwrap_or_default()
-    ));
-    let brand = BRANDS.iter().find(|(_, aliases, ..)| aliases.iter().any(|a| maker.contains(a)));
+    );
+    let words: Vec<String> =
+        maker.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).map(norm).filter(|w| !w.is_empty()).collect();
+    let brand = BRANDS.iter().find(|(_, aliases, ..)| aliases.iter().any(|a| words.iter().any(|w| w.starts_with(a))));
     let Some((brand, _, kind, family)) = brand else { return (Vec::new(), Vec::new()) };
     let mut texts: Vec<&str> = Vec::new();
     texts.extend(d.model.as_deref());
@@ -358,6 +362,12 @@ mod tests {
             "{}",
             f[0].explanation
         );
+
+        // A maker whose name merely contains a brand isn't that brand.
+        let mut pegasus = archer.clone();
+        pegasus.vendor = Some("Pegasus Technologies".into());
+        pegasus.upnp = Some(UpnpInfo { model: Some("RT-AX55".into()), ..Default::default() });
+        assert!(findings_with(&pegasus, &c).is_empty());
 
         // Same model name, different brand: no match.
         let mut other = archer.clone();

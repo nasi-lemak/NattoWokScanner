@@ -343,7 +343,7 @@ pub fn headline(check: &RoomCheck) -> String {
     let plural = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
     match (likely, unsure) {
         (0, 0) if check.isolated => {
-            "This network hides devices from each other, so it can't show cameras on it".to_string()
+            "Nothing found except the router: either nothing else is on, or this network hides devices".to_string()
         }
         (0, 0) => "No cameras found on this network".to_string(),
         (0, u) => format!("No obvious cameras, but {} to look at", plural(u, "thing", "things")),

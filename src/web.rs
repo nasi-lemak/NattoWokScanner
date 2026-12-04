@@ -487,10 +487,31 @@ fn next_scan_due(state: &AppState, cur: &Current, settings: &Settings) -> Option
     Some(last + chrono::Duration::minutes(i64::from(settings.auto_scan_minutes)))
 }
 
+/// The network this computer is on right now, identified by its router's
+/// hardware address. `None` when that isn't known (no connection, or the
+/// router isn't in the neighbor table), rather than a guess.
+fn live_key(state: &AppState) -> Option<String> {
+    let info = netinfo::detect(state.scan_opts.interface.as_deref(), None).ok()?;
+    info.gateway_mac.as_ref()?;
+    Some(state.workspace.key_for(Some(&info)))
+}
+
+/// Switches the dashboard to the network this computer moved to, so
+/// devices, coverage, outages and speed results are those of where it is.
+fn follow_network(state: &AppState) {
+    let Some(key) = live_key(state) else { return };
+    let mut cur = state.current.lock().unwrap();
+    if cur.key != key {
+        let inv = Inventory::load(&state.workspace.dir(&key)).unwrap_or_default();
+        *cur = Current::new(&state.workspace, key, inv);
+    }
+}
+
 /// Runs automatic scans on schedule for as long as the server is up.
 async fn auto_scan_loop(state: Shared) {
     loop {
         tokio::time::sleep(Duration::from_secs(20)).await;
+        follow_network(&state);
         // Picks up `nattowok phone` and address changes.
         sync_phone(&state).await;
         let settings = settings(&state).clone();
@@ -759,18 +780,29 @@ fn speed_results_here(state: &AppState, key: &str) -> Vec<speedtest::SpeedResult
 /// were turned on for.
 #[cfg(feature = "tls")]
 async fn speed_schedule_loop(state: Shared) {
+    // One attempt per time window: a test that fails partway isn't retried
+    // every minute (each attempt can move hundreds of megabytes).
+    let mut last_attempt: Option<DateTime<Utc>> = None;
     loop {
         tokio::time::sleep(Duration::from_secs(60)).await;
         let s = settings(&state).clone();
         if s.speed_tests_per_day == 0 {
             continue;
         }
-        let key = current(&state).key.clone();
+        // Checked against the router actually in use now, never a remembered
+        // network, so a phone hotspot is never tested.
+        let Some(key) = live_key(&state) else { continue };
         if s.speed_test_network.as_deref() != Some(key.as_str()) || state.outage_live.lock().unwrap().down.is_some() {
             continue;
         }
-        if crate::plan::due(Utc::now(), s.speed_tests_per_day, &speed_results_here(&state, &key)) {
-            let _ = spawn_speedtest(state.clone(), true);
+        let now = Utc::now();
+        if last_attempt.is_some_and(|t| crate::plan::same_window(t, now)) {
+            continue;
+        }
+        if crate::plan::due(now, s.speed_tests_per_day, &speed_results_here(&state, &key))
+            && spawn_speedtest(state.clone(), true).is_ok()
+        {
+            last_attempt = Some(now);
         }
     }
 }

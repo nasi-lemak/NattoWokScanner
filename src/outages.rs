@@ -117,6 +117,10 @@ pub struct Log {
     /// When the connection was being checked.
     pub watched: Vec<Window>,
     pub outages: Vec<Outage>,
+    /// The next check starts a new watch window (set while this computer
+    /// itself was offline).
+    #[serde(skip)]
+    paused: bool,
 }
 
 fn path(dir: &Path) -> PathBuf {
@@ -151,8 +155,9 @@ impl Log {
     /// watch window, or starts a new one after a gap. An outage left open
     /// across a gap is closed at its last failed check.
     pub fn checked(&mut self, now: DateTime<Utc>) {
+        let paused = std::mem::take(&mut self.paused);
         match self.watched.last_mut() {
-            Some(w) if now - w.to <= MAX_GAP && now >= w.to => w.to = now,
+            Some(w) if !paused && now - w.to <= MAX_GAP && now >= w.to => w.to = now,
             last => {
                 let gap_from = last.map(|w| w.to);
                 if let (Some(from), Some(o)) = (gap_from, self.outages.last_mut())
@@ -165,6 +170,19 @@ impl Log {
             }
         }
         self.trim(now);
+    }
+
+    /// This computer itself is offline (Wi-Fi off, out of range, unplugged):
+    /// that says nothing about the internet, so it counts as not checking,
+    /// never as an outage. An outage in progress ends at its last check.
+    pub fn offline(&mut self) {
+        if let (Some(w), Some(o)) = (self.watched.last(), self.outages.last_mut())
+            && o.ended.is_none()
+        {
+            o.ended = Some(w.to.max(o.started));
+            o.cut_short = true;
+        }
+        self.paused = true;
     }
 
     /// Records a confirmed failure first seen at `since`. Returns true when
@@ -425,11 +443,13 @@ pub async fn monitor(
         }
         let first_at = Utc::now();
         let (info, mut reading) = check(interface.as_deref(), &mut router_answers).await;
-        // The network we're on; while disconnected, the one we were on.
+        // The network we're on, known by its router's hardware address.
+        // Without that (the router stopped answering, say), stay with the
+        // network we were on rather than guess and split an outage.
         let here = match (&info, &key) {
-            (Some(i), _) if i.gateway.is_some() => ws.key_for(Some(i)),
+            (Some(i), _) if i.gateway_mac.is_some() => ws.key_for(Some(i)),
             (_, Some(k)) => k.clone(),
-            _ => ws.key_for(None),
+            (i, None) => ws.key_for(i.as_ref()),
         };
         if key.as_deref() != Some(&here) {
             if let Some(k) = &key {
@@ -451,6 +471,15 @@ pub async fn monitor(
             }
         }
         let now = Utc::now();
+        if reading == Reading::Down(Cause::Local) {
+            log.offline();
+            if let Err(e) = log.save(&ws.dir(&here)) {
+                eprintln!("outage log: couldn't save: {e:#}");
+            }
+            live(Live { last_check: Some(now), down: None });
+            tokio::time::sleep(CHECK_EVERY).await;
+            continue;
+        }
         log.checked(now);
         match reading {
             Reading::Up => {
@@ -534,6 +563,26 @@ mod tests {
         assert!(o.cut_short);
         assert_eq!(o.ended, Some(t(20)));
         assert_eq!(log.up(t(61)), None, "nothing left open");
+    }
+
+    #[test]
+    fn this_computer_offline_isnt_an_outage() {
+        let mut log = Log::default();
+        for m in 0..5 {
+            log.checked(t(m));
+        }
+        log.down(t(4), Cause::Provider);
+        log.checked(t(5));
+        // Wi-Fi turned off: the outage ends at its last check, and the next
+        // check (a minute later) starts a new window instead of covering the gap.
+        log.offline();
+        assert_eq!(log.outages[0].ended, Some(t(5)));
+        assert!(log.outages[0].cut_short);
+        log.checked(t(6));
+        assert_eq!(log.watched.len(), 2);
+        assert_eq!(log.watched[1].from, t(6));
+        log.checked(t(7));
+        assert_eq!(log.watched.len(), 2, "back to normal");
     }
 
     #[test]
