@@ -190,6 +190,11 @@ function renderSettings(d) {
       + `<li><button class="btn small" id="alert-test">Send a test alert</button></li>`
       + (s.auto_scan_minutes ? "" : `<li class="hint">Alerts come from automatic scans; turn on "Scan automatically" above.</li>`)
     : `<li class="hint">None yet.</li>`;
+  const perDay = s.speed_tests_per_day || 0;
+  $("#bg-list").innerHTML = [
+    ["outages", "Outage log", s.outage_log ? "on, checking every minute" : "off"],
+    ["speed", "Scheduled speed tests", perDay ? `${{ 1: "once", 2: "twice", 4: "4 times" }[perDay] || `${perDay} times`} a day${s.speed_tests_here ? "" : " (on another network)"}` : "off"],
+  ].map(([id, label, value]) => `<li><span>${label}: <strong>${esc(value)}</strong></span><a class="btn small ghost" data-goto-internet="${id}">Change</a></li>`).join("");
   $("#set-bg").innerHTML = d.service_mode
     ? "✓ NattoWok runs in the background, so it keeps watching after you close this tab and starts again when you log in."
     : "Automatic scans run while NattoWok is open. To keep watching after you close it, and after restarts, run <code>nattowok service install</code> once.";
@@ -782,21 +787,75 @@ function coveragePanel(d) {
   </div>`;
 }
 
+// The Internet tab's sections, so each tool has room instead of one long page.
+const INTERNET_SECTIONS = [
+  ["diagnose", "Diagnose"],
+  ["outages", "Outages"],
+  ["speed", "Speed"],
+  ["wifi", "Wi-Fi rooms"],
+];
+
+function internetSection() {
+  if (!state.internetSection) {
+    try { state.internetSection = localStorage.getItem("nattowok-internet-section"); } catch (_) { /* storage blocked */ }
+  }
+  return INTERNET_SECTIONS.some(([id]) => id === state.internetSection) ? state.internetSection : "diagnose";
+}
+
+function selectInternetSection(id) {
+  state.internetSection = id;
+  try { localStorage.setItem("nattowok-internet-section", id); } catch (_) { /* storage blocked */ }
+  renderDoctor(state.data);
+}
+
+// A short status next to each section's name.
+function sectionStatus(id, d) {
+  if (id === "diagnose") {
+    if (d.doctor.running) return "running";
+    return d.diagnosis ? { pass: "ok", skip: "ok", warn: "check", fail: "problem" }[d.diagnosis.status] || "" : "";
+  }
+  if (id === "outages") {
+    const o = d.outages;
+    if (!o || (!o.enabled && !o.summary.watched_secs)) return "off";
+    if (o.live?.down) return "down now";
+    return String(o.summary.outages.length);
+  }
+  if (id === "speed") {
+    if (d.speed?.running) return "running";
+    return d.speed_history?.[0]?.grade || "";
+  }
+  if (id === "wifi") return d.coverage?.spots.length ? String(d.coverage.spots.length) : "";
+  return "";
+}
+
 function renderDoctor(d) {
   const el = $("#tab-doctor");
   // Don't wipe what's being typed (room names, plan speeds).
   const a = document.activeElement;
   if (a && el.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
+  const current = internetSection();
+  const nav = `<div class="chips subnav" role="tablist" aria-label="Internet tools">${INTERNET_SECTIONS.map(([id, label]) => {
+    const status = sectionStatus(id, d);
+    return `<button class="chip ${id === current ? "active" : ""}" role="tab" aria-selected="${id === current}" data-internet-section="${id}">${label}${status ? ` <span class="count">${esc(status)}</span>` : ""}</button>`;
+  }).join("")}</div>`;
+  const body = current === "outages" ? outagePanel(d)
+    : current === "speed" ? speedPanel(d)
+    : current === "wifi" ? coveragePanel(d)
+    : diagnoseSection(d);
+  const down = d.outages?.live?.down && current !== "outages"
+    ? `<div class="banner down-banner"><span><strong>The internet is down right now</strong> (since ${esc(fmtTime(new Date(d.outages.live.down.started).getTime()))}).</span><button class="btn small" data-internet-section="outages">See the outage log</button></div>`
+    : "";
+  el.innerHTML = nav + down + body;
+}
+
+function diagnoseSection(d) {
   const diag = d.diagnosis;
   const running = d.doctor.running;
   const intro = `<div class="banner" style="background:var(--surface-2)">
       <span><strong>Is the internet slow or broken?</strong> The doctor tests each step between you and the internet and tells you which one is the problem, and what to try.</span>
       <button class="btn primary" id="doctor-btn" ${running ? "disabled" : ""}>${running ? "Diagnosing…" : diag ? "Run again" : "Diagnose my connection"}</button>
     </div>`;
-  if (!diag) {
-    el.innerHTML = intro + (d.doctor.error ? `<p class="badge bad">${esc(d.doctor.error)}</p>` : "") + outagePanel(d) + coveragePanel(d) + speedPanel(d);
-    return;
-  }
+  if (!diag) return intro + (d.doctor.error ? `<p class="badge bad">${esc(d.doctor.error)}</p>` : "");
   const byId = Object.fromEntries(diag.checks.map((c) => [c.id, c]));
   const hops = HOPS.filter((h) => h.id !== "wifi" || byId.wifi);
   const configuredDns = diag.dns.find((x) => x.configured)?.median_ms;
@@ -822,12 +881,11 @@ function renderDoctor(d) {
         <td>${x.median_ms != null ? `${x.median_ms} ms` : "no answer"}${x.failures ? ` <span class="badge warn">${x.failures} failed</span>` : ""}</td>
         <td><div class="bar" style="width:${x.median_ms != null ? Math.max(2, (x.median_ms / maxMs) * 100) : 0}%"></div></td></tr>`).join("")}
       </tbody></table>` : "";
-  el.innerHTML = `${intro}
+  return `${intro}
     <div class="verdict ${diag.status}"><h2>${esc(diag.headline)}</h2><p>${esc(diag.summary)}</p></div>
     <div class="chain" style="grid-template-columns:repeat(${hops.length},1fr)">${chain}</div>
     ${checks}${dns}
-    <p class="note">Checked ${esc(ago(diag.at))}.</p>
-    ${outagePanel(d)}${coveragePanel(d)}${speedPanel(d)}`;
+    <p class="note">Checked ${esc(ago(diag.at))}.</p>`;
 }
 
 // ---------- room check ----------
@@ -1255,7 +1313,7 @@ function setFilter(filter) {
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,[data-outage-log],#outage-report,[data-cov-remove]");
+  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet]");
   if (!e.target.closest(".menu")) {
     $("#export-menu").hidden = true;
     $("#settings-menu").hidden = true;
@@ -1264,6 +1322,12 @@ document.addEventListener("click", async (e) => {
   if (!t) return;
   if (t.dataset.device) return openDrawer(t.dataset.device);
   if (t.dataset.tab) return selectTab(t.dataset.tab);
+  if (t.dataset.internetSection) return selectInternetSection(t.dataset.internetSection);
+  if (t.dataset.gotoInternet) {
+    $("#settings-menu").hidden = true;
+    selectTab("doctor");
+    return selectInternetSection(t.dataset.gotoInternet);
+  }
   if (t.dataset.filter) return setFilter(t.dataset.filter);
   if (t.dataset.gotoFilter) { selectTab("devices"); return setFilter(t.dataset.gotoFilter); }
   if (t.dataset.gotoTab) return selectTab(t.dataset.gotoTab);

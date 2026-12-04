@@ -250,7 +250,7 @@ pub fn advise(survey: &Survey) -> (String, Vec<String>) {
         let good_signal = matches!(s.quality, Some(Quality::Good | Quality::Excellent | Quality::Fair));
         if good_signal && s.loss_pct.is_some_and(|l| l >= 10.0) {
             advice.push(format!(
-                "{} has a usable signal but {}% of messages to the router were lost. That points to interference or a crowded channel rather than distance: see the Wi-Fi advice in the Internet doctor.",
+                "{} has a usable signal but {}% of messages to the router were lost. That points to interference or a crowded channel rather than distance: see the Wi-Fi advice under Internet → Diagnose.",
                 s.room,
                 s.loss_pct.unwrap_or_default()
             ));

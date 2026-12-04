@@ -93,7 +93,9 @@ a { color: var(--accent); }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 .brand img { flex: none; }
 .brand > div { min-width: 0; }
-.brand strong { display: block; font-size: 16px; letter-spacing: -.01em; }
+.brand strong { display: block; font-size: 16px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Too narrow for the name next to four buttons: the icon is enough. */
+@media (max-width: 430px) { .brand > div { display: none; } }
 .brand .net { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-actions { display: flex; gap: 8px; align-items: center; }
 
@@ -480,3 +482,9 @@ textarea { min-height: 70px; resize: vertical; }
   .plan-row .plan-track { grid-column: 1 / -1; grid-row: 2; }
   .plan-row > .hint:last-child { display: none; }
 }
+
+/* Internet tab sections */
+.subnav { margin: 0 0 14px; flex-wrap: wrap; }
+.subnav .chip .count { margin-left: 2px; }
+.subnav .chip.active .count { background: var(--surface); }
+.down-banner { background: var(--bad-soft); }
