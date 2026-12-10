@@ -246,8 +246,9 @@ Layout:
 | `src/upnp.rs` | Router port-forwarding (exposure) queries |
 | `src/alerts.rs` | Phone alerts (ntfy, Telegram, Discord, webhooks) |
 | `src/notify.rs`, `src/service.rs`, `src/settings.rs` | Desktop notifications, background service, preferences |
-| `src/web.rs`, `web/` | Dashboard server and UI (embedded at compile time) |
-| `src/main.rs` | CLI |
+| `src/web.rs`, `src/web/` | Dashboard server: state, access checks and routes in `web.rs`; background jobs, devices, Internet tab data, settings and phone access in `src/web/` |
+| `web/` | Dashboard page, styles and scripts (`web/js/`, loaded in order and sharing one scope), embedded at compile time |
+| `src/main.rs`, `src/cli/` | CLI: commands in `main.rs`, options in `cli/args.rs`, terminal output in `cli/output.rs` |
 | `scripts/`, `packaging/` | Checks, release archives and the Debian package |
 
 The built-in vendor table in `data/oui.tsv.gz` is generated from the IEEE MA-L registry (people can also refresh theirs with `nattowok update-vendors`, which stores the new list in the data folder):

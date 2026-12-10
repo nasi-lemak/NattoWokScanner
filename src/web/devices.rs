@@ -1,0 +1,168 @@
+//! Actions on single devices, findings and exports.
+
+use super::*;
+
+pub(super) async fn update_device(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    Json(update): Json<DeviceUpdate>,
+) -> ApiResult<StatusCode> {
+    let mut cur = current(&state);
+    cur.inv.update(&id, update).ok_or_else(|| not_found("device"))?;
+    cur.save(&state.workspace)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn forget_device(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    let mut cur = current(&state);
+    if !cur.inv.forget(&id) {
+        return Err(not_found("device"));
+    }
+    cur.save(&state.workspace)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn wake_device(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let (mac, broadcast) = {
+        let cur = current(&state);
+        let inv = &cur.inv;
+        let known = inv.devices.get(&id).ok_or_else(|| not_found("device"))?;
+        let mac = known
+            .snapshot
+            .mac
+            .clone()
+            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "this device's hardware address is unknown".into()))?;
+        let broadcast =
+            inv.last_report.as_ref().map(|r| netinfo::broadcast(&r.network)).unwrap_or(std::net::Ipv4Addr::BROADCAST);
+        (mac, broadcast)
+    };
+    wol::wake(&mac, broadcast).await?;
+    Ok(Json(json!({ "sent_to": mac })))
+}
+
+pub(super) async fn deep_scan(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<Json<Vec<OpenPort>>> {
+    let ip = {
+        let cur = current(&state);
+        cur.inv.devices.get(&id).ok_or_else(|| not_found("device"))?.snapshot.ip
+    };
+    let limit = Arc::new(tokio::sync::Semaphore::new(256));
+    let open = probe::scan_ports(ip, &probe::deep_ports(), std::time::Duration::from_millis(800), limit).await;
+    let described = probe::describe_ports(ip, &open).await;
+    let mut cur = current(&state);
+    let inv = &mut cur.inv;
+    if let Some(report) = inv.last_report.as_mut()
+        && let Some(d) = report.devices.iter_mut().find(|d| d.id == id)
+    {
+        d.open_ports = described.clone();
+        d.findings = security::device_findings(d);
+    }
+    if let Some(k) = inv.devices.get_mut(&id) {
+        k.snapshot.open_ports = described.clone();
+    }
+    cur.save(&state.workspace)?;
+    Ok(Json(described))
+}
+
+/// "Why can't I print or cast to it?"
+pub(super) async fn why_device(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<crate::reach::Help>> {
+    let (device, inv) = {
+        let cur = current(&state);
+        let view = cur.inv.current_view().ok_or_else(|| not_found("scan"))?;
+        let device = view.devices.into_iter().find(|d| d.id == id).ok_or_else(|| not_found("device"))?;
+        (device, cur.inv.clone())
+    };
+    let info = netinfo::detect(state.scan_opts.interface.as_deref(), None)
+        .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
+    Ok(Json(crate::reach::diagnose(&device, &inv, &info).await))
+}
+
+#[derive(Deserialize)]
+pub(super) struct OtherDevice {
+    other: String,
+}
+
+/// "These two entries are the same device": keep `id`, fold `other` into it.
+pub(super) async fn merge_devices(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    Json(body): Json<OtherDevice>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut cur = current(&state);
+    let name = cur.inv.merge(&id, &body.other).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    cur.save(&state.workspace)?;
+    Ok(Json(json!({ "name": name })))
+}
+
+pub(super) async fn not_same(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    Json(body): Json<OtherDevice>,
+) -> ApiResult<StatusCode> {
+    let mut cur = current(&state);
+    cur.inv.mark_not_same(&id, &body.other);
+    cur.save(&state.workspace)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Live mode: is each known device answering right now?
+pub(super) async fn presence(State(state): State<Shared>) -> Json<serde_json::Value> {
+    let targets: Vec<(String, std::net::Ipv4Addr, Vec<u16>)> = {
+        let cur = current(&state);
+        cur.inv
+            .current_view()
+            .map(|r| {
+                r.devices
+                    .iter()
+                    .filter(|d| !d.is_self)
+                    .map(|d| (d.id.clone(), d.ip, d.open_ports.iter().map(|p| p.port).collect()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let results = probe::check_many(targets, std::time::Duration::from_millis(900)).await;
+    let map: serde_json::Map<String, serde_json::Value> =
+        results.into_iter().map(|(id, rtt)| (id, json!(rtt))).collect();
+    Json(json!({ "at": Utc::now(), "devices": map }))
+}
+
+pub(super) async fn trust_all(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+    let mut cur = current(&state);
+    let n = cur.inv.trust_all_online();
+    cur.save(&state.workspace)?;
+    Ok(Json(json!({ "trusted": n })))
+}
+
+pub(super) async fn ignore_finding(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    let mut cur = current(&state);
+    cur.inv.ignored_findings.insert(id);
+    cur.save(&state.workspace)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn unignore_finding(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    let mut cur = current(&state);
+    cur.inv.ignored_findings.remove(&id);
+    cur.save(&state.workspace)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn export(State(state): State<Shared>, Path(format): Path<String>) -> ApiResult<Response> {
+    let cur = current(&state);
+    let report = cur.inv.current_view().ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "run a scan first".into()))?;
+    let stamp = report.finished_at.format("%Y%m%d-%H%M");
+    let (body, mime, ext) = match format.as_str() {
+        "csv" => (report::to_csv(&report), "text/csv; charset=utf-8", "csv"),
+        "md" => (report::to_markdown(&report), "text/markdown; charset=utf-8", "md"),
+        "json" => (serde_json::to_string_pretty(&report).map_err(anyhow::Error::from)?, "application/json", "json"),
+        "anonymised" => (report::to_anonymised_json(&report), "application/json", "anonymised.json"),
+        _ => return Err(ApiError(StatusCode::BAD_REQUEST, "format must be csv, md, json or anonymised".into())),
+    };
+    let disposition = format!("attachment; filename=\"network-{stamp}.{ext}\"");
+    Ok(([(header::CONTENT_TYPE, mime.to_string()), (header::CONTENT_DISPOSITION, disposition)], body).into_response())
+}

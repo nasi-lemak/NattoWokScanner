@@ -1,0 +1,328 @@
+//! The commands and options `nattowok` accepts.
+
+use crate::*;
+
+/// See who's on your network, what they are, and whether anything needs fixing.
+/// Runs entirely on this computer: no account, no cloud.
+#[derive(Parser)]
+#[command(name = "nattowok", version, about, long_about = None)]
+pub(crate) struct Cli {
+    /// Where the device inventory is kept [default: your OS data folder, or $NATTOWOK_DATA]
+    #[arg(long, global = true, value_name = "DIR")]
+    pub(crate) data_dir: Option<PathBuf>,
+    /// Network interface to use (e.g. en0, wlan0, "Wi-Fi")
+    #[arg(long, short = 'i', global = true, value_name = "NAME")]
+    pub(crate) interface: Option<String>,
+    #[command(subcommand)]
+    pub(crate) command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum Command {
+    /// Open the dashboard in your browser (the default)
+    Ui {
+        /// Address to serve on. Anything other than localhost makes the dashboard reachable by others
+        #[arg(long, default_value = "127.0.0.1:7878")]
+        listen: SocketAddr,
+        /// Don't open a browser
+        #[arg(long)]
+        no_open: bool,
+        /// Start a scan right away
+        #[arg(long)]
+        scan: bool,
+        /// Set by the background service
+        #[arg(long, hide = true)]
+        service: bool,
+    },
+    /// Scan the network and show what's on it
+    Scan {
+        #[command(flatten)]
+        scan: ScanArgs,
+        /// Print JSON instead of a table
+        #[arg(long)]
+        json: bool,
+        /// Don't remember the results
+        #[arg(long)]
+        no_save: bool,
+    },
+    /// List every device NattoWok knows about, online or not
+    Devices {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Find out why the internet is slow or broken
+    Doctor {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Log internet outages and make a report for your provider. Shows the
+    /// last week; `on` starts logging (it checks the internet once a minute)
+    Outages {
+        #[command(subcommand)]
+        action: Option<OutageAction>,
+        /// How many days to show
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i64).range(1..=90))]
+        days: i64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Wi-Fi coverage walk: carry this laptop around and measure room by room
+    Coverage {
+        #[command(subcommand)]
+        action: Option<CoverageAction>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Look for hidden cameras on the Wi-Fi of a rental or hotel room.
+    /// Only finds devices: never logs in to them or opens their video.
+    /// Not saved to your device list
+    #[command(alias = "sweep")]
+    RoomCheck {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Test download/upload speed and lag under load (uses Cloudflare's speed test)
+    Speed {
+        #[arg(long)]
+        json: bool,
+        /// Show past results instead of running a test
+        #[arg(long)]
+        history: bool,
+    },
+    /// Are you getting what you pay for? Set your plan (`nattowok plan 500/50`),
+    /// optionally schedule tests, then run `nattowok plan` to compare
+    Plan {
+        /// Your plan's speed in Mbps: download, or download/upload (e.g. 500/50); `off` forgets it
+        speed: Option<String>,
+        /// Speed tests per day while NattoWok runs (0, 1, 2 or 4), on this network only. Each uses up to ~450 MB
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(["0", "1", "2", "4"]))]
+        schedule: Option<String>,
+        /// How many days of results to compare
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(i64).range(1..=90))]
+        days: i64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check ~1,100 ports on one device
+    Ports {
+        /// Device name, IP or MAC
+        device: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// "Why can't I print or cast to it?" Checks the usual reasons a device
+    /// can't be reached and says which one it is
+    Why {
+        /// Device name, IP or MAC
+        device: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Wake a sleeping computer with Wake-on-LAN
+    Wake {
+        /// Device name, IP or MAC
+        device: String,
+    },
+    /// Name, tag, annotate or trust a device
+    Label {
+        /// Device name, IP or MAC
+        device: String,
+        #[arg(long)]
+        name: Option<String>,
+        /// Mark as a device you recognise
+        #[arg(long, conflicts_with = "untrust")]
+        trust: bool,
+        #[arg(long)]
+        untrust: bool,
+        /// Replace the tags (repeat for several)
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        #[arg(long)]
+        note: Option<String>,
+        /// Correct the device type: router, computer, phone, tablet, wearable,
+        /// tv, speaker, printer, camera, smart_home, game_console, nas, server,
+        /// virtual_machine, unknown, or `auto` to go back to detection
+        #[arg(long, value_name = "TYPE")]
+        kind: Option<String>,
+    },
+    /// Remove a device and its history
+    Forget { device: String },
+    /// Say two entries are one device (e.g. a phone that changed its private
+    /// address); the older entry's name, notes and history move to the first
+    Merge {
+        /// The device as it is now (name, IP or MAC)
+        device: String,
+        /// The earlier entry it should take over
+        earlier: String,
+    },
+    /// Watch devices answer in real time. Unplug something and see which one
+    /// stops answering: the easy way to work out what a mystery device is
+    Live {
+        /// Seconds between checks
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..))]
+        interval: u64,
+    },
+    /// Scan repeatedly and report changes; optionally run a command for each
+    Watch {
+        #[command(flatten)]
+        scan: ScanArgs,
+        /// Seconds between scans
+        #[arg(long, default_value_t = 300, value_parser = clap::value_parser!(u64).range(30..))]
+        interval: u64,
+        /// Command to run when a new device joins. Details are passed as
+        /// NATTOWOK_* environment variables, never spliced into the command
+        #[arg(long, value_name = "CMD")]
+        on_new_device: Option<String>,
+        /// Command to run for every change
+        #[arg(long, value_name = "CMD")]
+        on_event: Option<String>,
+        /// Show a desktop notification for new devices and security issues
+        #[arg(long)]
+        notify: bool,
+    },
+    /// Open the dashboard on your phone: shows a link and QR code
+    Phone {
+        /// Turn phone access off
+        #[arg(long, conflicts_with = "new_link")]
+        off: bool,
+        /// Make a new link; the old one stops working
+        #[arg(long)]
+        new_link: bool,
+    },
+    /// Get alerts on your phone (ntfy, Telegram, Discord or a webhook)
+    Alerts {
+        #[command(subcommand)]
+        action: AlertAction,
+    },
+    /// Keep NattoWok running in the background (starts when you log in),
+    /// scanning on a schedule and notifying you about changes
+    Service {
+        #[command(subcommand)]
+        action: ServiceAction,
+    },
+    /// Export the latest results
+    Export {
+        format: ExportFormat,
+        /// Write to a file instead of the terminal
+        #[arg(long, short)]
+        output: Option<PathBuf>,
+    },
+    /// Where your router keeps the settings NattoWok suggests changing
+    Router,
+    /// Who's home, going by when their phones are on the network
+    Home,
+    /// List the networks NattoWok remembers (each has its own devices)
+    Networks,
+    /// Download the latest manufacturer list from the IEEE (about 4 MB)
+    UpdateVendors,
+    /// Download the latest list of security flaws attackers are using
+    /// (CISA's Known Exploited Vulnerabilities), for router and camera warnings
+    UpdateFlaws,
+    /// Show this computer's network settings
+    Info {
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum AlertAction {
+    /// Show where alerts go
+    List,
+    /// Send alerts to ntfy (free phone app). Without a topic, a private one is made for you
+    Ntfy {
+        /// A topic name or full address like https://ntfy.sh/my-topic
+        topic: Option<String>,
+    },
+    /// Send alerts to a Telegram chat through your own bot (from @BotFather)
+    Telegram {
+        #[arg(long)]
+        token: String,
+        #[arg(long)]
+        chat: String,
+    },
+    /// Send alerts to a Discord channel webhook
+    Discord { webhook_url: String },
+    /// POST alerts as JSON to any address (Home Assistant, Node-RED, your script)
+    Webhook { url: String },
+    /// Stop sending to the target with this number (from `alerts list`)
+    Remove { number: usize },
+    /// Send a test alert to every target
+    Test,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ServiceAction {
+    /// Install and start the background service
+    Install {
+        /// Minutes between automatic scans
+        #[arg(long, default_value_t = 15, value_parser = clap::value_parser!(u32).range(5..=1440))]
+        every: u32,
+        /// Don't show desktop notifications
+        #[arg(long)]
+        no_notifications: bool,
+    },
+    /// Stop and remove the background service
+    Uninstall,
+    /// Show whether the service is installed and running
+    Status,
+    /// Show a test notification
+    TestNotification,
+}
+
+#[derive(clap::Args, Clone)]
+pub(crate) struct ScanArgs {
+    /// Range to scan, e.g. 192.168.1.0/24 [default: your subnet]
+    #[arg(long, short)]
+    pub(crate) target: Option<String>,
+    /// Skip checking for open ports (faster)
+    #[arg(long)]
+    pub(crate) no_ports: bool,
+    /// How long to wait for each device, in milliseconds
+    #[arg(long, default_value_t = 900)]
+    pub(crate) timeout_ms: u64,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum ExportFormat {
+    Csv,
+    Md,
+    Json,
+    /// Scrubbed of names and addresses, for helping improve detection
+    #[value(alias = "anonymized")]
+    Anonymised,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum CoverageAction {
+    /// Measure Wi-Fi where you are now, e.g. `nattowok coverage here Kitchen`
+    Here {
+        #[arg(required = true, num_args = 1..)]
+        room: Vec<String>,
+    },
+    /// Remove a room's reading
+    Remove {
+        #[arg(required = true, num_args = 1..)]
+        room: Vec<String>,
+    },
+    /// Start a new walk
+    Clear,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum OutageAction {
+    /// Start logging (while NattoWok runs; see `nattowok service install`)
+    On,
+    /// Stop logging (what's recorded is kept)
+    Off,
+    /// A report to send to your internet provider (Markdown)
+    Report {
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(i64).range(1..=90))]
+        days: i64,
+        /// Write to a file instead of the terminal
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Log in this terminal until you press Ctrl+C, without the dashboard
+    Watch,
+}
