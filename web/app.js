@@ -139,7 +139,8 @@ async function refresh() {
   try {
     state.data = await api("/api/state");
   } catch (e) {
-    toast(`Couldn't reach NattoWok: ${e.message}`);
+    // Expected while handing over to the background copy.
+    if (!state.reconnecting) toast(`Couldn't reach NattoWok: ${e.message}`);
     return;
   }
   render();
@@ -195,9 +196,66 @@ function renderSettings(d) {
     ["outages", "Outage log", s.outage_log ? "on, checking every minute" : "off"],
     ["speed", "Scheduled speed tests", perDay ? `${{ 1: "once", 2: "twice", 4: "4 times" }[perDay] || `${perDay} times`} a day${s.speed_tests_here ? "" : " (on another network)"}` : "off"],
   ].map(([id, label, value]) => `<li><span>${label}: <strong>${esc(value)}</strong></span><a class="btn small ghost" data-goto-internet="${id}">Change</a></li>`).join("");
-  $("#set-bg").innerHTML = d.service_mode
-    ? "✓ NattoWok runs in the background, so it keeps watching after you close this tab and starts again when you log in."
-    : "Automatic scans run while NattoWok is open. To keep watching after you close it, and after restarts, run <code>nattowok service install</code> once.";
+  const bg = d.background || {};
+  const busy = state.bgBusy ? "disabled" : "";
+  $("#set-bg").innerHTML = bg.service_mode || bg.installed
+    ? `<p class="hint">✓ NattoWok runs in the background: it keeps watching after you close this tab and starts again when you log in.</p>
+       <button class="btn small" data-background="uninstall" ${busy}>Stop running in the background</button>`
+    : `<p class="hint">Right now NattoWok only watches while it's open. Run it in the background to keep watching after you close it, and after restarts.</p>
+       <button class="btn small primary" data-background="install" ${busy}>${state.bgBusy ? "Setting up…" : "Run in the background"}</button>`;
+  const lists = d.lists || {};
+  $("#set-lists").innerHTML = `<p class="hint">Device makers: ${esc(lists.vendors || "")}<br>Security flaws: ${esc(lists.flaws || "")}</p>
+    ${lists.can_update ? `<button class="btn small" id="update-lists" ${state.listsBusy ? "disabled" : ""}>${state.listsBusy ? "Downloading…" : "Check for updated lists"}</button>` : ""}`;
+}
+
+// The page goes quiet while the server hands over to the background copy,
+// then reloads once that copy answers (it has a new access token).
+async function waitForServer() {
+  state.reconnecting = true;
+  toast("Moving NattoWok to the background… this page reconnects in a few seconds.");
+  await new Promise((r) => setTimeout(r, 2500));
+  for (let i = 0; i < 60; i++) {
+    try {
+      const resp = await fetch("/", { cache: "no-store" });
+      if (resp.ok) { location.reload(); return; }
+    } catch (_) { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  state.reconnecting = false;
+  toast("The background copy didn't start. Open NattoWok again, or run `nattowok service status` in a terminal.");
+}
+
+async function setBackground(action) {
+  state.bgBusy = true;
+  renderSettings(state.data);
+  try {
+    const r = await api("/api/service", { method: "POST", body: JSON.stringify({ action }) });
+    if (r.handover) return waitForServer();
+    if (r.closing) {
+      state.reconnecting = true;
+      toast("NattoWok no longer runs in the background and is closing. Open it again from the app menu, or run `nattowok`.");
+      return;
+    }
+    toast(action === "install" ? "NattoWok now runs in the background" : "NattoWok no longer runs in the background");
+  } catch (e) {
+    toast(`Couldn't change that: ${e.message}`);
+  }
+  state.bgBusy = false;
+  await refresh();
+}
+
+async function updateLists() {
+  state.listsBusy = true;
+  renderSettings(state.data);
+  try {
+    const r = await api("/api/update-lists", { method: "POST" });
+    const failed = [r.vendors, r.flaws].filter((x) => !x.ok).map((x) => x.message);
+    toast(failed.length ? `Some lists couldn't be updated: ${failed.join("; ")}` : "Lists updated. The next scan uses them.");
+  } catch (e) {
+    toast(`Couldn't update: ${e.message}`);
+  }
+  state.listsBusy = false;
+  await refresh();
 }
 
 function renderHeader(d) {
@@ -1406,7 +1464,7 @@ function setFilter(filter) {
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet]");
+  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists");
   if (!e.target.closest(".menu")) {
     $("#export-menu").hidden = true;
     $("#settings-menu").hidden = true;
@@ -1416,6 +1474,8 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.device) return openDrawer(t.dataset.device);
   if (t.dataset.tab) return selectTab(t.dataset.tab);
   if (t.dataset.internetSection) return selectInternetSection(t.dataset.internetSection);
+  if (t.dataset.background) return setBackground(t.dataset.background);
+  if (t.id === "update-lists") return updateLists();
   if (t.dataset.gotoInternet) {
     $("#settings-menu").hidden = true;
     selectTab("doctor");

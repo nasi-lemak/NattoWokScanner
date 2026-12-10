@@ -146,6 +146,8 @@ A clean result is not a guarantee. A network check can't see cameras on another 
 
 ### Keep watching in the background
 
+In the dashboard, open the bell menu and press **Run in the background**: NattoWok sets itself up to start when you log in, hands over to that background copy, and the page reconnects. **Stop running in the background** undoes it. The same menu has **Check for updated lists**, which downloads the latest device-maker and security-flaw lists; the running app starts using them straight away. From a terminal:
+
 ```sh
 nattowok service install            # scan every 15 min, notify about new devices and issues
 nattowok service install --every 60 --no-notifications

@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
+use std::time::SystemTime;
 
 use flate2::Compression;
 use flate2::read::GzDecoder;
@@ -35,10 +36,44 @@ fn decode(gz: &[u8]) -> Option<HashMap<u32, String>> {
     (!table.is_empty()).then_some(table)
 }
 
+type Table = (HashMap<u32, String>, String);
+
+/// The loaded table, and the modification time of the downloaded file it
+/// came from. Replaced (and the old copy kept, as updates are rare) when the
+/// file changes, so a running dashboard picks up `update-vendors`.
+static TABLE: RwLock<Option<(&'static Table, Option<SystemTime>)>> = RwLock::new(None);
+
+fn downloaded_mtime() -> Option<SystemTime> {
+    let dir = OVERRIDE_DIR.get()?;
+    std::fs::metadata(dir.join(UPDATED_FILE)).and_then(|m| m.modified()).ok()
+}
+
 /// The vendor table and where it came from.
-fn loaded() -> &'static (HashMap<u32, String>, String) {
-    static TABLE: OnceLock<(HashMap<u32, String>, String)> = OnceLock::new();
-    TABLE.get_or_init(|| {
+fn loaded() -> &'static Table {
+    if let Some((t, _)) = *TABLE.read().unwrap() {
+        return t;
+    }
+    let mut w = TABLE.write().unwrap();
+    if let Some((t, _)) = *w {
+        return t;
+    }
+    let t: &'static Table = Box::leak(Box::new(load_table()));
+    *w = Some((t, downloaded_mtime()));
+    t
+}
+
+/// Re-reads the list if a newer download has been saved since it was loaded.
+pub fn refresh() {
+    let now = downloaded_mtime();
+    let stale = TABLE.read().unwrap().is_some_and(|(_, loaded)| loaded != now);
+    if stale {
+        let t: &'static Table = Box::leak(Box::new(load_table()));
+        *TABLE.write().unwrap() = Some((t, now));
+    }
+}
+
+fn load_table() -> Table {
+    {
         if let Some(dir) = OVERRIDE_DIR.get() {
             let path = dir.join(UPDATED_FILE);
             if let Some(table) = std::fs::read(&path).ok().and_then(|gz| decode(&gz)) {
@@ -50,7 +85,29 @@ fn loaded() -> &'static (HashMap<u32, String>, String) {
             }
         }
         (decode(OUI_GZ).unwrap_or_default(), "built in".to_string())
-    })
+    }
+}
+
+/// Downloads the IEEE registry into the data folder and starts using it.
+/// Returns a one-line summary.
+#[cfg(feature = "tls")]
+pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
+    let before = source();
+    let csv = crate::fetch::get("https://standards-oui.ieee.org/oui/oui.csv", 20_000_000).await?;
+    let rows = parse_ieee_csv(&String::from_utf8_lossy(&csv));
+    // A partial or garbled download must never replace a good list.
+    anyhow::ensure!(
+        rows.len() > 20_000,
+        "the download looks incomplete ({} vendors); keeping the current list",
+        rows.len()
+    );
+    std::fs::create_dir_all(data_dir)?;
+    let path = data_dir.join(UPDATED_FILE);
+    let tmp = path.with_extension("gz.tmp");
+    std::fs::write(&tmp, encode_table(&rows)?)?;
+    std::fs::rename(&tmp, &path)?;
+    refresh();
+    Ok(format!("{} manufacturers (was: {before})", rows.len()))
 }
 
 fn table() -> &'static HashMap<u32, String> {

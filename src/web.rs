@@ -104,6 +104,13 @@ pub struct AppState {
     port: std::sync::OnceLock<u16>,
     /// Started by `nattowok service install` rather than by hand.
     service_mode: bool,
+    /// Whether the background service is installed (checked every 20 s;
+    /// asking the OS can be slow on Windows).
+    bg_installed: std::sync::atomic::AtomicBool,
+    /// Stops the server, e.g. to hand over to the background service.
+    shutdown: tokio::sync::Notify,
+    /// After stopping, start the background service in our place.
+    handover: std::sync::atomic::AtomicBool,
     token: String,
     remote: bool,
 }
@@ -416,6 +423,11 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "room_check": *state.room_check.lock().unwrap(),
         "room_guide": crate::room::guide(),
         "outages": outage_view(&state, &cur.key, Some(7)),
+        "background": {
+            "installed": state.bg_installed.load(std::sync::atomic::Ordering::Relaxed),
+            "service_mode": state.service_mode,
+        },
+        "lists": { "vendors": crate::oui::source(), "flaws": crate::flaws::source(), "can_update": cfg!(feature = "tls") },
         "coverage": coverage_view(&state, &cur.key),
         "plan": plan_view(&state, &cur.key, &settings),
     }))
@@ -512,6 +524,11 @@ async fn auto_scan_loop(state: Shared) {
     loop {
         tokio::time::sleep(Duration::from_secs(20)).await;
         follow_network(&state);
+        // Lists updated by the CLI (or the dashboard) take effect here.
+        crate::oui::refresh();
+        crate::flaws::refresh();
+        let installed = tokio::task::spawn_blocking(crate::service::installed).await.unwrap_or(false);
+        state.bg_installed.store(installed, std::sync::atomic::Ordering::Relaxed);
         // Picks up `nattowok phone` and address changes.
         sync_phone(&state).await;
         let settings = settings(&state).clone();
@@ -712,6 +729,88 @@ fn spawn_outage_monitor(state: Shared) {
             });
         },
     ));
+}
+
+#[derive(Deserialize)]
+struct ServiceRequest {
+    /// "install" or "uninstall".
+    action: String,
+}
+
+/// Turns the background service on or off from the dashboard.
+async fn background_service(
+    State(state): State<Shared>,
+    Json(req): Json<ServiceRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    use std::sync::atomic::Ordering;
+    match req.action.as_str() {
+        "install" => {
+            let root = state.workspace.root().to_path_buf();
+            let interface = state.scan_opts.interface.clone();
+            let message = tokio::task::spawn_blocking(move || crate::service::install(&root, interface.as_deref()))
+                .await
+                .map_err(anyhow::Error::from)?
+                .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
+            state.bg_installed.store(true, Ordering::Relaxed);
+            // Watching in the background needs something to do.
+            {
+                let mut s = settings(&state);
+                if s.auto_scan_minutes == 0 {
+                    s.auto_scan_minutes = 15;
+                    s.save(state.workspace.root())?;
+                }
+            }
+            // This copy was opened by hand and holds the port, so the new
+            // background copy couldn't start: stop here and start it.
+            let handover = !state.service_mode;
+            if handover {
+                state.handover.store(true, Ordering::Relaxed);
+                let s = state.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    s.shutdown.notify_one();
+                });
+            }
+            Ok(Json(json!({ "message": message, "handover": handover })))
+        }
+        "uninstall" => {
+            if state.service_mode {
+                // Removing the service stops this very process, so answer first.
+                tokio::spawn(async {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let _ = tokio::task::spawn_blocking(crate::service::uninstall).await;
+                });
+                state.bg_installed.store(false, Ordering::Relaxed);
+                return Ok(Json(json!({ "message": "Stopping the background service.", "closing": true })));
+            }
+            let message = tokio::task::spawn_blocking(crate::service::uninstall)
+                .await
+                .map_err(anyhow::Error::from)?
+                .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
+            state.bg_installed.store(false, Ordering::Relaxed);
+            Ok(Json(json!({ "message": message, "closing": false })))
+        }
+        _ => Err(ApiError(StatusCode::BAD_REQUEST, "action must be install or uninstall".into())),
+    }
+}
+
+/// Downloads the latest manufacturer and security-flaw lists.
+async fn update_lists(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+    #[cfg(feature = "tls")]
+    {
+        let root = state.workspace.root();
+        let (vendors, flaws) = tokio::join!(crate::oui::download(root), crate::flaws::download(root));
+        let show = |r: anyhow::Result<String>| match r {
+            Ok(m) => json!({ "ok": true, "message": m }),
+            Err(e) => json!({ "ok": false, "message": format!("{e:#}") }),
+        };
+        Ok(Json(json!({ "vendors": show(vendors), "flaws": show(flaws) })))
+    }
+    #[cfg(not(feature = "tls"))]
+    {
+        let _ = state;
+        Err(ApiError(StatusCode::NOT_IMPLEMENTED, "this build of NattoWok can't download updates".into()))
+    }
 }
 
 async fn start_room_check(State(state): State<Shared>) -> ApiResult<StatusCode> {
@@ -1043,6 +1142,8 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/doctor", post(start_doctor))
         .route("/api/speedtest", post(start_speedtest_route))
         .route("/api/room-check", post(start_room_check))
+        .route("/api/service", post(background_service))
+        .route("/api/update-lists", post(update_lists))
         .route("/api/outages", get(outages))
         .route("/api/coverage", post(measure_coverage))
         .route("/api/coverage/{room}", axum::routing::delete(remove_coverage))
@@ -1108,6 +1209,9 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         phone: Mutex::new(None),
         port: std::sync::OnceLock::new(),
         service_mode: opts.service_mode,
+        bg_installed: std::sync::atomic::AtomicBool::new(crate::service::installed()),
+        shutdown: tokio::sync::Notify::new(),
+        handover: std::sync::atomic::AtomicBool::new(false),
         token: token.clone(),
         remote,
     });
@@ -1150,11 +1254,24 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
     spawn_outage_monitor(state.clone());
     #[cfg(feature = "tls")]
     tokio::spawn(speed_schedule_loop(state.clone()));
-    axum::serve(listener, router(state, Access::Local))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+    let stop = state.clone();
+    axum::serve(listener, router(state.clone(), Access::Local))
+        .with_graceful_shutdown(async move {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = stop.shutdown.notified() => {}
+            }
         })
         .await?;
+    if state.handover.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(phone) = state.phone.lock().unwrap().take() {
+            phone.task.abort();
+        }
+        match crate::service::start() {
+            Ok(()) => println!("NattoWok now runs in the background: http://localhost:{}/", addr.port()),
+            Err(e) => eprintln!("couldn't start the background service: {e:#}"),
+        }
+    }
     Ok(())
 }
 
@@ -1186,6 +1303,9 @@ mod tests {
             phone: Mutex::new(None),
             port: std::sync::OnceLock::new(),
             service_mode: false,
+            bg_installed: std::sync::atomic::AtomicBool::new(false),
+            shutdown: tokio::sync::Notify::new(),
+            handover: std::sync::atomic::AtomicBool::new(false),
             scan: Arc::default(),
             doctor: Arc::default(),
             diagnosis: Mutex::new(None),

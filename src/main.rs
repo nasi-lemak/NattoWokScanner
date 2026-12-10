@@ -1236,27 +1236,9 @@ async fn run(cli: Cli) -> Result<()> {
         }
         #[cfg(feature = "tls")]
         Command::UpdateVendors => {
-            use nattowok::oui;
-            let before = oui::source();
             eprintln!("Downloading the IEEE manufacturer registry…");
-            let csv = nattowok::fetch::get("https://standards-oui.ieee.org/oui/oui.csv", 20_000_000).await?;
-            let rows = oui::parse_ieee_csv(&String::from_utf8_lossy(&csv));
-            // A partial or garbled download must never replace a good list.
-            anyhow::ensure!(
-                rows.len() > 20_000,
-                "the download looks incomplete ({} vendors); keeping the current list",
-                rows.len()
-            );
-            std::fs::create_dir_all(&data_dir)?;
-            let path = data_dir.join(oui::UPDATED_FILE);
-            let tmp = path.with_extension("gz.tmp");
-            std::fs::write(&tmp, oui::encode_table(&rows)?)?;
-            std::fs::rename(&tmp, &path)?;
-            println!("Updated: {} manufacturers (was: {before}). Saved to {}", rows.len(), path.display());
-            println!(
-                "{}",
-                paint.dim("A dashboard or background service that's already running uses it after it restarts.")
-            );
+            println!("Updated: {}.", nattowok::oui::download(&data_dir).await?);
+            println!("{}", paint.dim("A dashboard or background service that's running picks it up within a minute."));
             Ok(())
         }
         #[cfg(not(feature = "tls"))]
@@ -1265,32 +1247,9 @@ async fn run(cli: Cli) -> Result<()> {
         }
         #[cfg(feature = "tls")]
         Command::UpdateFlaws => {
-            use nattowok::flaws;
-            let before = flaws::source();
             eprintln!("Downloading CISA's Known Exploited Vulnerabilities catalog…");
-            let json = nattowok::fetch::get(flaws::KEV_URL, 30_000_000).await?;
-            let catalog = flaws::from_kev(&String::from_utf8_lossy(&json))?;
-            // A partial or garbled download must never replace a good list.
-            anyhow::ensure!(
-                catalog.flaws.len() > 30 && !catalog.version.is_empty(),
-                "the download looks incomplete ({} entries); keeping the current list",
-                catalog.flaws.len()
-            );
-            std::fs::create_dir_all(&data_dir)?;
-            let path = data_dir.join(flaws::UPDATED_FILE);
-            let tmp = path.with_extension("json.tmp");
-            std::fs::write(&tmp, serde_json::to_vec_pretty(&catalog)?)?;
-            std::fs::rename(&tmp, &path)?;
-            println!(
-                "Updated: catalog {} ({} entries for home routers, cameras and storage; was {before}). Saved to {}",
-                catalog.version,
-                catalog.flaws.len(),
-                path.display()
-            );
-            println!(
-                "{}",
-                paint.dim("Scans use it from now on. A dashboard or background service that's already running uses it after it restarts.")
-            );
+            println!("Updated: {}.", nattowok::flaws::download(&data_dir).await?);
+            println!("{}", paint.dim("A dashboard or background service that's running picks it up within a minute."));
             Ok(())
         }
         Command::Info { json } => {
