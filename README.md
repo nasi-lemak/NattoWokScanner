@@ -146,6 +146,8 @@ A clean result is not a guarantee. A network check can't see cameras on another 
 
 ### Keep watching in the background
 
+In the dashboard, open the bell menu and press **Run in the background**: NattoWok sets itself up to start when you log in, hands over to that background copy, and the page reconnects. **Stop running in the background** undoes it. The same menu has **Check for updated lists**, which downloads the latest device-maker and security-flaw lists; the running app starts using them straight away. From a terminal:
+
 ```sh
 nattowok service install            # scan every 15 min, notify about new devices and issues
 nattowok service install --every 60 --no-notifications
@@ -190,6 +192,14 @@ A scan takes about 5–20 seconds on a typical home network:
 6. **Advise and remember.** Security rules run, the result is compared with the network's inventory, and changes become timeline events.
 
 Data lives in your OS data folder (`~/.local/share/nattowok`, `~/Library/Application Support/nattowok`, `%APPDATA%\nattowok`), or in `$NATTOWOK_DATA` / `--data-dir`. There's one plain JSON inventory per network.
+
+## Languages
+
+The dashboard is available in English, Bahasa Melayu, 简体中文, Bahasa Indonesia and தமிழ். It follows your browser's language, and you can change it in the bell menu. Dates and times follow the chosen language.
+
+The dashboard's own text (tabs, buttons, headings, help text, messages, the room-check advice) is translated. The explanations NattoWok writes about your network (security warnings, Internet doctor results, router steps) are still in English. The translations were written by an AI and would benefit from a native speaker's review.
+
+To change or add a translation, edit `web/i18n/strings.py` (one row per English text) and run `python3 web/i18n/build.py`, which checks the rows and writes `web/js/lang-*.js`. The page translates text as it's shown, so render code doesn't change; anything marked `translate="no"` (device names, addresses, notes) is left alone. A new language needs a column in `strings.py` and an entry in `NAMES` in `build.py`.
 
 ## Privacy and safety
 
@@ -244,8 +254,9 @@ Layout:
 | `src/upnp.rs` | Router port-forwarding (exposure) queries |
 | `src/alerts.rs` | Phone alerts (ntfy, Telegram, Discord, webhooks) |
 | `src/notify.rs`, `src/service.rs`, `src/settings.rs` | Desktop notifications, background service, preferences |
-| `src/web.rs`, `web/` | Dashboard server and UI (embedded at compile time) |
-| `src/main.rs` | CLI |
+| `src/web.rs`, `src/web/` | Dashboard server: state, access checks and routes in `web.rs`; background jobs, devices, Internet tab data, settings and phone access in `src/web/` |
+| `web/` | Dashboard page, styles and scripts (`web/js/`, loaded in order and sharing one scope), embedded at compile time |
+| `src/main.rs`, `src/cli/` | CLI: commands in `main.rs`, options in `cli/args.rs`, terminal output in `cli/output.rs` |
 | `scripts/`, `packaging/` | Checks, release archives and the Debian package |
 
 The built-in vendor table in `data/oui.tsv.gz` is generated from the IEEE MA-L registry (people can also refresh theirs with `nattowok update-vendors`, which stores the new list in the data folder):

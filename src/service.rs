@@ -190,6 +190,25 @@ pub fn uninstall() -> Result<String> {
     Ok("Removed the systemd user service.".into())
 }
 
+/// Starts the installed service now. Used when a dashboard that was opened
+/// by hand hands over to the background copy: that copy found the port
+/// taken when it was installed, and exited.
+pub fn start() -> Result<()> {
+    if cfg!(target_os = "macos") {
+        #[cfg(unix)]
+        {
+            run(Command::new("launchctl").args(["kickstart", "-k", &format!("gui/{}/{LABEL}", uid())]))?;
+            return Ok(());
+        }
+    }
+    if cfg!(windows) {
+        run(Command::new("schtasks").args(["/Run", "/TN", TASK_NAME]))?;
+        return Ok(());
+    }
+    run(Command::new("systemctl").args(["--user", "restart", "nattowok.service"]))?;
+    Ok(())
+}
+
 /// Whether the service is installed, as far as the OS says.
 pub fn installed() -> bool {
     if cfg!(target_os = "macos") {

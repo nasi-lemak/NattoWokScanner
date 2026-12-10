@@ -12,7 +12,8 @@
 //! A copy is built in; `nattowok update-flaws` downloads the current list.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -154,9 +155,40 @@ pub fn init(data_dir: &Path) {
     let _ = OVERRIDE_DIR.set(data_dir.to_path_buf());
 }
 
+/// The loaded list and the modification time of the downloaded file it came
+/// from; replaced when the file changes (see `oui::refresh`).
+static CATALOG: RwLock<Option<(&'static Catalog, Option<SystemTime>)>> = RwLock::new(None);
+
+fn downloaded_mtime() -> Option<SystemTime> {
+    let dir = OVERRIDE_DIR.get()?;
+    std::fs::metadata(dir.join(UPDATED_FILE)).and_then(|m| m.modified()).ok()
+}
+
 pub fn catalog() -> &'static Catalog {
-    static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| {
+    if let Some((c, _)) = *CATALOG.read().unwrap() {
+        return c;
+    }
+    let mut w = CATALOG.write().unwrap();
+    if let Some((c, _)) = *w {
+        return c;
+    }
+    let c: &'static Catalog = Box::leak(Box::new(load_catalog()));
+    *w = Some((c, downloaded_mtime()));
+    c
+}
+
+/// Re-reads the list if a newer download has been saved since it was loaded.
+pub fn refresh() {
+    let now = downloaded_mtime();
+    let stale = CATALOG.read().unwrap().is_some_and(|(_, loaded)| loaded != now);
+    if stale {
+        let c: &'static Catalog = Box::leak(Box::new(load_catalog()));
+        *CATALOG.write().unwrap() = Some((c, now));
+    }
+}
+
+fn load_catalog() -> Catalog {
+    {
         let built_in: Catalog = serde_json::from_str(BUILT_IN).unwrap_or_default();
         let downloaded = OVERRIDE_DIR
             .get()
@@ -166,7 +198,33 @@ pub fn catalog() -> &'static Catalog {
             Some(d) if d.version >= built_in.version => d,
             _ => built_in,
         }
-    })
+    }
+}
+
+/// Downloads CISA's catalog into the data folder and starts using it.
+/// Returns a one-line summary.
+#[cfg(feature = "tls")]
+pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
+    let before = source();
+    let json = crate::fetch::get(KEV_URL, 30_000_000).await?;
+    let catalog = from_kev(&String::from_utf8_lossy(&json))?;
+    // A partial or garbled download must never replace a good list.
+    anyhow::ensure!(
+        catalog.flaws.len() > 30 && !catalog.version.is_empty(),
+        "the download looks incomplete ({} entries); keeping the current list",
+        catalog.flaws.len()
+    );
+    std::fs::create_dir_all(data_dir)?;
+    let path = data_dir.join(UPDATED_FILE);
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&catalog)?)?;
+    std::fs::rename(&tmp, &path)?;
+    refresh();
+    Ok(format!(
+        "catalog {} with {} entries for home routers, cameras and storage (was {before})",
+        catalog.version,
+        catalog.flaws.len()
+    ))
 }
 
 /// Whether `token` appears in `hay` and isn't the start of a longer model

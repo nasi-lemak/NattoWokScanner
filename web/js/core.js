@@ -1,0 +1,158 @@
+"use strict";
+// State, helpers and loading data from the server.
+
+// Before anything renders, so every change is seen (see i18n.js).
+startTranslating();
+
+const TOKEN = document.querySelector('meta[name="nattowok-token"]').content;
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const state = {
+  data: null,
+  tab: "devices",
+  filter: "all",
+  sort: "group",
+  query: "",
+  openDevice: null,
+  pollTimer: null,
+  // Live mode: id -> { up, rtt, since, changed, everUp }
+  live: { on: false, timer: null, status: {} },
+};
+
+// ---------- helpers ----------
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+async function api(path, options = {}) {
+  const resp = await fetch(path, {
+    ...options,
+    headers: { "x-nattowok-token": TOKEN, ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) },
+  });
+  if (!resp.ok) {
+    let msg = resp.statusText;
+    try { msg = (await resp.json()).error || msg; } catch (_) { /* not JSON */ }
+    throw new Error(msg);
+  }
+  const type = resp.headers.get("content-type") || "";
+  return type.includes("application/json") ? resp.json() : resp;
+}
+
+let toastTimer;
+function toast(message, action) {
+  const el = $("#toast");
+  $("#toast-text").textContent = message;
+  const btn = $("#toast-action");
+  btn.hidden = !action;
+  if (action) {
+    btn.textContent = action.label;
+    btn.onclick = () => { el.hidden = true; action.run(); };
+  }
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), action ? 9000 : 3200);
+}
+
+function secondsAgo(ms) {
+  const s = Math.round((Date.now() - ms) / 1000);
+  return s < 60 ? `${s}s ago` : `${Math.floor(s / 60)} min ago`;
+}
+
+function ago(iso) {
+  if (!iso) return "never";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} days ago`;
+  return new Date(iso).toLocaleDateString(LOCALE());
+}
+
+function until(iso) {
+  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  if (s < 60) return "soon";
+  if (s < 3600) return `in ${Math.round(s / 60)} min`;
+  return `in ${Math.round(s / 3600)} h`;
+}
+
+function when(iso) {
+  return iso ? new Date(iso).toLocaleString(LOCALE()) : "—";
+}
+
+const KIND_LABELS = {
+  router: "Router / access point", computer: "Computer", phone: "Phone", tablet: "Tablet", wearable: "Wearable",
+  tv: "TV / streaming", speaker: "Speaker / voice assistant", printer: "Printer / scanner", camera: "Camera",
+  smart_home: "Smart home", game_console: "Game console", nas: "Network storage",
+  server: "Server / single-board computer", virtual_machine: "Virtual machine", unknown: "Unknown",
+};
+
+const ICONS = {
+  router: '<path d="M4 15h16v4H4z"/><path d="M8 17h.01M12 17h.01"/><path d="M8 11a6 6 0 0 1 8 0M5.5 8.5a10 10 0 0 1 13 0"/>',
+  computer: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  tablet: '<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  wearable: '<rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9 6l1-3h4l1 3M9 18l1 3h4l1-3"/>',
+  tv: '<rect x="2.5" y="5" width="19" height="12" rx="2"/><path d="M8 21h8M9 2l3 3 3-3"/>',
+  speaker: '<rect x="6" y="2.5" width="12" height="19" rx="3"/><circle cx="12" cy="14" r="3.5"/><path d="M12 7h.01"/>',
+  printer: '<path d="M7 8V3h10v5"/><rect x="3" y="8" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/>',
+  camera: '<path d="M3 7h12l3-2v14l-3-2H3z"/><circle cx="9" cy="12" r="2.5"/>',
+  smart_home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
+  game_console: '<path d="M6 8h12a4 4 0 0 1 4 4l-1 5a2 2 0 0 1-3.5 1L15 16H9l-2.5 2A2 2 0 0 1 3 17l-1-5a4 4 0 0 1 4-4z"/><path d="M7 11v3M5.5 12.5h3M16 12h.01M18 13.5h.01"/>',
+  nas: '<rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01"/>',
+  server: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 11h6M12 17h.01"/>',
+  virtual_machine: '<rect x="3" y="3" width="13" height="13" rx="2" stroke-dasharray="2 2"/><rect x="8" y="8" width="13" height="13" rx="2"/>',
+  unknown: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  wifi: '<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/><path d="M12 19.5h.01"/>',
+  book: '<path d="M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z"/>',
+};
+
+function icon(kind) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[kind] || ICONS.unknown}</svg>`;
+}
+
+function name(d) {
+  return d.custom_name || d.name;
+}
+
+// A device's own findings plus network-wide ones about it (e.g. a port the
+// router forwards to it).
+function deviceFindings(d) {
+  const network = (state.data?.report?.findings || []).filter((f) => f.device_id === d.id);
+  return [...(d.findings || []), ...network];
+}
+
+function activeFindings(d) {
+  return deviceFindings(d).filter((f) => !f.ignored && f.severity !== "info");
+}
+
+function mappingsFor(d) {
+  return (state.data?.report?.exposure?.mappings || []).filter((m) => m.enabled && m.internal_ip === d.ip);
+}
+
+function worstSeverity(findings) {
+  const order = ["info", "low", "medium", "high"];
+  return findings.reduce((w, f) => (order.indexOf(f.severity) > order.indexOf(w) ? f.severity : w), "info");
+}
+
+// ---------- data ----------
+
+async function refresh() {
+  try {
+    state.data = await api("/api/state");
+  } catch (e) {
+    // Expected while handing over to the background copy.
+    if (!state.reconnecting) toast(`Couldn't reach NattoWok: ${e.message}`);
+    return;
+  }
+  render();
+  schedulePoll();
+}
+
+function schedulePoll() {
+  clearTimeout(state.pollTimer);
+  const busy = state.data?.scan?.running || state.data?.doctor?.running || state.data?.speed?.running || state.data?.room?.running;
+  state.pollTimer = setTimeout(refresh, busy ? 800 : 20000);
+}

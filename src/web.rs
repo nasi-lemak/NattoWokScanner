@@ -31,8 +31,43 @@ use crate::speedtest;
 use crate::store::{DeviceUpdate, Inventory, Workspace};
 use crate::{alerts, netinfo, notify, probe, report, security, wol};
 
+mod devices;
+mod internet;
+mod jobs;
+mod phone;
+mod settings_api;
+
+use devices::*;
+use internet::*;
+use jobs::*;
+use phone::*;
+use settings_api::*;
+
 const INDEX: &str = include_str!("../web/index.html");
-const APP_JS: &str = include_str!("../web/app.js");
+/// The dashboard's scripts, in the order index.html loads them.
+const SCRIPTS: &[(&str, &str)] = &[
+    ("i18n.js", include_str!("../web/js/i18n.js")),
+    ("lang-ms.js", include_str!("../web/js/lang-ms.js")),
+    ("lang-zh-CN.js", include_str!("../web/js/lang-zh-CN.js")),
+    ("lang-id.js", include_str!("../web/js/lang-id.js")),
+    ("lang-ta.js", include_str!("../web/js/lang-ta.js")),
+    ("core.js", include_str!("../web/js/core.js")),
+    ("devices.js", include_str!("../web/js/devices.js")),
+    ("review.js", include_str!("../web/js/review.js")),
+    ("security.js", include_str!("../web/js/security.js")),
+    ("internet.js", include_str!("../web/js/internet.js")),
+    ("room.js", include_str!("../web/js/room.js")),
+    ("timeline.js", include_str!("../web/js/timeline.js")),
+    ("drawer.js", include_str!("../web/js/drawer.js")),
+    ("events.js", include_str!("../web/js/events.js")),
+];
+
+async fn script(Path(name): Path<String>) -> Response {
+    match SCRIPTS.iter().find(|(n, _)| *n == name) {
+        Some((_, body)) => asset("text/javascript; charset=utf-8", body),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
 const STYLE: &str = include_str!("../web/style.css");
 const ICON: &str = include_str!("../web/icon.svg");
 
@@ -104,6 +139,13 @@ pub struct AppState {
     port: std::sync::OnceLock<u16>,
     /// Started by `nattowok service install` rather than by hand.
     service_mode: bool,
+    /// Whether the background service is installed (checked every 20 s;
+    /// asking the OS can be slow on Windows).
+    bg_installed: std::sync::atomic::AtomicBool,
+    /// Stops the server, e.g. to hand over to the background service.
+    shutdown: tokio::sync::Notify,
+    /// After stopping, start the background service in our place.
+    handover: std::sync::atomic::AtomicBool,
     token: String,
     remote: bool,
 }
@@ -270,110 +312,6 @@ async fn index(Extension(page): Extension<PageAccess>, Query(q): Query<KeyQuery>
     ([(header::CACHE_CONTROL, "no-store")], Html(page)).into_response()
 }
 
-pub struct PhoneListener {
-    addr: SocketAddr,
-    task: tokio::task::JoinHandle<()>,
-}
-
-/// This computer's address on the local network.
-fn lan_ip(state: &AppState) -> Result<std::net::Ipv4Addr> {
-    let ip = netinfo::detect(state.scan_opts.interface.as_deref(), None)?.ip;
-    anyhow::ensure!(!ip.is_loopback() && !ip.is_link_local(), "this computer has no usable local network address");
-    Ok(ip)
-}
-
-/// The link phones open, when phone access is on.
-fn phone_link(state: &AppState) -> Option<String> {
-    let port = *state.port.get()?;
-    let ip = lan_ip(state).ok()?;
-    if state.remote {
-        return Some(format!("http://{ip}:{port}/?key={}", state.token));
-    }
-    let s = settings(state);
-    let key = s.phone_key.clone().filter(|_| s.phone_access)?;
-    Some(format!("http://{ip}:{port}/?key={key}"))
-}
-
-/// Starts, moves or stops the phone listener to match the settings and the
-/// computer's current address. Safe to call often.
-async fn sync_phone(state: &Shared) {
-    let wanted = {
-        let s = settings(state);
-        s.phone_access && s.phone_key.is_some()
-    };
-    let Some(&port) = state.port.get() else { return };
-    // With --listen on all addresses, the main listener already serves phones.
-    if state.remote {
-        return;
-    }
-    let target = if wanted { lan_ip(state).ok().map(|ip| SocketAddr::from((ip, port))) } else { None };
-    let running = state.phone.lock().unwrap().as_ref().map(|p| p.addr);
-    if running == target {
-        return;
-    }
-    if let Some(old) = state.phone.lock().unwrap().take() {
-        old.task.abort();
-    }
-    let Some(addr) = target else { return };
-    match tokio::net::TcpListener::bind(addr).await {
-        Ok(listener) => {
-            let app = router(state.clone(), Access::Phone { host: addr.to_string() });
-            let task = tokio::spawn(async move {
-                let _ = axum::serve(listener, app).await;
-            });
-            *state.phone.lock().unwrap() = Some(PhoneListener { addr, task });
-        }
-        Err(e) => eprintln!("couldn't open phone access on {addr}: {e}"),
-    }
-}
-
-fn qr_svg(text: &str) -> Option<String> {
-    use qrcode::render::svg;
-    let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
-    Some(
-        code.render::<svg::Color>()
-            .min_dimensions(200, 200)
-            .dark_color(svg::Color("#000"))
-            .light_color(svg::Color("#fff"))
-            .build(),
-    )
-}
-
-async fn phone_status(State(state): State<Shared>) -> Json<serde_json::Value> {
-    let link = phone_link(&state);
-    Json(json!({
-        "enabled": link.is_some(),
-        "always_on": state.remote,
-        "url": link,
-        "qr_svg": link.as_deref().and_then(qr_svg),
-    }))
-}
-
-#[derive(Deserialize)]
-struct PhoneUpdate {
-    enabled: Option<bool>,
-    #[serde(default)]
-    new_key: bool,
-}
-
-async fn update_phone(
-    State(state): State<Shared>,
-    Json(update): Json<PhoneUpdate>,
-) -> ApiResult<Json<serde_json::Value>> {
-    {
-        let mut s = settings(&state);
-        if let Some(on) = update.enabled {
-            s.phone_access = on;
-        }
-        if update.new_key || (s.phone_access && s.phone_key.is_none()) {
-            s.phone_key = Some(random_token());
-        }
-        s.save(state.workspace.root())?;
-    }
-    sync_phone(&state).await;
-    Ok(phone_status(State(state)).await)
-}
-
 fn asset(content_type: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "no-cache")], body).into_response()
 }
@@ -416,6 +354,11 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "room_check": *state.room_check.lock().unwrap(),
         "room_guide": crate::room::guide(),
         "outages": outage_view(&state, &cur.key, Some(7)),
+        "background": {
+            "installed": state.bg_installed.load(std::sync::atomic::Ordering::Relaxed),
+            "service_mode": state.service_mode,
+        },
+        "lists": { "vendors": crate::oui::source(), "flaws": crate::flaws::source(), "can_update": cfg!(feature = "tls") },
         "coverage": coverage_view(&state, &cur.key),
         "plan": plan_view(&state, &cur.key, &settings),
     }))
@@ -446,596 +389,10 @@ fn finish(job: &Mutex<Job>, error: Option<String>) {
     j.finished_at = Some(Utc::now());
 }
 
-/// Starts a scan in the background. Automatic scans notify about changes
-/// (when enabled); someone pressing "Scan" is already looking.
-fn spawn_scan(state: Shared, automatic: bool) -> ApiResult<()> {
-    begin(&state.scan)?;
-    tokio::spawn(async move {
-        let result = scan::run(&state.scan_opts, progress_into(state.scan.clone())).await;
-        let mut events = Vec::new();
-        let error = match result {
-            Ok(mut report) => match state.workspace.record_scan(&mut report) {
-                Ok((key, inv, changes)) => {
-                    *state.current.lock().unwrap() = Current::new(&state.workspace, key, inv);
-                    events = changes;
-                    None
-                }
-                Err(e) => Some(format!("Scan finished but couldn't be saved: {e:#}")),
-            },
-            Err(e) => Some(format!("{e:#}")),
-        };
-        finish(&state.scan, error);
-        if automatic {
-            let settings = settings(&state).clone();
-            if settings.notifications {
-                notify::send_for(&events).await;
-            }
-            alerts::send_all(&settings.alerts, &events).await;
-        }
-    });
-    Ok(())
-}
-
-/// When the next automatic scan is due, if they're on.
-fn next_scan_due(state: &AppState, cur: &Current, settings: &Settings) -> Option<DateTime<Utc>> {
-    if settings.auto_scan_minutes == 0 {
-        return None;
-    }
-    let last_scan = cur.inv.last_report.as_ref().map(|r| r.finished_at);
-    let last_attempt = state.scan.lock().unwrap().finished_at;
-    let last = last_scan.max(last_attempt)?;
-    Some(last + chrono::Duration::minutes(i64::from(settings.auto_scan_minutes)))
-}
-
-/// The network this computer is on right now, identified by its router's
-/// hardware address. `None` when that isn't known (no connection, or the
-/// router isn't in the neighbor table), rather than a guess.
-fn live_key(state: &AppState) -> Option<String> {
-    let info = netinfo::detect(state.scan_opts.interface.as_deref(), None).ok()?;
-    info.gateway_mac.as_ref()?;
-    Some(state.workspace.key_for(Some(&info)))
-}
-
-/// Switches the dashboard to the network this computer moved to, so
-/// devices, coverage, outages and speed results are those of where it is.
-fn follow_network(state: &AppState) {
-    let Some(key) = live_key(state) else { return };
-    let mut cur = state.current.lock().unwrap();
-    if cur.key != key {
-        let inv = Inventory::load(&state.workspace.dir(&key)).unwrap_or_default();
-        *cur = Current::new(&state.workspace, key, inv);
-    }
-}
-
-/// Runs automatic scans on schedule for as long as the server is up.
-async fn auto_scan_loop(state: Shared) {
-    loop {
-        tokio::time::sleep(Duration::from_secs(20)).await;
-        follow_network(&state);
-        // Picks up `nattowok phone` and address changes.
-        sync_phone(&state).await;
-        let settings = settings(&state).clone();
-        if settings.auto_scan_minutes == 0 {
-            continue;
-        }
-        let due = {
-            let cur = current(&state);
-            next_scan_due(&state, &cur, &settings).is_none_or(|at| at <= Utc::now())
-        };
-        if due {
-            let _ = spawn_scan(state.clone(), true);
-        }
-    }
-}
-
-#[derive(Deserialize)]
-struct SettingsUpdate {
-    auto_scan_minutes: Option<u32>,
-    notifications: Option<bool>,
-    outage_log: Option<bool>,
-    plan_down_mbps: Option<f64>,
-    plan_up_mbps: Option<f64>,
-    speed_tests_per_day: Option<u8>,
-}
-
-async fn update_settings(State(state): State<Shared>, Json(update): Json<SettingsUpdate>) -> ApiResult<StatusCode> {
-    // Taken before the settings lock: elsewhere `current` is locked first.
-    let key = current(&state).key.clone();
-    let mut s = settings(&state);
-    if let Some(m) = update.auto_scan_minutes {
-        s.auto_scan_minutes = m.min(24 * 60);
-    }
-    if let Some(n) = update.notifications {
-        s.notifications = n;
-    }
-    if let Some(o) = update.outage_log {
-        s.outage_log = o;
-    }
-    // 0 clears the plan.
-    if let Some(d) = update.plan_down_mbps {
-        s.plan_down_mbps = (d > 0.0).then_some(d);
-    }
-    if let Some(u) = update.plan_up_mbps {
-        s.plan_up_mbps = (u > 0.0).then_some(u);
-    }
-    if let Some(n) = update.speed_tests_per_day {
-        s.speed_tests_per_day = n.min(4);
-        s.speed_test_network = (n > 0).then_some(key);
-    }
-    s.save(state.workspace.root())?;
-    // Never echo settings back: they hold alert tokens and the phone key.
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn add_alert(State(state): State<Shared>, Json(target): Json<alerts::AlertTarget>) -> ApiResult<StatusCode> {
-    target.validate().map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    let mut s = settings(&state);
-    s.alerts.push(target);
-    s.save(state.workspace.root())?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn remove_alert(State(state): State<Shared>, Path(index): Path<usize>) -> ApiResult<StatusCode> {
-    let mut s = settings(&state);
-    if index >= s.alerts.len() {
-        return Err(not_found("alert"));
-    }
-    s.alerts.remove(index);
-    s.save(state.workspace.root())?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Sends a test to every alert target and reports each result.
-async fn test_alerts(State(state): State<Shared>) -> Json<Vec<serde_json::Value>> {
-    let targets = settings(&state).alerts.clone();
-    let mut out = Vec::new();
-    for t in &targets {
-        let r = alerts::send(t, "NattoWok test", "Alerts from NattoWok will arrive here.", &[]).await;
-        out.push(json!({ "target": t.describe(), "error": r.err().map(|e| format!("{e:#}")) }));
-    }
-    Json(out)
-}
-
-async fn test_notification() -> ApiResult<StatusCode> {
-    notify::send("NattoWok notifications are on", "You'll hear about new devices and security issues here.")
-        .await
-        .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn start_scan(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    spawn_scan(state, false)?;
-    Ok(StatusCode::ACCEPTED)
-}
-
-async fn start_doctor(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    begin(&state.doctor)?;
-    tokio::spawn(async move {
-        let result = doctor::run(state.scan_opts.interface.as_deref(), progress_into(state.doctor.clone())).await;
-        let error = match result {
-            Ok(d) => {
-                *state.diagnosis.lock().unwrap() = Some(d);
-                None
-            }
-            Err(e) => Some(format!("{e:#}")),
-        };
-        finish(&state.doctor, error);
-    });
-    Ok(StatusCode::ACCEPTED)
-}
-
-#[derive(Deserialize)]
-struct DaysQuery {
-    days: Option<i64>,
-}
-
-/// Callers pass the network key so they never lock `current` twice.
-fn outage_summary(state: &AppState, key: &str, days: Option<i64>) -> crate::outages::Summary {
-    let log = crate::outages::Log::load(&state.workspace.dir(key));
-    crate::outages::summarize(&log, days.unwrap_or(7).clamp(1, 90), Utc::now())
-}
-
-async fn outages(State(state): State<Shared>, Query(q): Query<DaysQuery>) -> Json<serde_json::Value> {
-    let key = current(&state).key.clone();
-    Json(outage_view(&state, &key, q.days))
-}
-
-fn outage_view(state: &AppState, key: &str, days: Option<i64>) -> serde_json::Value {
-    let summary = outage_summary(state, key, days);
-    let live = state.outage_live.lock().unwrap().clone();
-    let by_cause: Vec<_> = summary
-        .by_cause
-        .iter()
-        .map(|(c, (n, secs))| json!({ "cause": c, "label": c.label(), "count": n, "secs": secs }))
-        .collect();
-    let log = crate::outages::Log::load(&state.workspace.dir(key));
-    let since = Utc::now() - chrono::TimeDelta::days(days.unwrap_or(7).clamp(1, 90));
-    let watched: Vec<_> = log.watched.iter().filter(|w| w.to >= since).collect();
-    let causes: Vec<_> = crate::outages::Cause::ALL
-        .iter()
-        .map(|c| json!({ "cause": c, "label": c.label(), "explain": c.explain() }))
-        .collect();
-    json!({
-        "enabled": settings(state).outage_log,
-        "network": crate::outages::network_label(&state.workspace, key),
-        "live": live,
-        "summary": summary,
-        "by_cause": by_cause,
-        "watched": watched,
-        "causes": causes,
-    })
-}
-
-async fn outage_report(State(state): State<Shared>, Query(q): Query<DaysQuery>) -> Response {
-    let key = current(&state).key.clone();
-    let summary = outage_summary(&state, &key, Some(q.days.unwrap_or(30)));
-    let body = crate::outages::report(&summary, &crate::outages::network_label(&state.workspace, &key));
-    let disposition = format!("attachment; filename=\"outage-report-{}.md\"", Utc::now().format("%Y-%m-%d"));
-    (
-        [
-            (header::CONTENT_TYPE, "text/markdown; charset=utf-8".to_string()),
-            (header::CONTENT_DISPOSITION, disposition),
-        ],
-        body,
-    )
-        .into_response()
-}
-
-/// Runs the outage monitor for as long as the server is up; it idles while
-/// the setting is off.
-fn spawn_outage_monitor(state: Shared) {
-    let root = state.workspace.root().to_path_buf();
-    let interface = state.scan_opts.interface.clone();
-    let (s1, s2, s3) = (state.clone(), state.clone(), state);
-    tokio::spawn(crate::outages::monitor(
-        root,
-        interface,
-        move || settings(&s1).outage_log,
-        move |live| *s2.outage_live.lock().unwrap() = live,
-        move |update| {
-            let crate::outages::Update::Ended { outage, .. } = update else { return };
-            // Short blips aren't worth interrupting anyone for; they're in the log.
-            if outage.duration(Utc::now()).num_seconds() < 60 || outage.cut_short {
-                return;
-            }
-            let settings = settings(&s3).clone();
-            tokio::spawn(async move {
-                let (title, body) = crate::outages::ended_message(&outage, Utc::now());
-                if settings.notifications {
-                    let _ = notify::send(&title, &body).await;
-                }
-                for target in &settings.alerts {
-                    if let Err(e) = alerts::send(target, &title, &body, &[]).await {
-                        eprintln!("alert: {e:#}");
-                    }
-                }
-            });
-        },
-    ));
-}
-
-async fn start_room_check(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    begin(&state.room)?;
-    tokio::spawn(async move {
-        let result =
-            crate::room::run(&state.scan_opts, progress_into(state.room.clone()), state.workspace.root()).await;
-        let error = match result {
-            Ok(check) => {
-                *state.room_check.lock().unwrap() = Some(check);
-                None
-            }
-            Err(e) => Some(format!("{e:#}")),
-        };
-        finish(&state.room, error);
-    });
-    Ok(StatusCode::ACCEPTED)
-}
-
-#[cfg(feature = "tls")]
-fn speed_history(state: &AppState) -> Vec<speedtest::SpeedResult> {
-    speedtest::load_history(state.workspace.root()).into_iter().rev().take(10).collect()
-}
-
-#[cfg(not(feature = "tls"))]
-fn speed_history(_: &AppState) -> Vec<()> {
-    Vec::new()
-}
-
-#[cfg(feature = "tls")]
-fn spawn_speedtest(state: Shared, scheduled: bool) -> ApiResult<()> {
-    begin(&state.speed)?;
-    tokio::spawn(async move {
-        let result = speedtest::run(&speedtest::SpeedOptions::default(), progress_into(state.speed.clone())).await;
-        let error = match result {
-            Ok(mut r) => {
-                r.scheduled = scheduled;
-                r.network = Some(current(&state).key.clone());
-                speedtest::save_result(state.workspace.root(), &r).err().map(|e| format!("{e:#}"))
-            }
-            // A failed scheduled test isn't worth a message on screen.
-            Err(_) if scheduled => None,
-            Err(e) => Some(format!("Speed test failed: {e:#}")),
-        };
-        finish(&state.speed, error);
-    });
-    Ok(())
-}
-
-#[cfg(feature = "tls")]
-async fn start_speedtest(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    spawn_speedtest(state, false)?;
-    Ok(StatusCode::ACCEPTED)
-}
-
-/// Speed results from this network (older ones didn't record it).
-#[cfg(feature = "tls")]
-fn speed_results_here(state: &AppState, key: &str) -> Vec<speedtest::SpeedResult> {
-    speedtest::load_history(state.workspace.root())
-        .into_iter()
-        .filter(|r| r.network.as_deref().is_none_or(|n| n == key))
-        .collect()
-}
-
-/// Runs scheduled speed tests, spread over the day, on the network they
-/// were turned on for.
-#[cfg(feature = "tls")]
-async fn speed_schedule_loop(state: Shared) {
-    // One attempt per time window: a test that fails partway isn't retried
-    // every minute (each attempt can move hundreds of megabytes).
-    let mut last_attempt: Option<DateTime<Utc>> = None;
-    loop {
-        tokio::time::sleep(Duration::from_secs(60)).await;
-        let s = settings(&state).clone();
-        if s.speed_tests_per_day == 0 {
-            continue;
-        }
-        // Checked against the router actually in use now, never a remembered
-        // network, so a phone hotspot is never tested.
-        let Some(key) = live_key(&state) else { continue };
-        if s.speed_test_network.as_deref() != Some(key.as_str()) || state.outage_live.lock().unwrap().down.is_some() {
-            continue;
-        }
-        let now = Utc::now();
-        if last_attempt.is_some_and(|t| crate::plan::same_window(t, now)) {
-            continue;
-        }
-        if crate::plan::due(now, s.speed_tests_per_day, &speed_results_here(&state, &key))
-            && spawn_speedtest(state.clone(), true).is_ok()
-        {
-            last_attempt = Some(now);
-        }
-    }
-}
-
-#[cfg(feature = "tls")]
-fn plan_view(state: &AppState, key: &str, s: &Settings) -> serde_json::Value {
-    let Some(down) = s.plan_down_mbps else { return serde_json::Value::Null };
-    let history = speed_results_here(state, key);
-    let refs: Vec<&speedtest::SpeedResult> = history.iter().collect();
-    json!(crate::plan::compare(&refs, down, s.plan_up_mbps, 30, Utc::now()))
-}
-
-#[cfg(not(feature = "tls"))]
-fn plan_view(_: &AppState, _: &str, _: &Settings) -> serde_json::Value {
-    serde_json::Value::Null
-}
-
-async fn start_speedtest_route(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    #[cfg(feature = "tls")]
-    return start_speedtest(State(state)).await;
-    #[cfg(not(feature = "tls"))]
-    {
-        let _ = state;
-        Err(ApiError(StatusCode::NOT_IMPLEMENTED, "this build of NattoWok has no speed test".into()))
-    }
-}
-
-async fn update_device(
-    State(state): State<Shared>,
-    Path(id): Path<String>,
-    Json(update): Json<DeviceUpdate>,
-) -> ApiResult<StatusCode> {
-    let mut cur = current(&state);
-    cur.inv.update(&id, update).ok_or_else(|| not_found("device"))?;
-    cur.save(&state.workspace)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn forget_device(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    let mut cur = current(&state);
-    if !cur.inv.forget(&id) {
-        return Err(not_found("device"));
-    }
-    cur.save(&state.workspace)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn wake_device(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<Json<serde_json::Value>> {
-    let (mac, broadcast) = {
-        let cur = current(&state);
-        let inv = &cur.inv;
-        let known = inv.devices.get(&id).ok_or_else(|| not_found("device"))?;
-        let mac = known
-            .snapshot
-            .mac
-            .clone()
-            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "this device's hardware address is unknown".into()))?;
-        let broadcast =
-            inv.last_report.as_ref().map(|r| netinfo::broadcast(&r.network)).unwrap_or(std::net::Ipv4Addr::BROADCAST);
-        (mac, broadcast)
-    };
-    wol::wake(&mac, broadcast).await?;
-    Ok(Json(json!({ "sent_to": mac })))
-}
-
-async fn deep_scan(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<Json<Vec<OpenPort>>> {
-    let ip = {
-        let cur = current(&state);
-        cur.inv.devices.get(&id).ok_or_else(|| not_found("device"))?.snapshot.ip
-    };
-    let limit = Arc::new(tokio::sync::Semaphore::new(256));
-    let open = probe::scan_ports(ip, &probe::deep_ports(), std::time::Duration::from_millis(800), limit).await;
-    let described = probe::describe_ports(ip, &open).await;
-    let mut cur = current(&state);
-    let inv = &mut cur.inv;
-    if let Some(report) = inv.last_report.as_mut()
-        && let Some(d) = report.devices.iter_mut().find(|d| d.id == id)
-    {
-        d.open_ports = described.clone();
-        d.findings = security::device_findings(d);
-    }
-    if let Some(k) = inv.devices.get_mut(&id) {
-        k.snapshot.open_ports = described.clone();
-    }
-    cur.save(&state.workspace)?;
-    Ok(Json(described))
-}
-
-fn coverage_view(state: &AppState, key: &str) -> serde_json::Value {
-    let survey = crate::coverage::Survey::load(&state.workspace.dir(key));
-    let (headline, advice) = crate::coverage::advise(&survey);
-    let spots: Vec<_> = survey
-        .spots
-        .iter()
-        .map(|s| {
-            let mut v = serde_json::to_value(s).unwrap_or_default();
-            v["strength"] = json!(s.strength());
-            v["reading"] = json!(s.reading());
-            v["previous_reading"] = json!(s.previous.as_ref().map(|p| p.reading()));
-            v
-        })
-        .collect();
-    json!({ "spots": spots, "headline": headline, "advice": advice })
-}
-
-#[derive(Deserialize)]
-struct RoomName {
-    room: String,
-}
-
-async fn measure_coverage(State(state): State<Shared>, Json(body): Json<RoomName>) -> ApiResult<StatusCode> {
-    let spot = crate::coverage::measure(&body.room, state.scan_opts.interface.as_deref())
-        .await
-        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    let dir = state.workspace.dir(&current(&state).key);
-    let mut survey = crate::coverage::Survey::load(&dir);
-    survey.record(spot);
-    survey.save(&dir)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn remove_coverage(State(state): State<Shared>, Path(room): Path<String>) -> ApiResult<StatusCode> {
-    let dir = state.workspace.dir(&current(&state).key);
-    let mut survey = crate::coverage::Survey::load(&dir);
-    if !survey.remove(&room) {
-        return Err(not_found("room"));
-    }
-    survey.save(&dir)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// "Why can't I print or cast to it?"
-async fn why_device(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<Json<crate::reach::Help>> {
-    let (device, inv) = {
-        let cur = current(&state);
-        let view = cur.inv.current_view().ok_or_else(|| not_found("scan"))?;
-        let device = view.devices.into_iter().find(|d| d.id == id).ok_or_else(|| not_found("device"))?;
-        (device, cur.inv.clone())
-    };
-    let info = netinfo::detect(state.scan_opts.interface.as_deref(), None)
-        .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
-    Ok(Json(crate::reach::diagnose(&device, &inv, &info).await))
-}
-
-#[derive(Deserialize)]
-struct OtherDevice {
-    other: String,
-}
-
-/// "These two entries are the same device": keep `id`, fold `other` into it.
-async fn merge_devices(
-    State(state): State<Shared>,
-    Path(id): Path<String>,
-    Json(body): Json<OtherDevice>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let mut cur = current(&state);
-    let name = cur.inv.merge(&id, &body.other).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    cur.save(&state.workspace)?;
-    Ok(Json(json!({ "name": name })))
-}
-
-async fn not_same(
-    State(state): State<Shared>,
-    Path(id): Path<String>,
-    Json(body): Json<OtherDevice>,
-) -> ApiResult<StatusCode> {
-    let mut cur = current(&state);
-    cur.inv.mark_not_same(&id, &body.other);
-    cur.save(&state.workspace)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Live mode: is each known device answering right now?
-async fn presence(State(state): State<Shared>) -> Json<serde_json::Value> {
-    let targets: Vec<(String, std::net::Ipv4Addr, Vec<u16>)> = {
-        let cur = current(&state);
-        cur.inv
-            .current_view()
-            .map(|r| {
-                r.devices
-                    .iter()
-                    .filter(|d| !d.is_self)
-                    .map(|d| (d.id.clone(), d.ip, d.open_ports.iter().map(|p| p.port).collect()))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let results = probe::check_many(targets, std::time::Duration::from_millis(900)).await;
-    let map: serde_json::Map<String, serde_json::Value> =
-        results.into_iter().map(|(id, rtt)| (id, json!(rtt))).collect();
-    Json(json!({ "at": Utc::now(), "devices": map }))
-}
-
-async fn trust_all(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
-    let mut cur = current(&state);
-    let n = cur.inv.trust_all_online();
-    cur.save(&state.workspace)?;
-    Ok(Json(json!({ "trusted": n })))
-}
-
-async fn ignore_finding(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    let mut cur = current(&state);
-    cur.inv.ignored_findings.insert(id);
-    cur.save(&state.workspace)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn unignore_finding(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    let mut cur = current(&state);
-    cur.inv.ignored_findings.remove(&id);
-    cur.save(&state.workspace)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn export(State(state): State<Shared>, Path(format): Path<String>) -> ApiResult<Response> {
-    let cur = current(&state);
-    let report = cur.inv.current_view().ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "run a scan first".into()))?;
-    let stamp = report.finished_at.format("%Y%m%d-%H%M");
-    let (body, mime, ext) = match format.as_str() {
-        "csv" => (report::to_csv(&report), "text/csv; charset=utf-8", "csv"),
-        "md" => (report::to_markdown(&report), "text/markdown; charset=utf-8", "md"),
-        "json" => (serde_json::to_string_pretty(&report).map_err(anyhow::Error::from)?, "application/json", "json"),
-        "anonymised" => (report::to_anonymised_json(&report), "application/json", "anonymised.json"),
-        _ => return Err(ApiError(StatusCode::BAD_REQUEST, "format must be csv, md, json or anonymised".into())),
-    };
-    let disposition = format!("attachment; filename=\"network-{stamp}.{ext}\"");
-    Ok(([(header::CONTENT_TYPE, mime.to_string()), (header::CONTENT_DISPOSITION, disposition)], body).into_response())
-}
-
 pub fn router(state: Shared, access: Access) -> Router {
     Router::new()
         .route("/", get(index))
-        .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", APP_JS) }))
+        .route("/js/{name}", get(script))
         .route("/style.css", get(|| async { asset("text/css; charset=utf-8", STYLE) }))
         .route("/icon.svg", get(|| async { asset("image/svg+xml", ICON) }))
         .route("/api/state", get(state_json))
@@ -1043,6 +400,8 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/doctor", post(start_doctor))
         .route("/api/speedtest", post(start_speedtest_route))
         .route("/api/room-check", post(start_room_check))
+        .route("/api/service", post(background_service))
+        .route("/api/update-lists", post(update_lists))
         .route("/api/outages", get(outages))
         .route("/api/coverage", post(measure_coverage))
         .route("/api/coverage/{room}", axum::routing::delete(remove_coverage))
@@ -1108,6 +467,9 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         phone: Mutex::new(None),
         port: std::sync::OnceLock::new(),
         service_mode: opts.service_mode,
+        bg_installed: std::sync::atomic::AtomicBool::new(crate::service::installed()),
+        shutdown: tokio::sync::Notify::new(),
+        handover: std::sync::atomic::AtomicBool::new(false),
         token: token.clone(),
         remote,
     });
@@ -1150,11 +512,24 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
     spawn_outage_monitor(state.clone());
     #[cfg(feature = "tls")]
     tokio::spawn(speed_schedule_loop(state.clone()));
-    axum::serve(listener, router(state, Access::Local))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+    let stop = state.clone();
+    axum::serve(listener, router(state.clone(), Access::Local))
+        .with_graceful_shutdown(async move {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = stop.shutdown.notified() => {}
+            }
         })
         .await?;
+    if state.handover.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(phone) = state.phone.lock().unwrap().take() {
+            phone.task.abort();
+        }
+        match crate::service::start() {
+            Ok(()) => println!("NattoWok now runs in the background: http://localhost:{}/", addr.port()),
+            Err(e) => eprintln!("couldn't start the background service: {e:#}"),
+        }
+    }
     Ok(())
 }
 
@@ -1186,6 +561,9 @@ mod tests {
             phone: Mutex::new(None),
             port: std::sync::OnceLock::new(),
             service_mode: false,
+            bg_installed: std::sync::atomic::AtomicBool::new(false),
+            shutdown: tokio::sync::Notify::new(),
+            handover: std::sync::atomic::AtomicBool::new(false),
             scan: Arc::default(),
             doctor: Arc::default(),
             diagnosis: Mutex::new(None),
