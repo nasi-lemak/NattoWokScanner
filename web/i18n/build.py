@@ -1,4 +1,6 @@
-"""Builds web/js/lang-*.js from strings.py, after checking it:
+"""Builds web/js/lang-*.js from strings.py (the dashboard's own text) and
+explanations.py (text NattoWok writes: findings, Internet doctor results,
+router steps…), after checking them:
 every row has all languages, placeholders match the English, and an
 English string isn't given two different translations.
 
@@ -12,13 +14,14 @@ import sys
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
 from strings import LANGS, S  # noqa: E402
+from explanations import S as EXPLANATIONS  # noqa: E402
 
 NAMES = {"ms": "Bahasa Melayu", "zh-CN": "简体中文", "id": "Bahasa Indonesia", "ta": "தமிழ்"}
 placeholders = lambda s: sorted(re.findall(r"\{[a-z0-9_]+\}", s, re.I))
 
 errors = []
 seen = {}
-for row in S:
+for row in S + EXPLANATIONS:
     if len(row) != 1 + len(LANGS):
         errors.append(f"wrong number of columns: {row[0]!r}")
         continue
