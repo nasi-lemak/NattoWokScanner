@@ -73,6 +73,15 @@ const KEYWORDS: &[(&str, DeviceKind, u32)] = &[
     ("oppo", Phone, 35),
     ("realme", Phone, 35),
     ("motorola", Phone, 30),
+    // Brands common in South-East Asia and elsewhere.
+    ("huawei", Phone, 20),
+    ("honor", Phone, 30),
+    ("vivo", Phone, 35),
+    ("poco", Phone, 35),
+    ("infinix", Phone, 45),
+    ("tecno", Phone, 40),
+    ("itel", Phone, 30),
+    ("nokia", Phone, 20),
     ("moto", Phone, 20),
     ("phone", Phone, 35),
     ("sm", Phone, 20),
@@ -87,6 +96,22 @@ const KEYWORDS: &[(&str, DeviceKind, u32)] = &[
     ("mac", Computer, 25),
     ("desktop", Computer, 40),
     ("laptop", Computer, 40),
+    ("notebook", Computer, 40),
+    ("mbp", Computer, 45),
+    ("mba", Computer, 35),
+    ("ideapad", Computer, 45),
+    ("yoga", Computer, 25),
+    ("vivobook", Computer, 45),
+    ("zenbook", Computer, 45),
+    ("rog", Computer, 25),
+    ("elitebook", Computer, 45),
+    ("probook", Computer, 40),
+    ("pavilion", Computer, 35),
+    ("inspiron", Computer, 40),
+    ("latitude", Computer, 35),
+    ("xps", Computer, 30),
+    ("matebook", Computer, 45),
+    ("windows", Computer, 25),
     ("pc", Computer, 30),
     ("thinkpad", Computer, 45),
     ("surface", Computer, 30),
@@ -110,6 +135,11 @@ const KEYWORDS: &[(&str, DeviceKind, u32)] = &[
     ("vizio", Tv, 40),
     ("hisense", Tv, 35),
     ("androidtv", Tv, 50),
+    ("mitv", Tv, 50),
+    ("mibox", Tv, 50),
+    ("tvbox", Tv, 45),
+    ("tcl", Tv, 30),
+    ("skyworth", Tv, 45),
     ("googletv", Tv, 50),
     ("homepod", Speaker, 50),
     ("sonos", Speaker, 50),
@@ -122,6 +152,7 @@ const KEYWORDS: &[(&str, DeviceKind, u32)] = &[
     ("bose", Speaker, 40),
     ("speaker", Speaker, 40),
     ("soundbar", Speaker, 45),
+    ("xiaoai", Speaker, 45),
     ("printer", Printer, 50),
     ("npi", Printer, 35),
     ("epson", Printer, 45),
@@ -151,6 +182,11 @@ const KEYWORDS: &[(&str, DeviceKind, u32)] = &[
     ("blink", Camera, 30),
     ("nvr", Camera, 40),
     ("dvr", Camera, 35),
+    ("ipc", Camera, 40),
+    ("imou", Camera, 45),
+    ("ezviz", Camera, 50),
+    ("vstarcam", Camera, 50),
+    ("xiaovv", Camera, 45),
     ("esp", SmartHome, 35),
     ("tasmota", SmartHome, 55),
     ("shelly", SmartHome, 55),
@@ -174,6 +210,32 @@ const KEYWORDS: &[(&str, DeviceKind, u32)] = &[
     ("kasa", SmartHome, 40),
     ("wemo", SmartHome, 45),
     ("myq", SmartHome, 45),
+    // Xiaomi-family devices name themselves brand-type-model ("zhimi-airpurifier-ma4").
+    ("roborock", SmartHome, 50),
+    ("dreame", SmartHome, 45),
+    ("yeelight", SmartHome, 50),
+    ("yeelink", SmartHome, 50),
+    ("mijia", SmartHome, 45),
+    ("zhimi", SmartHome, 45),
+    ("chuangmi", SmartHome, 40),
+    ("dmaker", SmartHome, 45),
+    ("lumi", SmartHome, 45),
+    ("lumigateway", SmartHome, 60),
+    ("aqara", SmartHome, 45),
+    ("broadlink", SmartHome, 50),
+    ("switchbot", SmartHome, 50),
+    ("ewelink", SmartHome, 45),
+    ("smartlife", SmartHome, 40),
+    ("tapo", SmartHome, 30),
+    ("airpurifier", SmartHome, 50),
+    ("purifier", SmartHome, 45),
+    ("humidifier", SmartHome, 45),
+    ("aircon", SmartHome, 40),
+    ("daikin", SmartHome, 45),
+    ("midea", SmartHome, 40),
+    ("lamp", SmartHome, 30),
+    ("fan", SmartHome, 20),
+    ("lock", SmartHome, 30),
     ("playstation", GameConsole, 55),
     ("ps4", GameConsole, 50),
     ("ps5", GameConsole, 50),
@@ -211,6 +273,8 @@ const KEYWORDS: &[(&str, DeviceKind, u32)] = &[
     ("archer", Router, 35),
     ("velop", Router, 50),
     ("extender", Router, 45),
+    ("mercusys", Router, 45),
+    ("zte", Router, 25),
     ("repeater", Router, 45),
     ("mesh", Router, 25),
     ("rt", Router, 15),
@@ -231,6 +295,10 @@ pub fn is_device_word(token: &str) -> bool {
     KEYWORDS.iter().any(|(needle, _, _)| *needle == t) || EXTRA.contains(&t.as_str())
 }
 
+/// Longer keywords that are also parts of ordinary words ("Positivo
+/// Tecnologia", "honorable"), so they too must be whole tokens.
+const TOKEN_ONLY: &[&str] = &["tecno", "honor", "nokia", "latitude", "pavilion", "windows"];
+
 /// Short keywords match whole tokens only ("hp" must not match "iphone");
 /// longer ones also match inside a token ("johnsmacbook").
 fn keyword_hits(text: &str) -> Vec<(&'static str, DeviceKind, u32)> {
@@ -239,7 +307,7 @@ fn keyword_hits(text: &str) -> Vec<(&'static str, DeviceKind, u32)> {
     let tokens: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
     let mut best: BTreeMap<DeviceKind, (&'static str, u32)> = BTreeMap::new();
     for &(needle, kind, weight) in KEYWORDS {
-        let hit = if needle.len() <= 4 {
+        let hit = if needle.len() <= 4 || TOKEN_ONLY.contains(&needle) {
             // Allow digits after short keywords ("ps5", "tv2", "cam01").
             tokens
                 .iter()
@@ -381,6 +449,17 @@ const VENDORS: &[(&str, &[(DeviceKind, u32)])] = &[
     ("hmd global", &[(Phone, 40)]),
     ("fairphone", &[(Phone, 40)]),
     ("realme", &[(Phone, 40)]),
+    ("honor device", &[(Phone, 40)]),
+    ("tecno mobile", &[(Phone, 40)]),
+    ("infinix", &[(Phone, 40)]),
+    ("itel mobile", &[(Phone, 40)]),
+    ("bouffalo", &[(SmartHome, 35)]),
+    ("beken", &[(SmartHome, 35)]),
+    ("skyworth", &[(Tv, 30)]),
+    ("unionman", &[(Tv, 25)]),
+    ("cloud network technology", &[(Computer, 20)]),
+    ("wistron", &[(Computer, 20)]),
+    ("universal global scientific", &[(Computer, 15)]),
     ("synology", &[(Nas, 50)]),
     ("qnap", &[(Nas, 50)]),
     ("asustor", &[(Nas, 50)]),
@@ -483,6 +562,20 @@ fn cast_model(md: &str) -> Option<DeviceKind> {
     } else {
         None
     }
+}
+
+/// Default hostnames that follow a maker's pattern rather than containing a
+/// telling word.
+fn hostname_pattern(hostname: &str) -> Option<(DeviceKind, u32, &'static str)> {
+    let h = hostname.split('.').next().unwrap_or(hostname).to_ascii_uppercase();
+    let hex = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_hexdigit());
+    if (h.starts_with("BRN") || h.starts_with("BRW")) && h.len() == 15 && hex(&h[3..]) {
+        return Some((Printer, 55, "Brother printers name themselves BRN or BRW followed by their hardware address"));
+    }
+    if h.starts_with("HP") && h.len() == 8 && hex(&h[2..]) && h[2..].chars().any(|c| c.is_ascii_alphabetic()) {
+        return Some((Printer, 50, "HP printers name themselves HP followed by the end of their hardware address"));
+    }
+    None
 }
 
 /// `48A6B8C2D1E0@Living Room` (AirPlay audio instance names) -> `Living Room`.
@@ -588,6 +681,17 @@ pub fn identify(device: &mut Device, txt: &BTreeMap<String, String>) {
                 }
             }
         }
+        if let Some(server) = &upnp.server {
+            // Most embedded devices run Linux, so that word says nothing here.
+            for (needle, kind, weight) in keyword_hits(server).into_iter().filter(|(n, _, _)| *n != "linux") {
+                v.add(
+                    kind,
+                    weight / 2 + 5,
+                    "UPnP",
+                    format!("Its UPnP server says \"{server}\", which mentions \"{needle}\""),
+                );
+            }
+        }
         if let Some(m) = &upnp.model {
             model.get_or_insert_with(|| match &upnp.manufacturer {
                 Some(mf) if !m.to_lowercase().contains(&mf.to_lowercase()) && mf.len() < 20 => format!("{mf} {m}"),
@@ -600,6 +704,9 @@ pub fn identify(device: &mut Device, txt: &BTreeMap<String, String>) {
     let mut names: Vec<(&str, String)> = Vec::new();
     if let Some(h) = &device.hostname {
         names.push(("Hostname", h.clone()));
+        if let Some((kind, weight, why)) = hostname_pattern(h) {
+            v.add(kind, weight, "Hostname", format!("Its name \"{h}\" fits a pattern: {why}"));
+        }
     }
     if let Some(n) = &device.netbios_name {
         names.push(("Windows name", n.clone()));
@@ -802,6 +909,62 @@ mod tests {
         assert_eq!(d.kind, Unknown);
         assert_eq!(d.confidence, 0);
         assert_eq!(d.name, "192.168.1.20");
+    }
+
+    #[test]
+    fn maker_hostname_patterns() {
+        for (host, kind) in [
+            ("BRW3C2AF4123456", Printer),
+            ("brn001ba9876543.local", Printer),
+            ("HPE4E749", Printer),
+            ("Johns-MBP", Computer),
+            ("zhimi-airpurifier-ma4_miio123456", SmartHome),
+            ("lumi-gateway-v3_miio987", SmartHome),
+            ("roborock-vacuum-s5_miio1", SmartHome),
+            ("Infinix-HOT-30", Phone),
+            ("TECNO-SPARK-10", Phone),
+            ("vivo-Y36", Phone),
+            ("HONOR-X9b", Phone),
+            ("LAPTOP-VIVOBOOK", Computer),
+            ("MiTV-AXSS0", Tv),
+        ] {
+            let mut d = device();
+            d.hostname = Some(host.into());
+            identify(&mut d, &BTreeMap::new());
+            assert_eq!(d.kind, kind, "{host}");
+        }
+        // Lookalikes stay unknown.
+        for host in ["HPLAPTOP1", "BRW12", "brownie", "vivobook-not-a-phone-but-vivo-free"] {
+            let mut d = device();
+            d.hostname = Some(host.into());
+            identify(&mut d, &BTreeMap::new());
+            assert_ne!(d.kind, Printer, "{host}");
+        }
+        assert!(!keyword_hits("Positivo Tecnologia").iter().any(|(_, k, _)| *k == Phone));
+    }
+
+    #[test]
+    fn upnp_server_header_counts() {
+        let mut d = device();
+        d.upnp = Some(UpnpInfo { server: Some("Linux/4.9 UPnP/1.0 Roku/9.4.0".into()), ..Default::default() });
+        identify(&mut d, &BTreeMap::new());
+        assert_eq!(d.kind, Tv);
+        assert!(d.evidence.iter().any(|e| e.detail.contains("Roku")));
+        // "Linux" alone isn't a clue.
+        let mut d = device();
+        d.upnp = Some(UpnpInfo { server: Some("Linux/3.14 UPnP/1.0 miniupnpd/2.0".into()), ..Default::default() });
+        identify(&mut d, &BTreeMap::new());
+        assert_eq!(d.kind, Unknown);
+    }
+
+    #[test]
+    fn newer_phone_makers() {
+        for vendor in ["Honor Device", "TECNO MOBILE", "Infinix mobility", "ITEL MOBILE"] {
+            let mut d = device();
+            d.vendor = Some(vendor.into());
+            identify(&mut d, &BTreeMap::new());
+            assert_eq!(d.kind, Phone, "{vendor}");
+        }
     }
 
     #[test]
