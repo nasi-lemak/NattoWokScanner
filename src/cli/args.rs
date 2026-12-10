@@ -183,14 +183,36 @@ pub(crate) enum Command {
         #[arg(long)]
         notify: bool,
     },
-    /// Open the dashboard on your phone: shows a link and QR code
+    /// Use the dashboard from your phone: turns phone access on (for this
+    /// network only) and shows a one-time pairing code and QR code
     Phone {
-        /// Turn phone access off
-        #[arg(long, conflicts_with = "new_link")]
+        /// Turn phone access off (paired phones stay paired for next time)
+        #[arg(long, conflicts_with_all = ["admin", "unpair_all"])]
         off: bool,
-        /// Make a new link; the old one stops working
+        /// Let the phone make changes (scan, rename, dismiss); otherwise it can only look
         #[arg(long)]
-        new_link: bool,
+        admin: bool,
+        /// Remove every paired phone first
+        #[arg(long, alias = "new-link")]
+        unpair_all: bool,
+    },
+    /// Make a one-time pairing code, e.g. for a dashboard started with
+    /// `--listen 0.0.0.0:7878` on a computer without a screen
+    Pair {
+        /// Let the device make changes; otherwise it can only look
+        #[arg(long)]
+        admin: bool,
+    },
+    /// List paired phones and browsers, or remove them
+    Paired {
+        /// Remove the paired device with this id
+        #[arg(long)]
+        remove: Option<String>,
+        /// Remove every paired device
+        #[arg(long, conflicts_with = "remove")]
+        all: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// Get alerts on your phone (ntfy, Telegram, Discord or a webhook)
     Alerts {

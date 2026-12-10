@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pair with NattoWok</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141815" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NattoWok">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="pair-body">
+<main class="pair-card">
+  <div class="brand"><img src="/icon.svg" alt="" width="36" height="36"><h1>NattoWok</h1></div>
+  <h2>Pair this device</h2>
+  <p>On the computer running NattoWok, open the phone menu and choose <strong>Pair a phone</strong>. Then enter the code it shows, or scan its QR code.</p>
+  <form id="pair-form" novalidate>
+    <label for="pair-code">Pairing code</label>
+    <input id="pair-code" class="pair-code" name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" inputmode="text" maxlength="12" placeholder="ABCD-2345" required>
+    <label for="pair-name">Name for this device</label>
+    <input id="pair-name" name="name" maxlength="60" placeholder="e.g. Kim's phone">
+    <p class="hint">So you can tell it apart in the list of paired devices, and remove it later.</p>
+    <button class="btn primary" type="submit" id="pair-submit">Pair</button>
+    <p id="pair-error" class="pair-error" role="alert" hidden></p>
+  </form>
+  <p class="hint pair-warning">This connection isn't encrypted. Pair only on a network you trust, such as your home Wi-Fi.</p>
+</main>
+<footer>NattoWok Scanner __VERSION__</footer>
+<script src="/js/i18n.js"></script>
+<script src="/js/lang-ms.js"></script>
+<script src="/js/lang-zh-CN.js"></script>
+<script src="/js/lang-id.js"></script>
+<script src="/js/lang-ta.js"></script>
+<script src="/js/pair.js"></script>
+</body>
+</html>

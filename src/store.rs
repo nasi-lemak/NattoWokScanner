@@ -266,14 +266,24 @@ impl Workspace {
     }
 
     fn last(&self) -> Option<LastNetwork> {
-        serde_json::from_str(&std::fs::read_to_string(self.root.join("last-network.json")).ok()?).ok()
+        crate::files::read_json(&self.root.join("last-network.json")).ok().flatten()
     }
 
     fn remember(&self, key: &str, info: &NetworkInfo) -> Result<()> {
-        std::fs::create_dir_all(&self.root)?;
         let last = LastNetwork { key: key.to_string(), scan_range: info.scan_range.clone(), gateway: info.gateway };
-        std::fs::write(self.root.join("last-network.json"), serde_json::to_vec_pretty(&last)?)?;
-        Ok(())
+        crate::files::write_json(&self.root.join("last-network.json"), &last)
+    }
+
+    /// Loads a network's inventory, lets `change` modify it and saves it,
+    /// while holding the data-folder lock: a change made at the same time by
+    /// the command line, the dashboard or the background service is never
+    /// lost. Returns the saved inventory and what `change` returned.
+    pub fn update<R>(&self, key: &str, change: impl FnOnce(&mut Inventory) -> R) -> Result<(Inventory, R)> {
+        let _lock = crate::files::lock(&self.root)?;
+        let mut inv = Inventory::load(&self.dir(key))?;
+        let result = change(&mut inv);
+        inv.save(&self.dir(key))?;
+        Ok((inv, result))
     }
 
     fn key_from_router(mac: &str) -> String {
@@ -324,6 +334,7 @@ impl Workspace {
             Some(mac) => Self::key_from_router(mac),
             None => self.key_for(Some(&report.network)),
         };
+        let _lock = crate::files::lock(&self.root)?;
         let mut inv = Inventory::load(&self.dir(&key))?;
         if inv.devices.is_empty() {
             inv.previous_router = self.replaced_router(&key, report);
@@ -385,23 +396,17 @@ impl Inventory {
         dir.join("inventory.json")
     }
 
+    /// Loads a network's inventory. A corrupted file is moved aside (see
+    /// [`crate::files::quarantine`]) and an empty inventory returned; a file
+    /// that can't be opened at all is an error, so it isn't overwritten.
     pub fn load(dir: &Path) -> Result<Self> {
-        let path = Self::path(dir);
-        match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).with_context(|| format!("{} is corrupted", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("couldn't read {}", path.display())),
-        }
+        Ok(crate::files::read_json(&Self::path(dir))?.unwrap_or_default())
     }
 
-    /// Writes atomically so a crash never leaves a half-written inventory.
+    /// Writes privately and atomically so a crash never leaves a
+    /// half-written inventory. Use [`Workspace::update`] to change one.
     pub fn save(&self, dir: &Path) -> Result<()> {
-        std::fs::create_dir_all(dir).with_context(|| format!("couldn't create {}", dir.display()))?;
-        let path = Self::path(dir);
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&tmp, &path)?;
-        Ok(())
+        crate::files::write_private(&Self::path(dir), &serde_json::to_vec(self)?)
     }
 
     fn push_event(&mut self, at: DateTime<Utc>, kind: EventKind, device_id: Option<&str>, message: String) -> Event {

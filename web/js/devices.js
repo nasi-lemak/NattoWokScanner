@@ -36,7 +36,7 @@ function renderSettings(d) {
   $("#settings-dot").hidden = !s.auto_scan_minutes;
   const alerts = s.alerts || [];
   $("#alert-list").innerHTML = alerts.length
-    ? alerts.map((a, i) => `<li><span translate="no">${esc(a)}</span><button class="btn small ghost" data-alert-remove="${i}" aria-label="Remove">✕</button></li>`).join("")
+    ? alerts.map((a) => `<li><span translate="no">${esc(a.description)}</span><button class="btn small ghost" data-alert-remove="${esc(a.id)}" aria-label="${esc(t("Remove {name}", { name: a.description }))}">✕</button></li>`).join("")
       + `<li><button class="btn small" id="alert-test">Send a test alert</button></li>`
       + (s.auto_scan_minutes ? "" : `<li class="hint">Alerts come from automatic scans; turn on "Scan automatically" above.</li>`)
     : `<li class="hint">None yet.</li>`;
@@ -197,7 +197,8 @@ function renderStats(report) {
     <button class="stat ${fresh ? "bad" : ""}" data-goto-filter="new"><div class="label"><span class="long">New since last scan</span><span class="short">New</span></div><div class="value">${fresh}</div><div class="sub">${fresh ? "Check these are yours" : "Nothing new in the last scan"}</div></button>
     <button class="stat ${unreviewed ? "warn" : "good"}" data-goto-filter="unreviewed"><div class="label"><span class="long">Not reviewed</span><span class="short">To review</span></div><div class="value">${unreviewed}</div><div class="sub">${unreviewed ? "Mark the ones you know" : "All devices reviewed"}</div></button>
     <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label"><span class="long">Health score</span><span class="short">Health</span></div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${score >= 85 ? "Looking good" : "See Security tab"}</div></button>`;
-  $("#notes").innerHTML = (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join("");
+  const recovered = (state.data?.recovered || []).map((n) => `<div class="note warn" role="status">⚠ <span translate="no">${esc(n)}</span></div>`);
+  $("#notes").innerHTML = recovered.join("") + (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join("");
 
   const tdc = $("#tab-devices-count");
   tdc.textContent = online.length || "";

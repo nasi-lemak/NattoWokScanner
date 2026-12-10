@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="nattowok-token" content="__NATTOWOK_TOKEN__">
+<meta name="nattowok-role" content="__NATTOWOK_ROLE__">
+<meta name="nattowok-device" content="__NATTOWOK_DEVICE__">
 <title>NattoWok Scanner</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="manifest" href="/manifest.webmanifest__MANIFEST_KEY__">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141815" media="(prefers-color-scheme: dark)">
@@ -46,6 +48,12 @@
       <div class="menu-list settings-panel" id="settings-menu" hidden>
         <h4><label for="set-lang">Language</label></h4>
         <select id="set-lang" translate="no"></select>
+        <div id="paired-self" hidden>
+          <h4>This phone</h4>
+          <p id="paired-self-text"></p>
+          <button class="btn small" id="unpair-self">Unpair this phone</button>
+        </div>
+        <div class="changes">
         <h4>Keep watching</h4>
         <label for="set-auto">Scan automatically</label>
         <select id="set-auto">
@@ -56,6 +64,7 @@
           <option value="60">Every hour</option>
           <option value="360">Every 6 hours</option>
         </select>
+        <div class="owner-only">
         <label class="switch"><input type="checkbox" id="set-notify"> Desktop notifications for new devices and security issues</label>
         <button class="btn small" id="set-test">Send a test notification</button>
         <div id="set-bg" class="set-block"></div>
@@ -74,11 +83,13 @@
           <div id="alert-fields"></div>
         </div>
         <p class="hint">Only the alert text is sent, to the service you pick.</p>
+        </div>
+        </div>
         <h4>Lists NattoWok uses</h4>
         <div id="set-lists" class="set-block"></div>
         <h4>NattoWok version</h4>
         <div id="set-version" class="set-block"></div>
-        <div id="update-controls" class="set-block">
+        <div id="update-controls" class="set-block owner-only">
           <label class="switch"><input type="checkbox" id="set-update"> Check once a day for a new version</label>
           <button class="btn small" id="update-check">Check now</button>
           <p class="hint">Asks GitHub which version is newest. Nothing about your network is sent.</p>

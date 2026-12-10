@@ -72,13 +72,11 @@ fn path(dir: &Path) -> PathBuf {
 
 impl Survey {
     pub fn load(dir: &Path) -> Survey {
-        std::fs::read_to_string(path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        crate::files::read_json_or_default(&path(dir))
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
-        std::fs::create_dir_all(dir)?;
-        std::fs::write(path(dir), serde_json::to_vec_pretty(self)?)?;
-        Ok(())
+        crate::files::write_json(&path(dir), self)
     }
 
     /// Adds a reading, replacing an earlier one for the same room (kept as

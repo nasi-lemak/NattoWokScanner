@@ -150,32 +150,79 @@ $("#scan-btn").onclick = async () => {
 };
 // ---------- phone access ----------
 
-async function renderPhone() {
+const ROLE_LABELS = { viewer: "View only", admin: "Can make changes" };
+
+function pairedList(p) {
+  if (!p.sessions.length) return `<p class="hint">No phones paired yet.</p>`;
+  return `<ul class="paired-list">${p.sessions.map((x) => `<li>
+      <div><strong translate="no">${esc(x.name)}</strong> <span class="badge">${esc(t(ROLE_LABELS[x.role] || x.role))}</span>
+        <div class="hint">${esc(t("Last used {when}", { when: ago(x.last_used) }))}${x.last_ip ? ` · <span class="mono" translate="no">${esc(x.last_ip)}</span>` : ""}</div></div>
+      <button class="btn small ghost" data-unpair="${esc(x.id)}" aria-label="${esc(t("Remove {name}", { name: x.name }))}">Remove</button>
+    </li>`).join("")}</ul>`;
+}
+
+function clockTime(iso) {
+  return new Date(iso).toLocaleTimeString(LOCALE(), { hour: "2-digit", minute: "2-digit" });
+}
+
+async function renderPhone(code) {
   const body = $("#phone-body");
   let p;
   try { p = await api("/api/phone"); } catch (e) { body.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
   if (!p.enabled) {
     body.innerHTML = `<p>See your network from your phone's browser. No app needed; the phone just has to be on the same Wi-Fi.</p>
       <button class="btn small primary" id="phone-on">Turn on</button>
-      <p class="hint">NattoWok makes a private link for it. Anyone on your Wi-Fi with that link can use the dashboard, so only share it with people you trust.</p>`;
+      <p class="hint">Each phone pairs once with a code that works one time. You choose whether it can only look or can also make changes, and you can remove it at any time. It only works on the network you turn it on for.</p>
+      ${p.sessions.length ? `<h5>Paired phones</h5>${pairedList(p)}` : ""}`;
     $("#phone-on").onclick = () => setPhone({ enabled: true });
+    wireUnpair(body);
     return;
   }
-  body.innerHTML = `<div class="qr">${p.qr_svg || ""}</div>
-    <p class="hint">Scan with your phone's camera, or open:</p>
-    <p class="phone-url mono">${esc(p.url)}</p>
+  const paused = p.paused === "other_network" ? `<div class="pair-paused">
+      <p>Paused: this computer is on a different network than the one you turned phone access on for.</p>
+      <button class="btn small" id="phone-here">Allow on this network</button>
+    </div>` : "";
+  const pairing = code ? `<div class="pair-code-box">
+      <div class="qr">${code.qr_svg || ""}</div>
+      <p class="hint">Scan with the phone's camera, or open this on the phone and enter the code:</p>
+      <p class="phone-url mono" translate="no">${esc(code.address || "")}</p>
+      <p class="pair-code-big mono" translate="no">${esc(code.code)}</p>
+      <p class="hint">${esc(t(ROLE_LABELS[code.role] || code.role))} · ${esc(t("Works once, until {time}", { time: clockTime(code.expires) }))}</p>
+      <button class="btn small ghost" id="pair-done">Done</button>
+    </div>` : `<div class="pair-start">
+      <label for="pair-role">The phone can</label>
+      <select id="pair-role"><option value="viewer">View only</option><option value="admin">Can make changes</option></select>
+      <button class="btn small primary" id="pair-new">Pair a phone</button>
+      ${p.code ? `<p class="hint">${esc(t("A code is waiting to be used until {time}. Making a new one cancels it.", { time: clockTime(p.code.expires) }))}</p>` : ""}
+    </div>`;
+  body.innerHTML = `${paused}${pairing}
+    <h5>Paired phones</h5>${pairedList(p)}
     <div class="actions">
-      <button class="btn small" id="phone-copy">Copy link</button>
-      ${p.always_on ? "" : `<button class="btn small" id="phone-new">Make a new link</button>
-      <button class="btn small danger" id="phone-off">Turn off</button>`}
+      ${p.sessions.length ? `<button class="btn small" id="unpair-all">Remove all</button>` : ""}
+      ${p.always_on ? "" : `<button class="btn small danger" id="phone-off">Turn off</button>`}
     </div>
-    <p class="hint">${p.always_on ? "NattoWok was started to be reachable from other devices, so this is always on." : "A new link stops the old one working."}</p>
-    <p class="hint">Once it's open on the phone, add it to the home screen to open it like an app (see the bell menu there).</p>`;
-  $("#phone-copy").onclick = async () => {
-    try { await navigator.clipboard.writeText(p.url); toast("Link copied"); } catch (_) { toast(p.url); }
-  };
-  $("#phone-new")?.addEventListener("click", () => setPhone({ new_key: true }));
+    <p class="hint">${p.always_on ? "NattoWok was started to be reachable from other devices, so this is always on." : "Turning it off keeps paired phones; they work again when you turn it back on."}</p>
+    <p class="hint">The connection to phones isn't encrypted, so someone else on the same Wi-Fi could read what's shown. Use it on networks you trust, such as your home Wi-Fi.</p>`;
+  $("#pair-new")?.addEventListener("click", async () => {
+    try {
+      const c = await api("/api/phone/code", { method: "POST", body: JSON.stringify({ role: $("#pair-role").value }) });
+      await renderPhone(c);
+    } catch (e) { toast(e.message); }
+  });
+  $("#pair-done")?.addEventListener("click", () => renderPhone());
+  $("#phone-here")?.addEventListener("click", () => setPhone({ here: true }));
   $("#phone-off")?.addEventListener("click", () => setPhone({ enabled: false }));
+  $("#unpair-all")?.addEventListener("click", async () => {
+    if (!confirm(window.t("Remove every paired phone? Each will need a new code to open NattoWok again."))) return;
+    try { await api("/api/phone/sessions", { method: "DELETE" }); await renderPhone(); } catch (e) { toast(e.message); }
+  });
+  wireUnpair(body);
+}
+
+function wireUnpair(body) {
+  body.querySelectorAll("[data-unpair]").forEach((b) => b.addEventListener("click", async () => {
+    try { await api(`/api/phone/sessions/${encodeURIComponent(b.dataset.unpair)}`, { method: "DELETE" }); await renderPhone(); } catch (e) { toast(e.message); }
+  }));
 }
 
 async function setPhone(change) {
@@ -185,8 +232,18 @@ async function setPhone(change) {
   } catch (e) { toast(e.message); }
 }
 
-// On the phone itself there's nothing to set up.
-if (!["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) $("#phone-btn").parentElement.hidden = true;
+if (ROLE !== "owner") {
+  // Pairing more phones is done at the computer itself.
+  $("#phone-btn").parentElement.hidden = true;
+  // A paired phone can see how it's paired, and unpair itself.
+  $("#paired-self").hidden = false;
+  $("#paired-self-text").textContent = window.t(READ_ONLY ? "Paired as {name}: view only." : "Paired as {name}: can make changes.", { name: DEVICE_NAME });
+  $("#unpair-self").onclick = async () => {
+    if (!confirm(window.t("Unpair this phone? You'll need a new code from the computer to open NattoWok again."))) return;
+    try { await fetch("/api/pair", { method: "DELETE", headers: { "x-nattowok-token": TOKEN } }); } catch (_) { /* go anyway */ }
+    location.replace("/pair");
+  };
+}
 
 $("#phone-btn").onclick = () => {
   const m = $("#phone-menu");
@@ -254,7 +311,7 @@ $("#alert-list").onclick = async (e) => {
   const remove = e.target.closest("[data-alert-remove]");
   try {
     if (remove) {
-      await api(`/api/alerts/${remove.dataset.alertRemove}`, { method: "DELETE" });
+      await api(`/api/alerts/${encodeURIComponent(remove.dataset.alertRemove)}`, { method: "DELETE" });
       await refresh();
     } else if (e.target.id === "alert-test") {
       const results = await api("/api/alerts/test", { method: "POST" });

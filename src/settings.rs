@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -29,10 +29,12 @@ pub struct Settings {
     pub speed_tests_per_day: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speed_test_network: Option<String>,
-    /// Let devices on the local network open the dashboard with `phone_key`.
+    /// Let paired phones on the local network open the dashboard.
     pub phone_access: bool,
+    /// The network phone access was turned on for: it pauses on any other
+    /// network (a café, a hotel), so the dashboard isn't offered there.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub phone_key: Option<String>,
+    pub phone_network: Option<String>,
     /// Ask GitHub once a day whether a newer NattoWok is out.
     pub update_check: bool,
     /// How long room checks are kept, in hours. They name the places you
@@ -59,7 +61,7 @@ impl Default for Settings {
             speed_tests_per_day: 0,
             speed_test_network: None,
             phone_access: false,
-            phone_key: None,
+            phone_network: None,
             update_check: false,
             room_keep_hours: ROOM_KEEP_HOURS,
             offline_after_misses: 2,
@@ -81,22 +83,28 @@ impl Settings {
         Self::path(root)
     }
 
+    /// Loads the settings. A corrupted file is moved aside (so its alert
+    /// tokens aren't lost to a save of the defaults) and defaults are used.
     pub fn load(root: &Path) -> Settings {
-        std::fs::read_to_string(Self::path(root)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        crate::files::read_json_or_default(&Self::path(root))
     }
 
+    /// Created private from the start: it can hold alert tokens. Prefer
+    /// [`Settings::update`], which can't lose a change made elsewhere.
     pub fn save(&self, root: &Path) -> Result<()> {
-        std::fs::create_dir_all(root).with_context(|| format!("couldn't create {}", root.display()))?;
-        let path = Self::path(root);
-        let tmp = path.with_extension("json.tmp");
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        // Created private from the start: it can hold alert tokens.
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-        std::io::Write::write_all(&mut opts.open(&tmp)?, &serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&tmp, &path)?;
-        Ok(())
+        crate::files::write_json(&Self::path(root), self)
+    }
+
+    /// Loads, changes and saves the settings while holding the data-folder
+    /// lock, so changes from the dashboard and the command line can't
+    /// overwrite each other. Returns the saved settings.
+    pub fn update<R>(root: &Path, change: impl FnOnce(&mut Settings) -> R) -> Result<(Settings, R)> {
+        let _lock = crate::files::lock(root)?;
+        // A settings file that exists but can't be opened isn't replaced.
+        let mut s: Settings = crate::files::read_json(&Self::path(root))?.unwrap_or_default();
+        let result = change(&mut s);
+        s.save(root)?;
+        Ok((s, result))
     }
 }
 

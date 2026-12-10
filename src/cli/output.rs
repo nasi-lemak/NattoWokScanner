@@ -378,3 +378,30 @@ pub(crate) fn print_coverage(paint: &Paint, survey: &nattowok::coverage::Survey)
     }
     println!();
 }
+
+/// Shows a pairing code with its QR code.
+pub(crate) fn print_pairing(
+    paint: &Paint,
+    code: &str,
+    role: nattowok::pairing::Role,
+    address: &str,
+) -> anyhow::Result<()> {
+    let qr = qrcode::QrCode::new(format!("{address}#code={code}").as_bytes())?
+        .render::<qrcode::render::unicode::Dense1x2>()
+        .dark_color(qrcode::render::unicode::Dense1x2::Light)
+        .light_color(qrcode::render::unicode::Dense1x2::Dark)
+        .build();
+    println!("\n{qr}\n");
+    println!("  Scan this with the phone's camera, or open {address}");
+    println!(
+        "  and enter the code {}  ({}; works once, for {} minutes)\n",
+        paint.bold(&nattowok::pairing::display_code(code)),
+        role.label().to_lowercase(),
+        nattowok::pairing::CODE_MINUTES
+    );
+    println!(
+        "  {}",
+        paint.dim("The connection isn't encrypted: pair only on a network you trust, such as your home Wi-Fi.")
+    );
+    Ok(())
+}

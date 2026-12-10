@@ -101,11 +101,7 @@ pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
         "the download looks incomplete ({} vendors); keeping the current list",
         rows.len()
     );
-    std::fs::create_dir_all(data_dir)?;
-    let path = data_dir.join(UPDATED_FILE);
-    let tmp = path.with_extension("gz.tmp");
-    std::fs::write(&tmp, encode_table(&rows)?)?;
-    std::fs::rename(&tmp, &path)?;
+    crate::files::write_private(&data_dir.join(UPDATED_FILE), &encode_table(&rows)?)?;
     refresh();
     Ok(format!("{} manufacturers (was: {before})", rows.len()))
 }

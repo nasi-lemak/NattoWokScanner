@@ -38,13 +38,11 @@ fn path(root: &Path) -> PathBuf {
 }
 
 pub fn load(root: &Path) -> Option<Status> {
-    std::fs::read_to_string(path(root)).ok().and_then(|t| serde_json::from_str(&t).ok())
+    crate::files::read_json(&path(root)).ok().flatten()
 }
 
 pub fn save(root: &Path, status: &Status) -> Result<()> {
-    std::fs::create_dir_all(root)?;
-    std::fs::write(path(root), serde_json::to_vec_pretty(status)?)?;
-    Ok(())
+    crate::files::write_json(&path(root), status)
 }
 
 /// Whether an automatic check is due.

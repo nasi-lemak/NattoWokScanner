@@ -1,0 +1,53 @@
+# Implementation progress
+
+A dated log of what changed, how it was checked, and what's left. Newest
+first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
+finding numbers to [audit.md](audit.md).
+
+## Phone pairing, safe data files, audit docs
+
+**Backlog:** B-013, B-015, B-001 · **Findings:** SEC-01, SEC-03, SEC-04, SEC-05, SEC-08, SEC-09, SEC-10, COR-06, COR-09, COR-10 (partly), UX-14, UX-18, UX-22 (partly)
+
+Changed:
+- `src/pairing.rs` (new): one-time pairing codes, per-device sessions with roles, expiry and revocation, stored as hashes.
+- `src/web.rs`: a new access guard (local owner vs. paired device; view-only and owner-only paths; CSRF token per session), security headers on every response, `/pair` page and pairing API, no keys in the manifest or URLs.
+- `src/web/phone.rs`, `web/js/events.js`, `web/pair.html`, `web/js/pair.js`: phone menu with roles, code, QR, list of paired phones; the pairing page; a paired phone can unpair itself; view-only phones don't see change controls.
+- CLI: `nattowok phone [--admin] [--off] [--unpair-all]`, `nattowok pair [--admin]`, `nattowok paired [--remove ID] [--all] [--json]`.
+- `src/files.rs`: atomic private writes, cross-process lock, quarantine of corrupt files, folder permissions; every data file now goes through it; `Workspace::update` and `Settings::update` do locked read-modify-write.
+- Alerts are removed by a stable id instead of a list index; their descriptions strip credentials from URLs.
+- `docs/`: audit reports, status table, backlog, architecture, security model, platform capabilities, this log. README updated for pairing, room check and storage.
+
+Checked:
+- `cargo test`: 139 passed. Clippy clean with and without default features. `cargo fmt --check` clean.
+- Playwright, against two dashboards on demo data (one local, one `--listen 0.0.0.0`): owner makes a view-only code; the phone is redirected to `/pair`; a wrong code shows an error; the right code (typed in lower case) pairs it; the cookie is `HttpOnly` and `SameSite=Strict`; the phone sees no Scan button and no phone menu; a forced `POST /api/scan` gets 403; reusing the code gets 400; the owner sees the phone in the list and removes it; the phone's next API call gets 401 and a reload lands on `/pair`. No page errors.
+
+Compatibility: phone links with `?key=` from earlier versions stop working; the phone has to pair once. The old `phone_key` setting is ignored.
+
+Left: HTTPS for the phone listener (B-014); OS credential store for alert tokens; `watch` still exits on a save error (COR-10).
+
+## Presence states
+
+**Backlog:** B-011 · **Findings:** COR-07, COR-01 (partly), UX-02 (partly)
+
+A device is offline only after missing N scans in a row (default 2, two more
+for phones, tablets, watches and private-address devices). A scan that
+reaches under 30% of the devices online before marks nobody offline and logs
+a "few answered" event. Devices whose address is outside the scanned range
+aren't judged. Each device has a status (online, not responding, probably
+asleep, probably offline, outside the scanned range, not checked recently)
+shown as text with an explanation.
+
+Checked: new unit tests for each rule; all tests pass; dashboard checked in a
+browser.
+
+## Room check
+
+**Backlog:** B-010 · **Findings:** UX-03 (partly), UX-25
+
+Evidence categories that never call a room safe; private-address devices are
+"unidentified", not "fine"; RTSP alone is never a confirmed camera;
+recorders and smart displays explained; limits of each check listed;
+comparison only within the same network and visit; history per network kept
+3 days by default with a delete button and `room-check --forget`.
+
+Checked: 9 unit tests; `scripts/check.sh`.

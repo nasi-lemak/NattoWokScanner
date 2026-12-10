@@ -21,46 +21,45 @@ pub(super) async fn update_settings(
 ) -> ApiResult<StatusCode> {
     // Taken before the settings lock: elsewhere `current` is locked first.
     let key = current(&state).key.clone();
-    let mut s = settings(&state);
-    if let Some(m) = update.auto_scan_minutes {
-        s.auto_scan_minutes = m.min(24 * 60);
-    }
-    if let Some(n) = update.notifications {
-        s.notifications = n;
-    }
-    if let Some(o) = update.outage_log {
-        s.outage_log = o;
-    }
-    // 0 clears the plan.
-    if let Some(d) = update.plan_down_mbps {
-        s.plan_down_mbps = (d > 0.0).then_some(d);
-    }
-    if let Some(u) = update.plan_up_mbps {
-        s.plan_up_mbps = (u > 0.0).then_some(u);
-    }
-    if let Some(n) = update.speed_tests_per_day {
-        s.speed_tests_per_day = n.min(4);
-        s.speed_test_network = (n > 0).then_some(key);
-    }
-    if let Some(u) = update.update_check {
-        s.update_check = u;
-    }
-    if let Some(m) = update.offline_after_misses {
-        s.offline_after_misses = m.clamp(1, 20);
-    }
-    if let Some(h) = update.room_keep_hours {
-        // At most 30 days: these name the places you stayed.
-        s.room_keep_hours = h.min(30 * 24);
-    }
-    s.save(state.workspace.root())?;
-    if update.room_keep_hours.is_some() {
-        // Apply a shorter time straight away.
-        let root = state.workspace.root();
-        if s.room_keep_hours == 0 {
-            crate::room::forget(root)?;
-        } else {
-            crate::room::History::load(root, s.room_keep_hours, chrono::Utc::now()).save(root)?;
+    let root = state.workspace.root();
+    let keep_hours = settings(&state).update(root, |s| {
+        if let Some(m) = update.auto_scan_minutes {
+            s.auto_scan_minutes = m.min(24 * 60);
         }
+        if let Some(n) = update.notifications {
+            s.notifications = n;
+        }
+        if let Some(o) = update.outage_log {
+            s.outage_log = o;
+        }
+        // 0 clears the plan.
+        if let Some(d) = update.plan_down_mbps {
+            s.plan_down_mbps = (d > 0.0).then_some(d);
+        }
+        if let Some(u) = update.plan_up_mbps {
+            s.plan_up_mbps = (u > 0.0).then_some(u);
+        }
+        if let Some(n) = update.speed_tests_per_day {
+            s.speed_tests_per_day = n.min(4);
+            s.speed_test_network = (n > 0).then_some(key);
+        }
+        if let Some(u) = update.update_check {
+            s.update_check = u;
+        }
+        if let Some(m) = update.offline_after_misses {
+            s.offline_after_misses = m.clamp(1, 20);
+        }
+        // At most 30 days: these name the places you stayed.
+        update.room_keep_hours.map(|h| {
+            s.room_keep_hours = h.min(30 * 24);
+            s.room_keep_hours
+        })
+    })?;
+    // Apply a shorter room-check retention straight away.
+    match keep_hours {
+        Some(0) => crate::room::forget(root)?,
+        Some(h) => crate::room::History::load(root, h, chrono::Utc::now()).save(root)?,
+        None => {}
     }
     // Never echo settings back: they hold alert tokens and the phone key.
     Ok(StatusCode::NO_CONTENT)
@@ -71,19 +70,20 @@ pub(super) async fn add_alert(
     Json(target): Json<alerts::AlertTarget>,
 ) -> ApiResult<StatusCode> {
     target.validate().map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    let mut s = settings(&state);
-    s.alerts.push(target);
-    s.save(state.workspace.root())?;
+    settings(&state).update(state.workspace.root(), |s| s.alerts.push(target))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(super) async fn remove_alert(State(state): State<Shared>, Path(index): Path<usize>) -> ApiResult<StatusCode> {
-    let mut s = settings(&state);
-    if index >= s.alerts.len() {
+/// Removes the alert target with this id (see `AlertTarget::id`).
+pub(super) async fn remove_alert(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    let removed = settings(&state).update(state.workspace.root(), |s| {
+        let before = s.alerts.len();
+        s.alerts.retain(|a| a.id() != id);
+        before != s.alerts.len()
+    })?;
+    if !removed {
         return Err(not_found("alert"));
     }
-    s.alerts.remove(index);
-    s.save(state.workspace.root())?;
     Ok(StatusCode::NO_CONTENT)
 }
 

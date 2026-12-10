@@ -1,0 +1,110 @@
+# Audit
+
+A full read of the repository at commit `f57b718` (Rust engine, web server and
+API, dashboard, translations, packaging and docs), done before the overhaul
+started. Three detailed reports, kept as written (line numbers refer to
+`f57b718`):
+
+- [Security](audit/security.md): SEC-01 to SEC-14, plus what is already done well.
+- [Engine: correctness, reliability, performance](audit/engine.md): COR-01 to
+  COR-32, a platform capability table and a test-coverage review.
+- [Capability inventory and UX, accessibility, i18n, docs, packaging](audit/inventory-ux.md):
+  every CLI command, route, screen, background behaviour and data file
+  (so nothing is lost in a redesign), then UX-01 to UX-28.
+
+This page tracks the status of each finding. The work itself is planned in
+[improvement-backlog.md](improvement-backlog.md) and logged in
+[implementation-progress.md](implementation-progress.md).
+
+Priorities: **P1** high, **P2** medium, **P3** low (no P0 was found).
+Status: **fixed** (changed and covered by a test or a browser check),
+**partly** (what remains is stated), **open**.
+
+## Security
+
+| ID | P | Finding | Status |
+|---|---|---|---|
+| SEC-01 | P1 | Phone key and `--listen` token give full admin access over plain HTTP | **fixed**: one-time pairing codes, per-device sessions, view-only role, owner-only paths (`src/pairing.rs`, guard in `src/web.rs`; test `phones_must_pair_and_get_only_what_their_role_allows`). Still plain HTTP on the LAN: warned in the UI and README |
+| SEC-02 | P2 | Webhook URL is an SSRF primitive; CRLF injection in the plain-HTTP client | open |
+| SEC-03 | P2 | No browser security headers | **fixed**: CSP, `frame-ancestors 'none'`, XFO, nosniff, no-referrer, COOP/CORP, Permissions-Policy, `no-store` on `/api` (test `security_headers_are_set`) |
+| SEC-04 | P2 | Data files and folder world-readable | **fixed** on Unix: new files `0600`, folders `0700`, existing ones tightened at start (`files::tighten`). Windows relies on the per-user profile ACL |
+| SEC-05 | P2 | Concurrent read-modify-write loses updates; corrupt files reset silently | **fixed**: unique temp files, cross-process lock around every read-modify-write, corrupt files quarantined (tests `lock_serializes_writers`, `corrupt_files_are_set_aside_not_overwritten`) |
+| SEC-06 | P2 | Device strings reach the terminal and `notify-send` unsanitised | open |
+| SEC-07 | P3 | No length caps on device-advertised strings | open |
+| SEC-08 | P3 | Token comparisons not constant-time | **fixed** for the page token, session secrets, CSRF tokens and pairing codes |
+| SEC-09 | P3 | Keys printed to logs and kept in URLs | **fixed**: no long-lived key exists any more; only one-time, 10-minute pairing codes are printed; sessions live in an `HttpOnly` cookie |
+| SEC-10 | P3 | Alert descriptions leak URL userinfo | **fixed** (`alerts::strip_userinfo`) |
+| SEC-11 | P3 | CSV formula guard incomplete; Markdown export passes HTML through | open |
+| SEC-12 | P3 | No single-flight on expensive actions; list refresh leaks memory | open |
+| SEC-13 | P3 | List downloads: redirects, no rollback protection, string version compare | open |
+| SEC-14 | P3 | Auth keyed on `/api/` prefix (default allow); lenient Host parse | **partly**: paired devices now pass a default-deny guard (only a short public list is open); local access still keyed on the token for `/api/` |
+
+## Engine
+
+| ID | P | Finding | Status |
+|---|---|---|---|
+| COR-01 | P1 | Partial scans recorded as full scans | **partly**: devices outside the scanned range are no longer judged offline; `--no-ports` and other-subnet `--target` still recorded normally |
+| COR-02 | P1 | Failed ARP read changes every device's identity | open |
+| COR-03 | P1 | Auto-recognition transfers trust on a hostname match and hides "New device" | open (next) |
+| COR-04 | P1 | "New security issue" re-alerts after a one-scan absence | open |
+| COR-05 | P1 | ADB/TR-069 rules can't fire; deep-scan results cause false "Fixed" | open |
+| COR-06 | P1 | Silent reset to defaults then overwrite; non-atomic writes | **fixed**: all data files go through `src/files.rs` (atomic, private, quarantine on corruption, errors surfaced) |
+| COR-07 | P2 | One missed scan means offline | **fixed**: offline after N missed scans (default 2, +2 for phones and private-address devices), degraded scans mark nobody offline, presence states (tests `one_missed_scan_is_not_offline`, `a_scan_that_misses_most_devices_marks_nobody_offline`, `devices_outside_the_scanned_range_are_not_offline`) |
+| COR-08 | P2 | Stale ARP entries count as online | open |
+| COR-09 | P2 | Lost updates between CLI, dashboard and scanner | **fixed** (see SEC-05) |
+| COR-10 | P2 | Corrupt inventory stops the dashboard; `watch` dies on save error | **partly**: corrupt files are set aside and the dashboard starts with a notice; `watch` still exits on a save error |
+| COR-11 | P2 | Job panics leave "running"; no cancellation | open |
+| COR-12 | P2 | Health score ignores coverage; dismissing raises it | open |
+| COR-13 | P2 | KEV matching without version evidence | open |
+| COR-14 | P2 | False merges and identity swaps | open |
+| COR-15 | P2 | "Opened port" flapping | open |
+| COR-16 | P2 | Outage left open when monitoring stops | open |
+| COR-17 | P2 | "DNS slow" when only a secondary server fails | open |
+| COR-18 | P2 | Bufferbloat grade defaults to A without samples | open |
+| COR-19 | P2 | Localized Windows breaks ping and Wi-Fi parsing | open (needs localized Windows fixtures) |
+| COR-20 | P2 | Heavy `/api/state` poll; no retention | open |
+| COR-21 | P2 | mDNS reflectors absorb other devices' names | open (suspected) |
+| COR-22 | P3 | CLI JSON purity and exit codes | open |
+| COR-23 | P3 | Ctrl+C ignored during scans in `watch`/`live` | open |
+| COR-24 | P3 | Port-only findings severity | open |
+| COR-25 | P3 | Flaw model matching boundaries | open |
+| COR-26 | P3 | Outage/Doctor depend on three public resolvers; IPv6 DNS invisible | open |
+| COR-27 | P3 | Doctor wording when the router didn't answer | open |
+| COR-28 | P3 | Upload overestimate | open (suspected) |
+| COR-29 | P3 | Cost of large ranges (one `ping` process per address) | open |
+| COR-30 | P3 | IPv4-only; interface choice | open |
+| COR-31 | P3 | `ping_available` false positive | open |
+| COR-32 | P3 | Uncalibrated confidence percentages | open |
+
+## UX, accessibility, i18n, docs, packaging
+
+| ID | P | Finding | Status |
+|---|---|---|---|
+| UX-01 | P1 | Dashboard stops updating after one failed poll | open |
+| UX-02 | P1 | Old scan data presented as current | **partly**: the device stats say "at the last scan, N ago" when the scan is over 6 hours old, and presence states replace "online"; other tabs not yet |
+| UX-03 | P1 | Over-reassuring safety wording | **partly**: the room check never calls a room safe (evidence categories, "no camera indicators detected", "unable to check"); "Looking good" and "Open to the internet: nothing" remain |
+| UX-04 | P1 | `<a>` controls without `href` | open |
+| UX-05 | P1 | Drawer not modal, stays in tab order | open |
+| UX-06 | P1 | Full re-renders destroy focus and state | open |
+| UX-07 | P2 | Heavy polling | open |
+| UX-08 | P2 | No pagination; inventory grows without bound | open |
+| UX-09 | P2 | "They're all mine" without confirm or undo | open |
+| UX-10 | P2 | Menus lack semantics and keyboard handling | open |
+| UX-11 | P2 | Controls without accessible names | open |
+| UX-12 | P2 | Status by colour or tooltip only | **partly**: presence status is a text label with a hint |
+| UX-13 | P2 | Thin error, loading and empty states | open |
+| UX-14 | P2 | Phone link gives full admin control | **fixed** (see SEC-01); the phone UI hides what its role can't do |
+| UX-15 | P2 | i18n design gaps (English sentence keys) | open |
+| UX-16 | P2 | All language packs load on every page | open |
+| UX-17 | P2 | Settings buried under the bell; no network switcher | open |
+| UX-18 | P2 | Corrupt data blocks startup or loses settings | **fixed** (see COR-06) |
+| UX-19 | P2 | Packaging gaps | open |
+| UX-20 | P2 | Project docs missing | **partly**: this audit, the backlog, architecture, security model and platform pages |
+| UX-21 | P3 | Privacy claims broader than the app | open |
+| UX-22 | P3 | README drifted from code | **partly**: phone access, room check and storage sections rewritten |
+| UX-23 | P3 | Port and listen assumptions | open |
+| UX-24 | P3 | Speed results from another network | open |
+| UX-25 | P3 | Room-check result kept indefinitely | **fixed**: one check per network, kept 3 days by default (none to 30 days), delete button and `--forget` |
+| UX-26 | P3 | Smaller packaging gaps | open |
+| UX-27 | P3 | Misleading microcopy | open |
+| UX-28 | P3 | Accessibility polish | open |

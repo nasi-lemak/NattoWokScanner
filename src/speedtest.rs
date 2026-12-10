@@ -384,21 +384,18 @@ pub async fn run(opts: &SpeedOptions, progress: Progress) -> Result<SpeedResult>
 
 /// Past results, newest last, kept next to the inventory.
 pub fn load_history(root: &std::path::Path) -> Vec<SpeedResult> {
-    std::fs::read_to_string(root.join("speedtests.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    crate::files::read_json_or_default(&root.join("speedtests.json"))
 }
 
 pub fn save_result(root: &std::path::Path, result: &SpeedResult) -> Result<()> {
-    let mut history = load_history(root);
+    let _lock = crate::files::lock(root)?;
+    // A history that exists but can't be opened isn't replaced.
+    let mut history: Vec<SpeedResult> = crate::files::read_json(&root.join("speedtests.json"))?.unwrap_or_default();
     history.push(result.clone());
     // Enough for a month of scheduled tests.
     let excess = history.len().saturating_sub(400);
     history.drain(..excess);
-    std::fs::create_dir_all(root)?;
-    std::fs::write(root.join("speedtests.json"), serde_json::to_vec_pretty(&history)?)?;
-    Ok(())
+    crate::files::write_json(&root.join("speedtests.json"), &history)
 }
 
 #[cfg(test)]

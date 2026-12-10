@@ -21,6 +21,7 @@ pub mod notify;
 pub mod onvif;
 pub mod oui;
 pub mod outages;
+pub mod pairing;
 #[cfg(feature = "tls")]
 pub mod plan;
 pub mod probe;

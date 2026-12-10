@@ -5,6 +5,12 @@
 startTranslating();
 
 const TOKEN = document.querySelector('meta[name="nattowok-token"]').content;
+// "owner" at the computer itself; "viewer" or "admin" on a paired phone.
+const ROLE = document.querySelector('meta[name="nattowok-role"]')?.content || "owner";
+const DEVICE_NAME = document.querySelector('meta[name="nattowok-device"]')?.content || "";
+const READ_ONLY = ROLE === "viewer";
+document.documentElement.classList.add(`role-${ROLE}`);
+if (ROLE !== "owner") document.documentElement.classList.add("paired");
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -33,7 +39,10 @@ async function api(path, options = {}) {
   });
   if (!resp.ok) {
     let msg = resp.statusText;
-    try { msg = (await resp.json()).error || msg; } catch (_) { /* not JSON */ }
+    let body = null;
+    try { body = await resp.json(); msg = body.error || msg; } catch (_) { /* not JSON */ }
+    // This phone's pairing was removed or has expired: pair again.
+    if (resp.status === 401 && body && body.pair) location.replace("/pair");
     throw new Error(msg);
   }
   const type = resp.headers.get("content-type") || "";

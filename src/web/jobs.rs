@@ -58,7 +58,9 @@ pub(super) fn follow_network(state: &AppState) {
     let Some(key) = live_key(state) else { return };
     let mut cur = state.current.lock().unwrap();
     if cur.key != key {
-        let inv = Inventory::load(&state.workspace.dir(&key)).unwrap_or_default();
+        // If it can't be read, keep showing the previous network rather than
+        // an empty list.
+        let Ok(inv) = Inventory::load(&state.workspace.dir(&key)) else { return };
         *cur = Current::new(&state.workspace, key, inv);
     }
 }
@@ -176,13 +178,11 @@ pub(super) async fn background_service(
                 .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
             state.bg_installed.store(true, Ordering::Relaxed);
             // Watching in the background needs something to do.
-            {
-                let mut s = settings(&state);
+            settings(&state).update(state.workspace.root(), |s| {
                 if s.auto_scan_minutes == 0 {
                     s.auto_scan_minutes = 15;
-                    s.save(state.workspace.root())?;
                 }
-            }
+            })?;
             // This copy was opened by hand and holds the port, so the new
             // background copy couldn't start: stop here and start it.
             let handover = !state.service_mode;

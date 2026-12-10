@@ -214,11 +214,7 @@ pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
         "the download looks incomplete ({} entries); keeping the current list",
         catalog.flaws.len()
     );
-    std::fs::create_dir_all(data_dir)?;
-    let path = data_dir.join(UPDATED_FILE);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&catalog)?)?;
-    std::fs::rename(&tmp, &path)?;
+    crate::files::write_json(&data_dir.join(UPDATED_FILE), &catalog)?;
     refresh();
     Ok(format!(
         "catalog {} with {} entries for home routers, cameras and storage (was {before})",

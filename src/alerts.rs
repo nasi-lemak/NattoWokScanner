@@ -31,6 +31,17 @@ pub enum AlertTarget {
     },
 }
 
+/// Drops `user:password@` from a URL before showing it.
+fn strip_userinfo(url: &str) -> String {
+    let (scheme, rest) = match url.split_once("://") {
+        Some((scheme, rest)) => (format!("{scheme}://"), rest),
+        None => (String::new(), url),
+    };
+    let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    if path.is_empty() && !rest.contains('/') { format!("{scheme}{host}") } else { format!("{scheme}{host}/{path}") }
+}
+
 fn mask(secret: &str) -> String {
     let tail: String = secret.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
     format!("…{tail}")
@@ -40,17 +51,32 @@ impl AlertTarget {
     /// For showing in lists without revealing the secret parts.
     pub fn describe(&self) -> String {
         match self {
-            AlertTarget::Ntfy { url } => match url.rsplit_once('/') {
+            AlertTarget::Ntfy { url } => match strip_userinfo(url).rsplit_once('/') {
                 Some((server, topic)) => format!("ntfy: {server}/{}", mask(topic)),
                 None => "ntfy".into(),
             },
             AlertTarget::Telegram { chat_id, .. } => format!("Telegram chat {}", mask(chat_id)),
             AlertTarget::Discord { .. } => "Discord channel webhook".into(),
             AlertTarget::Webhook { url } => {
-                let host = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or(url);
+                let url = strip_userinfo(url);
+                let host = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or(&url).to_string();
                 format!("Webhook to {host}")
             }
         }
+    }
+
+    /// A stable identifier for this target that doesn't reveal its secrets,
+    /// so the dashboard removes exactly the one shown (not whatever is at a
+    /// position that may have changed meanwhile).
+    pub fn id(&self) -> String {
+        let text = serde_json::to_string(self).unwrap_or_default();
+        // FNV-1a: not for security, only to tell targets apart.
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in text.bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{h:016x}")
     }
 
     /// Catches typos before the first alert is lost.

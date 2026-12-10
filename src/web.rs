@@ -23,6 +23,7 @@ use serde_json::json;
 
 use crate::doctor::{self, Diagnosis};
 use crate::model::OpenPort;
+use crate::pairing::{Pairing, Role};
 use crate::room::RoomCheck;
 use crate::scan::{self, ScanOptions};
 use crate::settings::Settings;
@@ -60,6 +61,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("timeline.js", include_str!("../web/js/timeline.js")),
     ("drawer.js", include_str!("../web/js/drawer.js")),
     ("events.js", include_str!("../web/js/events.js")),
+    ("pair.js", include_str!("../web/js/pair.js")),
 ];
 
 async fn script(Path(name): Path<String>) -> Response {
@@ -90,16 +92,14 @@ async fn png_icon(Path(name): Path<String>) -> Response {
 /// Lets phones and desktop browsers add the dashboard to the home screen or
 /// app list. The start address carries the key when the listener needs one,
 /// so the icon keeps working; the key is only given to someone who has it.
-async fn manifest(Extension(page): Extension<PageAccess>, Query(q): Query<KeyQuery>) -> Response {
-    if page.require_key && q.key.as_deref() != Some(page.token.as_str()) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let start = if page.require_key { format!("/?key={}", page.token) } else { "/".to_string() };
+/// The home-screen app description. It holds no secrets: a paired phone's
+/// session lives in a cookie.
+async fn manifest() -> Response {
     let body = json!({
         "name": "NattoWok Scanner",
         "short_name": "NattoWok",
         "description": "See every device on your network and what needs attention.",
-        "start_url": start,
+        "start_url": "/",
         "scope": "/",
         "display": "standalone",
         "background_color": "#f6f3ec",
@@ -111,7 +111,7 @@ async fn manifest(Extension(page): Extension<PageAccess>, Query(q): Query<KeyQue
             { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
         ],
     });
-    ([(header::CONTENT_TYPE, "application/manifest+json"), (header::CACHE_CONTROL, "no-store")], body.to_string())
+    ([(header::CONTENT_TYPE, "application/manifest+json"), (header::CACHE_CONTROL, "no-cache")], body.to_string())
         .into_response()
 }
 
@@ -157,10 +157,14 @@ impl Current {
         }
     }
 
-    fn save(&mut self, ws: &Workspace) -> Result<()> {
-        ws.save(&self.key, &self.inv)?;
+    /// Changes the inventory on disk under the data-folder lock (so a change
+    /// the command line made meanwhile isn't overwritten) and shows the
+    /// result.
+    fn update<R>(&mut self, ws: &Workspace, change: impl FnOnce(&mut Inventory) -> R) -> Result<R> {
+        let (inv, result) = ws.update(&self.key, change)?;
+        self.inv = inv;
         self.mtime = modified(ws, &self.key);
-        Ok(())
+        Ok(result)
     }
 }
 
@@ -216,10 +220,13 @@ impl SettingsCell {
         SettingsCell { value: Settings::load(root), mtime: settings_mtime(root) }
     }
 
-    fn save(&mut self, root: &std::path::Path) -> Result<()> {
-        self.value.save(root)?;
+    /// Changes the settings on disk under the data-folder lock, so a change
+    /// the command line made meanwhile isn't overwritten.
+    fn update<R>(&mut self, root: &std::path::Path, change: impl FnOnce(&mut Settings) -> R) -> Result<R> {
+        let (value, result) = Settings::update(root, change)?;
+        self.value = value;
         self.mtime = settings_mtime(root);
-        Ok(())
+        Ok(result)
     }
 }
 
@@ -294,46 +301,146 @@ fn host_is_local(headers: &HeaderMap) -> bool {
 /// Who a listener serves.
 #[derive(Clone)]
 pub enum Access {
-    /// This computer, via localhost (or everyone, with `--listen` and a key).
+    /// This computer, via localhost: the owner, no pairing needed.
     Local,
-    /// Devices on the local network, addressed exactly as `host`, with the
-    /// phone key from the settings.
-    Phone { host: String },
+    /// Other devices, which must pair first (see [`crate::pairing`]).
+    /// `host` is the exact address they must use (blocks DNS rebinding);
+    /// `None` with `--listen` on a public address. `phone` listeners stop
+    /// answering as soon as phone access is turned off.
+    Paired { host: Option<String>, phone: bool },
 }
 
-/// The token a request must carry, decided by the guard.
+/// Who is asking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Who {
+    /// Someone at this computer.
+    Owner,
+    /// A paired phone or browser, with what it may do.
+    Device(Role),
+}
+
+impl Who {
+    fn as_str(self) -> &'static str {
+        match self {
+            Who::Owner => "owner",
+            Who::Device(Role::Viewer) => "viewer",
+            Who::Device(Role::Admin) => "admin",
+        }
+    }
+}
+
+/// What the guard decided about a request.
 #[derive(Clone)]
 struct PageAccess {
+    /// Sent back in a header on every API call, which other websites can't
+    /// do: the per-run token for the owner, the session's own for devices.
     token: String,
-    require_key: bool,
+    who: Who,
+    /// The paired device's name.
+    name: Option<String>,
+}
+
+pub(crate) const SESSION_COOKIE: &str = "nattowok_session";
+
+/// Paths anyone may load: the pairing page and the files it needs.
+fn public_path(method: &axum::http::Method, path: &str) -> bool {
+    matches!(path, "/pair" | "/style.css" | "/icon.svg" | "/apple-touch-icon.png" | "/manifest.webmanifest")
+        || path.starts_with("/js/")
+        || path.starts_with("/icons/")
+        || (path == "/api/pair" && method == axum::http::Method::POST)
+}
+
+/// API paths only someone at the computer may use, even when a paired
+/// device may otherwise make changes: they decide who else gets in and
+/// where data goes.
+const OWNER_ONLY: &[&str] = &["/api/phone", "/api/alerts", "/api/service", "/api/notify-test"];
+
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+fn client_ip(req: &Request) -> Option<std::net::IpAddr> {
+    req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
+}
+
+/// Constant-time comparison for tokens.
+fn same_token(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 async fn guard(State((state, access)): State<(Shared, Access)>, mut req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let api = path.starts_with("/api/");
     let page = match &access {
         Access::Local => {
-            if !state.remote && !host_is_local(req.headers()) {
+            if !host_is_local(req.headers()) {
                 return (StatusCode::FORBIDDEN, "NattoWok only answers requests addressed to localhost.")
                     .into_response();
             }
-            PageAccess { token: state.token.clone(), require_key: state.remote }
+            PageAccess { token: state.token.clone(), who: Who::Owner, name: None }
         }
-        Access::Phone { host } => {
-            // Exact Host match blocks DNS-rebinding, as for localhost.
-            if req.headers().get(header::HOST).and_then(|h| h.to_str().ok()) != Some(host.as_str()) {
+        Access::Paired { host, phone } => {
+            if let Some(host) = host
+                && req.headers().get(header::HOST).and_then(|h| h.to_str().ok()) != Some(host.as_str())
+            {
                 return (StatusCode::FORBIDDEN, format!("NattoWok only answers requests addressed to {host}."))
                     .into_response();
             }
-            // Read live, so turning access off or making a new link applies at once.
-            let s = settings(&state);
-            match s.phone_key.clone().filter(|_| s.phone_access) {
-                Some(key) => PageAccess { token: key, require_key: true },
-                None => return (StatusCode::FORBIDDEN, "Phone access to NattoWok is turned off.").into_response(),
+            // Read live, so turning access off applies at once.
+            if *phone && !settings(&state).phone_access {
+                return (StatusCode::FORBIDDEN, "Phone access to NattoWok is turned off.").into_response();
             }
+            if public_path(req.method(), &path) {
+                return next.run(req).await;
+            }
+            let now = Utc::now();
+            let root = state.workspace.root().to_path_buf();
+            let session = cookie(req.headers(), SESSION_COOKIE)
+                .and_then(|secret| crate::pairing::Pairing::load(&root).find(secret, now).cloned());
+            let Some(session) = session else {
+                if api {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({ "error": "This device isn't paired, or its pairing was removed. Pair it again.", "pair": true })),
+                    )
+                        .into_response();
+                }
+                return axum::response::Redirect::to("/pair").into_response();
+            };
+            let ip = client_ip(&req);
+            if crate::pairing::Pairing::needs_touch(&session, ip, now) {
+                let _ = crate::pairing::Pairing::update(&root, |p| p.touch(&session.id, ip, now));
+            }
+            if api {
+                let readonly = !matches!(*req.method(), axum::http::Method::GET | axum::http::Method::HEAD);
+                if session.role == Role::Viewer && readonly {
+                    return ApiError(
+                        StatusCode::FORBIDDEN,
+                        "This device can only look. To change things, pair it again with \"Can make changes\".".into(),
+                    )
+                    .into_response();
+                }
+                if OWNER_ONLY.iter().any(|p| path == *p || path.starts_with(&format!("{p}/"))) {
+                    return ApiError(
+                        StatusCode::FORBIDDEN,
+                        "Only the computer running NattoWok can change this.".into(),
+                    )
+                    .into_response();
+                }
+            }
+            PageAccess { token: session.csrf.clone(), who: Who::Device(session.role), name: Some(session.name) }
         }
     };
-    if req.uri().path().starts_with("/api/") {
+    if api {
         let token = req.headers().get("x-nattowok-token").and_then(|v| v.to_str().ok());
-        if token != Some(page.token.as_str()) {
+        if !token.is_some_and(|t| same_token(t, &page.token)) {
             return ApiError(StatusCode::UNAUTHORIZED, "missing or wrong access token; reload the page".into())
                 .into_response();
         }
@@ -342,27 +449,42 @@ async fn guard(State((state, access)): State<(Shared, Access)>, mut req: Request
     next.run(req).await
 }
 
-#[derive(Deserialize)]
-struct KeyQuery {
-    key: Option<String>,
+/// Headers that keep other websites from framing or reading the dashboard.
+async fn security_headers(req: Request, next: Next) -> Response {
+    let api = req.uri().path().starts_with("/api/");
+    let mut resp = next.run(req).await;
+    let h = resp.headers_mut();
+    let set = |h: &mut HeaderMap, name: &'static str, value: &'static str| {
+        h.insert(header::HeaderName::from_static(name), header::HeaderValue::from_static(value));
+    };
+    set(
+        h,
+        "content-security-policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+    );
+    set(h, "x-frame-options", "DENY");
+    set(h, "x-content-type-options", "nosniff");
+    set(h, "referrer-policy", "no-referrer");
+    set(h, "cross-origin-opener-policy", "same-origin");
+    set(h, "cross-origin-resource-policy", "same-origin");
+    set(h, "permissions-policy", "camera=(), microphone=(), geolocation=(), payment=()");
+    if api && !h.contains_key(header::CACHE_CONTROL) {
+        set(h, "cache-control", "no-store");
+    }
+    resp
 }
 
-async fn index(Extension(page): Extension<PageAccess>, Query(q): Query<KeyQuery>) -> Response {
-    if page.require_key && q.key.as_deref() != Some(page.token.as_str()) {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Html(
-                "<p>This link is missing its access key or has been replaced. Scan the QR code in NattoWok again.</p>",
-            ),
-        )
-            .into_response();
-    }
-    let key = if page.require_key { format!("?key={}", page.token) } else { String::new() };
+async fn index(Extension(page): Extension<PageAccess>) -> Response {
     let page = INDEX
         .replace("__NATTOWOK_TOKEN__", &page.token)
-        .replace("__MANIFEST_KEY__", &key)
+        .replace("__NATTOWOK_ROLE__", page.who.as_str())
+        .replace("__NATTOWOK_DEVICE__", &html_escape(page.name.as_deref().unwrap_or_default()))
         .replace("__VERSION__", env!("CARGO_PKG_VERSION"));
     ([(header::CACHE_CONTROL, "no-store")], Html(page)).into_response()
+}
+
+fn html_escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
 fn asset(content_type: &'static str, body: &'static str) -> Response {
@@ -388,10 +510,11 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "update_check": settings.update_check,
         "room_keep_hours": settings.room_keep_hours,
         "offline_after_misses": settings.presence_policy().offline_after_misses,
-        "alerts": settings.alerts.iter().map(|a| a.describe()).collect::<Vec<_>>(),
+        "alerts": settings.alerts.iter().map(|a| json!({ "id": a.id(), "description": a.describe() })).collect::<Vec<_>>(),
     });
     Json(json!({
         "settings": settings_view,
+        "recovered": crate::files::recoveries(),
         "scan_log": scan_log,
         "watch_gap_hours": crate::store::WATCH_GAP_HOURS,
         "next_scan_at": next_scan_at,
@@ -485,9 +608,15 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/notify-test", post(test_notification))
         .route("/api/alerts", post(add_alert))
         .route("/api/alerts/test", post(test_alerts))
-        .route("/api/alerts/{index}", axum::routing::delete(remove_alert))
+        .route("/api/alerts/{id}", axum::routing::delete(remove_alert))
         .route("/api/phone", get(phone_status).post(update_phone))
+        .route("/api/phone/code", post(new_pairing_code))
+        .route("/api/phone/sessions", axum::routing::delete(unpair_all))
+        .route("/api/phone/sessions/{id}", axum::routing::delete(unpair))
+        .route("/pair", get(pair_page))
+        .route("/api/pair", post(redeem_code).delete(unpair_self))
         .layer(middleware::from_fn_with_state((state.clone(), access), guard))
+        .layer(middleware::from_fn(security_headers))
         .with_state(state)
 }
 
@@ -558,29 +687,51 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
     };
     let addr = listener.local_addr()?;
     let _ = state.port.set(addr.port());
-    let url = if remote { format!("http://{addr}/?key={token}") } else { format!("http://localhost:{}/", addr.port()) };
+    let url = if remote {
+        // A wildcard address isn't something to type into a phone.
+        let shown = if addr.ip().is_unspecified() {
+            phone::lan_address(&state).unwrap_or_else(|| format!("http://{addr}"))
+        } else {
+            format!("http://{addr}")
+        };
+        format!("{shown}/pair")
+    } else {
+        format!("http://localhost:{}/", addr.port())
+    };
     println!("NattoWok dashboard: {url}");
     if remote {
-        println!("Anyone with this link can see your scan results. Press Ctrl+C to stop.");
+        // Nobody can sit at this computer's browser, so start with a code
+        // that may change things. It's printed here only, works once and
+        // expires; `nattowok pair` makes more.
+        let code = Pairing::update(state.workspace.root(), |p| p.new_code(Role::Admin, Utc::now()))?;
+        println!(
+            "Open it on another device and enter the pairing code {} (works once, for {} minutes).",
+            crate::pairing::display_code(&code),
+            crate::pairing::CODE_MINUTES
+        );
+        println!(
+            "Make another with `nattowok pair`. The connection isn't encrypted: use it only on a network you trust."
+        );
     } else {
         println!("Only this computer can open it. Press Ctrl+C to stop.");
     }
-    if opts.open_browser {
+    if opts.open_browser && !remote {
         open_browser(&url);
     }
     if opts.scan_on_start || !has_report {
         let _ = spawn_scan(state.clone(), opts.service_mode);
     }
     sync_phone(&state).await;
-    if let Some(link) = phone_link(&state) {
-        println!("Phones on your network can open: {link}");
+    if let Some(phone) = state.phone.lock().unwrap().as_ref() {
+        println!("Paired phones on your network can open: http://{}/", phone.addr);
     }
     tokio::spawn(auto_scan_loop(state.clone()));
     spawn_outage_monitor(state.clone());
     #[cfg(feature = "tls")]
     tokio::spawn(speed_schedule_loop(state.clone()));
     let stop = state.clone();
-    axum::serve(listener, router(state.clone(), Access::Local))
+    let access = if remote { Access::Paired { host: None, phone: false } } else { Access::Local };
+    axum::serve(listener, router(state.clone(), access).into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {}
@@ -621,8 +772,12 @@ mod tests {
     use tower::ServiceExt;
 
     fn test_state() -> Shared {
+        test_state_in(&format!("nattowok-web-{}", std::process::id()))
+    }
+
+    fn test_state_in(dir: &str) -> Shared {
         Arc::new(AppState {
-            workspace: Workspace::new(std::env::temp_dir().join(format!("nattowok-web-{}", std::process::id()))),
+            workspace: Workspace::new(std::env::temp_dir().join(dir)),
             current: Mutex::new(Current { key: "test".into(), inv: Inventory::default(), mtime: None }),
             settings: Mutex::new(SettingsCell { value: Settings::default(), mtime: None }),
             phone: Mutex::new(None),
@@ -696,74 +851,155 @@ mod tests {
         assert_eq!(status(req).await, StatusCode::BAD_REQUEST);
     }
 
-    #[tokio::test]
-    async fn phone_access_needs_its_own_key_and_address() {
-        let state = test_state();
-        {
-            let mut s = state.settings.lock().unwrap();
-            s.value.phone_access = true;
-            s.value.phone_key = Some("phonekey".into());
+    fn get(path: &str, host: &str, token: Option<&str>, cookie: Option<&str>) -> HttpRequest<Body> {
+        let mut r = HttpRequest::get(path).header("host", host);
+        if let Some(t) = token {
+            r = r.header("x-nattowok-token", t);
         }
-        let app = || router(state.clone(), Access::Phone { host: "192.168.1.10:7878".into() });
-        let get = |path: &str, host: &str, token: Option<&str>| {
-            let mut r = HttpRequest::get(path).header("host", host);
-            if let Some(t) = token {
-                r = r.header("x-nattowok-token", t);
-            }
-            r.body(Body::empty()).unwrap()
-        };
-        let code = |r: Response| r.status();
+        if let Some(c) = cookie {
+            r = r.header("cookie", format!("{SESSION_COOKIE}={c}"));
+        }
+        r.body(Body::empty()).unwrap()
+    }
+
+    async fn body_text(resp: Response) -> String {
+        String::from_utf8_lossy(&axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap()).into_owned()
+    }
+
+    #[tokio::test]
+    async fn phones_must_pair_and_get_only_what_their_role_allows() {
+        let dir = format!("nattowok-web-pair-{}", std::process::id());
+        let state = test_state_in(&dir);
+        state.settings.lock().unwrap().value.phone_access = true;
+        let host = "192.168.1.10:7878";
+        let app = || router(state.clone(), Access::Paired { host: Some(host.into()), phone: true });
+        let send = |req| async { app().oneshot(req).await.unwrap() };
+
         // Rebinding attempt with another host name.
+        assert_eq!(send(get("/", "evil.example:7878", None, None)).await.status(), StatusCode::FORBIDDEN);
+        // Not paired: the page sends you to pairing, the API refuses, and
+        // the desktop token doesn't help.
+        let resp = send(get("/", host, None, None)).await;
+        assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+        assert_eq!(resp.headers()[header::LOCATION], "/pair");
+        assert_eq!(send(get("/api/state", host, Some("secret"), None)).await.status(), StatusCode::UNAUTHORIZED);
+        // The pairing page and its files are open to everyone.
+        assert_eq!(send(get("/pair", host, None, None)).await.status(), StatusCode::OK);
+        assert_eq!(send(get("/js/pair.js", host, None, None)).await.status(), StatusCode::OK);
+        let manifest = body_text(send(get("/manifest.webmanifest", host, None, None)).await).await;
+        assert!(manifest.contains("\"start_url\":\"/\""), "no secrets in the manifest: {manifest}");
+
+        // Pair with a view-only code.
+        let root = state.workspace.root().to_path_buf();
+        let code = Pairing::update(&root, |p| p.new_code(Role::Viewer, Utc::now())).unwrap();
+        let redeem = |code: &str| {
+            HttpRequest::post("/api/pair")
+                .header("host", host)
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "code": code, "name": "Kim's phone" }).to_string()))
+                .unwrap()
+        };
+        assert_eq!(send(redeem("WRONG-CODE")).await.status(), StatusCode::BAD_REQUEST);
+        let resp = send(redeem(&code)).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let set_cookie = resp.headers()[header::SET_COOKIE].to_str().unwrap().to_string();
+        assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("SameSite=Strict"), "{set_cookie}");
+        let secret = set_cookie.split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+        assert_eq!(send(redeem(&code)).await.status(), StatusCode::BAD_REQUEST, "codes work once");
+
+        // The page carries this session's own token and role.
+        let page = body_text(send(get("/", host, None, Some(&secret))).await).await;
+        let session = Pairing::load(&root).find(&secret, Utc::now()).cloned().unwrap();
+        assert!(page.contains(&session.csrf) && page.contains("content=\"viewer\""));
+        assert!(!page.contains("secret\""), "the desktop token isn't handed out");
+        // Reading works with the session's token, not without it.
+        assert_eq!(send(get("/api/state", host, Some(&session.csrf), Some(&secret))).await.status(), StatusCode::OK);
+        assert_eq!(send(get("/api/state", host, None, Some(&secret))).await.status(), StatusCode::UNAUTHORIZED);
+        // View only: no changes.
+        let post = |path: &str| {
+            HttpRequest::post(path)
+                .header("host", host)
+                .header("x-nattowok-token", &session.csrf)
+                .header("cookie", format!("{SESSION_COOKIE}={secret}"))
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap()
+        };
+        assert_eq!(send(post("/api/scan")).await.status(), StatusCode::FORBIDDEN);
+
+        // An admin phone may scan but not manage pairing, alerts or the service.
+        let code = Pairing::update(&root, |p| p.new_code(Role::Admin, Utc::now())).unwrap();
+        let resp = send(redeem(&code)).await;
+        let admin_secret = resp.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .split_once('=')
+            .unwrap()
+            .1
+            .to_string();
+        let admin = Pairing::load(&root).find(&admin_secret, Utc::now()).cloned().unwrap();
+        let admin_post = |path: &str| {
+            HttpRequest::post(path)
+                .header("host", host)
+                .header("x-nattowok-token", &admin.csrf)
+                .header("cookie", format!("{SESSION_COOKIE}={admin_secret}"))
+                .header("content-type", "application/json")
+                .body(Body::from("{\"role\":\"admin\"}"))
+                .unwrap()
+        };
+        assert_eq!(send(admin_post("/api/phone/code")).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(send(admin_post("/api/alerts")).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(send(admin_post("/api/service")).await.status(), StatusCode::FORBIDDEN);
+
+        // Removing a session shuts it out at once.
+        Pairing::update(&root, |p| p.revoke(&session.id)).unwrap();
         assert_eq!(
-            code(app().oneshot(get("/?key=phonekey", "evil.example:7878", None)).await.unwrap()),
-            StatusCode::FORBIDDEN
-        );
-        // No key, wrong key, the desktop token: all refused.
-        assert_eq!(code(app().oneshot(get("/", "192.168.1.10:7878", None)).await.unwrap()), StatusCode::UNAUTHORIZED);
-        assert_eq!(
-            code(app().oneshot(get("/api/state", "192.168.1.10:7878", Some("secret"))).await.unwrap()),
+            send(get("/api/state", host, Some(&session.csrf), Some(&secret))).await.status(),
             StatusCode::UNAUTHORIZED
         );
-        // The phone key works, and the page carries it.
-        let resp = app().oneshot(get("/?key=phonekey", "192.168.1.10:7878", None)).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        assert!(String::from_utf8_lossy(&body).contains("phonekey"));
-        assert_eq!(
-            code(app().oneshot(get("/api/state", "192.168.1.10:7878", Some("phonekey"))).await.unwrap()),
-            StatusCode::OK
-        );
-        // The home-screen manifest only hands its keyed start address to
-        // someone who already has the key.
-        assert_eq!(
-            code(app().oneshot(get("/manifest.webmanifest", "192.168.1.10:7878", None)).await.unwrap()),
-            StatusCode::UNAUTHORIZED
-        );
-        let resp = app().oneshot(get("/manifest.webmanifest?key=phonekey", "192.168.1.10:7878", None)).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        let manifest: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(manifest["start_url"], "/?key=phonekey");
-        // Turning it off applies immediately.
+        // Turning phone access off applies immediately, even to the admin phone.
         state.settings.lock().unwrap().value.phone_access = false;
         assert_eq!(
-            code(app().oneshot(get("/api/state", "192.168.1.10:7878", Some("phonekey"))).await.unwrap()),
+            send(get("/api/state", host, Some(&admin.csrf), Some(&admin_secret))).await.status(),
             StatusCode::FORBIDDEN
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn security_headers_are_set() {
+        let resp = router(test_state(), Access::Local).oneshot(get("/", "localhost:7878", None, None)).await.unwrap();
+        let h = resp.headers();
+        assert!(h["content-security-policy"].to_str().unwrap().contains("frame-ancestors 'none'"));
+        assert_eq!(h["x-frame-options"], "DENY");
+        assert_eq!(h["x-content-type-options"], "nosniff");
+        assert_eq!(h["referrer-policy"], "no-referrer");
+        // Rejections carry them too.
+        let resp = router(test_state(), Access::Local).oneshot(get("/", "evil.example", None, None)).await.unwrap();
+        assert_eq!(resp.headers()["x-frame-options"], "DENY");
+        let resp = router(test_state(), Access::Local)
+            .oneshot(get("/api/state", "localhost", Some("secret"), None))
+            .await
+            .unwrap();
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
     }
 
     #[tokio::test]
     async fn settings_are_never_echoed() {
         let state = test_state();
-        state.settings.lock().unwrap().value.phone_key = Some("phonekey".into());
-        let req = HttpRequest::get("/api/state")
-            .header("host", "localhost")
-            .header("x-nattowok-token", "secret")
-            .body(Body::empty())
-            .unwrap();
-        let resp = router(state, Access::Local).oneshot(req).await.unwrap();
-        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        assert!(!String::from_utf8_lossy(&body).contains("phonekey"));
+        state
+            .settings
+            .lock()
+            .unwrap()
+            .value
+            .alerts
+            .push(crate::alerts::AlertTarget::Telegram { bot_token: "123:bottoken".into(), chat_id: "4567".into() });
+        let resp =
+            router(state, Access::Local).oneshot(get("/api/state", "localhost", Some("secret"), None)).await.unwrap();
+        assert!(!body_text(resp).await.contains("bottoken"));
     }
 
     #[tokio::test]

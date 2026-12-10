@@ -59,6 +59,7 @@ fn terminal_progress() -> scan::Progress {
 
 async fn run(cli: Cli) -> Result<()> {
     let data_dir = cli.data_dir.clone().unwrap_or_else(nattowok::store::default_dir);
+    nattowok::files::tighten(&data_dir);
     let workspace = Workspace::new(data_dir.clone());
     nattowok::oui::init(&data_dir);
     nattowok::flaws::init(&data_dir);
@@ -194,7 +195,13 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
             if speed.is_some() || schedule.is_some() {
-                settings.save(&data_dir)?;
+                let changed = settings.clone();
+                nattowok::settings::Settings::update(&data_dir, |s| {
+                    s.plan_down_mbps = changed.plan_down_mbps;
+                    s.plan_up_mbps = changed.plan_up_mbps;
+                    s.speed_tests_per_day = changed.speed_tests_per_day;
+                    s.speed_test_network = changed.speed_test_network;
+                })?;
             }
             let Some(down) = settings.plan_down_mbps else {
                 println!(
@@ -321,13 +328,12 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Outages { action, days, json } => {
             use nattowok::outages;
-            let mut settings = nattowok::settings::Settings::load(&data_dir);
+            let settings = nattowok::settings::Settings::load(&data_dir);
             let key = workspace.key_for(netinfo::detect(cli.interface.as_deref(), None).ok().as_ref());
             let label = outages::network_label(&workspace, &key);
             match action {
                 Some(OutageAction::On) => {
-                    settings.outage_log = true;
-                    settings.save(&data_dir)?;
+                    nattowok::settings::Settings::update(&data_dir, |s| s.outage_log = true)?;
                     println!("The outage log is on. It checks the internet once a minute while NattoWok runs.");
                     println!(
                         "{}",
@@ -335,8 +341,7 @@ async fn run(cli: Cli) -> Result<()> {
                     );
                 }
                 Some(OutageAction::Off) => {
-                    settings.outage_log = false;
-                    settings.save(&data_dir)?;
+                    nattowok::settings::Settings::update(&data_dir, |s| s.outage_log = false)?;
                     println!("The outage log is off. What it recorded is kept.");
                 }
                 Some(OutageAction::Report { days, output }) => {
@@ -526,7 +531,7 @@ async fn run(cli: Cli) -> Result<()> {
                     "{k:?} isn't a device type; see `nattowok label --help`"
                 );
             }
-            let (key, mut inv) = current()?;
+            let (key, inv) = current()?;
             let id = resolve(&inv, &device)?.id.clone();
             let update = DeviceUpdate {
                 custom_name: name,
@@ -541,19 +546,20 @@ async fn run(cli: Cli) -> Result<()> {
                 },
                 kind,
             };
-            let k = inv.update(&id, update).expect("resolved above");
-            let label = k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone());
-            let trusted = k.trusted;
-            workspace.save(&key, &inv)?;
+            let (_, saved) = workspace.update(&key, |inv| {
+                inv.update(&id, update)
+                    .map(|k| (k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone()), k.trusted))
+            })?;
+            let (label, trusted) = saved.context("that device was just forgotten elsewhere")?;
             println!("Saved {label}{}.", if trusted { " (trusted)" } else { "" });
             Ok(())
         }
         Command::Merge { device, earlier } => {
-            let (key, mut inv) = current()?;
+            let (key, inv) = current()?;
             let keep = resolve(&inv, &device)?.id.clone();
             let from = resolve(&inv, &earlier)?.id.clone();
-            let name = inv.merge(&keep, &from)?;
-            workspace.save(&key, &inv)?;
+            let (_, name) = workspace.update(&key, |inv| inv.merge(&keep, &from))?;
+            let name = name?;
             println!("Merged. {name} keeps its name and history.");
             Ok(())
         }
@@ -611,10 +617,9 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Forget { device } => {
-            let (key, mut inv) = current()?;
+            let (key, inv) = current()?;
             let id = resolve(&inv, &device)?.id.clone();
-            inv.forget(&id);
-            workspace.save(&key, &inv)?;
+            workspace.update(&key, |inv| inv.forget(&id))?;
             println!("Forgot {id}.");
             Ok(())
         }
@@ -677,31 +682,84 @@ async fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Command::Phone { off, new_link } => {
-            let mut settings = nattowok::settings::Settings::load(&data_dir);
+        Command::Phone { off, admin, unpair_all } => {
+            use nattowok::pairing::{Pairing, Role};
             if off {
-                settings.phone_access = false;
-                settings.save(&data_dir)?;
+                nattowok::settings::Settings::update(&data_dir, |s| s.phone_access = false)?;
                 println!("Phone access is off. A running NattoWok stops accepting phones within 20 seconds.");
+                println!(
+                    "{}",
+                    paint.dim("Paired phones stay paired for next time; `nattowok paired --all` removes them.")
+                );
                 return Ok(());
             }
-            settings.phone_access = true;
-            if new_link || settings.phone_key.is_none() {
-                settings.phone_key = Some(web::random_token());
-            }
-            settings.save(&data_dir)?;
-            let ip = netinfo::detect(cli.interface.as_deref(), None)?.ip;
-            let url = format!("http://{ip}:7878/?key={}", settings.phone_key.as_deref().unwrap_or_default());
-            let code = qrcode::QrCode::new(url.as_bytes())?;
-            let qr = code
-                .render::<qrcode::render::unicode::Dense1x2>()
-                .dark_color(qrcode::render::unicode::Dense1x2::Light)
-                .light_color(qrcode::render::unicode::Dense1x2::Dark)
-                .build();
-            println!("\n{qr}\n");
-            println!("  Scan this with your phone's camera, or open: {url}\n");
+            let info = netinfo::detect(cli.interface.as_deref(), None)?;
+            let here = workspace.key_for(Some(&info));
+            nattowok::settings::Settings::update(&data_dir, |s| {
+                s.phone_access = true;
+                s.phone_network = Some(here);
+            })?;
+            let role = if admin { Role::Admin } else { Role::Viewer };
+            let code = Pairing::update(&data_dir, |p| {
+                if unpair_all {
+                    p.revoke_all();
+                }
+                p.new_code(role, chrono::Utc::now())
+            })?;
+            let address = format!("http://{}:7878/pair", info.ip);
+            print_pairing(&paint, &code, role, &address)?;
             println!("  {}", paint.dim("Your phone must be on the same Wi-Fi, and NattoWok must be running here (`nattowok` or the background service)."));
-            println!("  {}", paint.dim("Anyone on your network with this link can use the dashboard. `nattowok phone --new-link` replaces it; `--off` turns it off."));
+            println!("  {}", paint.dim("Phone access only works on this network and pauses elsewhere. `nattowok paired` lists paired phones; `--off` turns access off."));
+            Ok(())
+        }
+        Command::Pair { admin } => {
+            use nattowok::pairing::{Pairing, Role};
+            let role = if admin { Role::Admin } else { Role::Viewer };
+            let code = Pairing::update(&data_dir, |p| p.new_code(role, chrono::Utc::now()))?;
+            let ip = netinfo::detect(cli.interface.as_deref(), None)
+                .map(|i| i.ip.to_string())
+                .unwrap_or_else(|_| "<this computer>".into());
+            print_pairing(&paint, &code, role, &format!("http://{ip}:7878/pair"))?;
+            Ok(())
+        }
+        Command::Paired { remove, all, json } => {
+            use nattowok::pairing::Pairing;
+            if all {
+                let n = Pairing::update(&data_dir, |p| p.revoke_all())?;
+                println!("Removed {n} paired device{}.", if n == 1 { "" } else { "s" });
+                return Ok(());
+            }
+            if let Some(id) = remove {
+                anyhow::ensure!(
+                    Pairing::update(&data_dir, |p| p.revoke(&id))?,
+                    "no paired device {id}; see `nattowok paired`"
+                );
+                println!("Removed. That device must pair again to open the dashboard.");
+                return Ok(());
+            }
+            let mut pairing = Pairing::load(&data_dir);
+            pairing.prune(chrono::Utc::now());
+            if json {
+                let list: Vec<_> = pairing
+                    .sessions
+                    .iter()
+                    .map(|s| serde_json::json!({ "id": s.id, "name": s.name, "role": s.role, "created": s.created, "last_used": s.last_used, "last_ip": s.last_ip, "expires": s.expires() }))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&list)?);
+                return Ok(());
+            }
+            if pairing.sessions.is_empty() {
+                println!("Nothing is paired. `nattowok phone` pairs a phone.");
+            }
+            for s in &pairing.sessions {
+                println!(
+                    "  {}  {:<24} {:<18} last used {}",
+                    paint.dim(&s.id),
+                    s.name,
+                    s.role.label(),
+                    s.last_used.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
+                );
+            }
             Ok(())
         }
         Command::Alerts { action } => {
@@ -719,8 +777,10 @@ async fn run(cli: Cli) -> Result<()> {
                 }
                 AlertAction::Remove { number } => {
                     anyhow::ensure!(number >= 1 && number <= settings.alerts.len(), "there's no alert target {number}");
+                    // Removed by identity, not position, in case the list changed meanwhile.
                     let removed = settings.alerts.remove(number - 1);
-                    settings.save(&data_dir)?;
+                    let id = removed.id();
+                    nattowok::settings::Settings::update(&data_dir, |s| s.alerts.retain(|a| a.id() != id))?;
                     println!("Removed {}.", removed.describe());
                     return Ok(());
                 }
@@ -752,8 +812,7 @@ async fn run(cli: Cli) -> Result<()> {
                 );
                 println!("Keep it private: anyone who knows the address can read the alerts.");
             }
-            settings.alerts.push(target);
-            settings.save(&data_dir)?;
+            nattowok::settings::Settings::update(&data_dir, |s| s.alerts.push(target))?;
             println!(
                 "Saved. Alerts are sent for new devices, new open ports and new security issues found by automatic scans (`nattowok service install`) or `nattowok watch`. Try `nattowok alerts test`."
             );
@@ -762,10 +821,10 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Service { action } => match action {
             ServiceAction::Install { every, no_notifications } => {
                 let what = nattowok::service::install(&data_dir, cli.interface.as_deref())?;
-                let mut settings = nattowok::settings::Settings::load(&data_dir);
-                settings.auto_scan_minutes = every;
-                settings.notifications = !no_notifications;
-                settings.save(&data_dir)?;
+                nattowok::settings::Settings::update(&data_dir, |s| {
+                    s.auto_scan_minutes = every;
+                    s.notifications = !no_notifications;
+                })?;
                 println!("{what}.");
                 println!(
                     "NattoWok now runs in the background and scans every {every} minutes{}.",
@@ -918,9 +977,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::CheckUpdate { daily } => {
             if let Some(d) = daily {
-                let mut s = nattowok::settings::Settings::load(&data_dir);
-                s.update_check = d == "on";
-                s.save(&data_dir)?;
+                let (s, ()) = nattowok::settings::Settings::update(&data_dir, |s| s.update_check = d == "on")?;
                 println!(
                     "{}",
                     if s.update_check {

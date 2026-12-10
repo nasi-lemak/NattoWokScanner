@@ -8,17 +8,17 @@ pub(super) async fn update_device(
     Json(update): Json<DeviceUpdate>,
 ) -> ApiResult<StatusCode> {
     let mut cur = current(&state);
-    cur.inv.update(&id, update).ok_or_else(|| not_found("device"))?;
-    cur.save(&state.workspace)?;
+    cur.update(&state.workspace, |inv| inv.update(&id, update).is_some())?
+        .then_some(())
+        .ok_or_else(|| not_found("device"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) async fn forget_device(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
     let mut cur = current(&state);
-    if !cur.inv.forget(&id) {
+    if !cur.update(&state.workspace, |inv| inv.forget(&id))? {
         return Err(not_found("device"));
     }
-    cur.save(&state.workspace)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -52,17 +52,17 @@ pub(super) async fn deep_scan(State(state): State<Shared>, Path(id): Path<String
     let open = probe::scan_ports(ip, &probe::deep_ports(), std::time::Duration::from_millis(800), limit).await;
     let described = probe::describe_ports(ip, &open).await;
     let mut cur = current(&state);
-    let inv = &mut cur.inv;
-    if let Some(report) = inv.last_report.as_mut()
-        && let Some(d) = report.devices.iter_mut().find(|d| d.id == id)
-    {
-        d.open_ports = described.clone();
-        d.findings = security::device_findings(d);
-    }
-    if let Some(k) = inv.devices.get_mut(&id) {
-        k.snapshot.open_ports = described.clone();
-    }
-    cur.save(&state.workspace)?;
+    cur.update(&state.workspace, |inv| {
+        if let Some(report) = inv.last_report.as_mut()
+            && let Some(d) = report.devices.iter_mut().find(|d| d.id == id)
+        {
+            d.open_ports = described.clone();
+            d.findings = security::device_findings(d);
+        }
+        if let Some(k) = inv.devices.get_mut(&id) {
+            k.snapshot.open_ports = described.clone();
+        }
+    })?;
     Ok(Json(described))
 }
 
@@ -94,8 +94,9 @@ pub(super) async fn merge_devices(
     Json(body): Json<OtherDevice>,
 ) -> ApiResult<Json<serde_json::Value>> {
     let mut cur = current(&state);
-    let name = cur.inv.merge(&id, &body.other).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    cur.save(&state.workspace)?;
+    let name = cur
+        .update(&state.workspace, |inv| inv.merge(&id, &body.other))?
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     Ok(Json(json!({ "name": name })))
 }
 
@@ -105,8 +106,7 @@ pub(super) async fn not_same(
     Json(body): Json<OtherDevice>,
 ) -> ApiResult<StatusCode> {
     let mut cur = current(&state);
-    cur.inv.mark_not_same(&id, &body.other);
-    cur.save(&state.workspace)?;
+    cur.update(&state.workspace, |inv| inv.mark_not_same(&id, &body.other))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -133,22 +133,19 @@ pub(super) async fn presence(State(state): State<Shared>) -> Json<serde_json::Va
 
 pub(super) async fn trust_all(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
     let mut cur = current(&state);
-    let n = cur.inv.trust_all_online();
-    cur.save(&state.workspace)?;
+    let n = cur.update(&state.workspace, |inv| inv.trust_all_online())?;
     Ok(Json(json!({ "trusted": n })))
 }
 
 pub(super) async fn ignore_finding(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
     let mut cur = current(&state);
-    cur.inv.ignored_findings.insert(id);
-    cur.save(&state.workspace)?;
+    cur.update(&state.workspace, |inv| inv.ignored_findings.insert(id))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) async fn unignore_finding(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
     let mut cur = current(&state);
-    cur.inv.ignored_findings.remove(&id);
-    cur.save(&state.workspace)?;
+    cur.update(&state.workspace, |inv| inv.ignored_findings.remove(&id))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
