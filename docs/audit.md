@@ -99,7 +99,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-17 | P2 | Settings buried under the bell; no network switcher | open |
 | UX-18 | P2 | Corrupt data blocks startup or loses settings | **fixed** (see COR-06) |
 | UX-19 | P2 | Packaging gaps | open |
-| UX-20 | P2 | Project docs missing | **partly**: this audit, the backlog, architecture, security model and platform pages |
+| UX-20 | P2 | Project docs missing | **partly**: this audit, the backlog, architecture, security model and platform pages, SECURITY.md and CONTRIBUTING.md; no changelog yet |
 | UX-21 | P3 | Privacy claims broader than the app | open |
 | UX-22 | P3 | README drifted from code | **partly**: phone access, room check and storage sections rewritten |
 | UX-23 | P3 | Port and listen assumptions | open |
