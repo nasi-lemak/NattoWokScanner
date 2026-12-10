@@ -384,7 +384,7 @@ impl Workspace {
         Ok((inv, result))
     }
 
-    fn key_from_router(mac: &str) -> String {
+    pub fn key_from_router(mac: &str) -> String {
         format!("router-{}", mac.replace(':', "").to_lowercase())
     }
 

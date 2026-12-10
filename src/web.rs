@@ -779,7 +779,14 @@ async fn already_running(addr: SocketAddr) -> bool {
 
 pub async fn serve(opts: ServeOptions) -> Result<()> {
     let workspace = Workspace::new(opts.data_dir);
-    let (key, inventory) = workspace.load_current(opts.scan_opts.interface.as_deref())?;
+    let (key, inventory) = if opts.scan_opts.demo {
+        // The demo network, whatever network this computer is really on.
+        let key = Workspace::key_from_router(crate::demo::ROUTER_MAC);
+        let inv = crate::store::Inventory::load(&workspace.dir(&key))?;
+        (key, inv)
+    } else {
+        workspace.load_current(opts.scan_opts.interface.as_deref())?
+    };
     let settings = SettingsCell::new(workspace.root());
     let current = Current::new(&workspace, key, inventory.clone());
     let demo = opts.scan_opts.demo;
