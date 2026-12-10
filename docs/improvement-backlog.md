@@ -81,7 +81,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** `nattowok backup`/`restore` (one archive), "delete everything" in settings and CLI, room checks already have their own delete.
 
 ### B-017 Untrusted network input hardening
-- **Priority:** P1 · **Status:** in progress (device strings, notifications, webhooks and the HTTP client done; exports and downloads next)
+- **Priority:** P1 · **Status:** done (signed list snapshots not done; see SEC-13)
 - **Evidence:** SEC-06, SEC-07, SEC-02, SEC-11, SEC-13.
 - **Acceptance:** control characters stripped from device strings before storage and terminal output; length caps on every advertised string; `notify-send` called with `--` and escaped markup, and a timeout; webhook URLs limited to http(s), no CR/LF, response body not echoed (LAN/loopback targets stay allowed: alert settings are owner-only and a local Home Assistant is the main use); CSV and Markdown exports escaped; list downloads refuse cross-host redirects and downgrades.
 - **Verification:** regression tests with hostile fixtures.
