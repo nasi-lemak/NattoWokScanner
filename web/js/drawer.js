@@ -37,7 +37,8 @@ function renderDrawer(d) {
     ["UPnP name", d.upnp?.friendly_name],
     ["Response time", d.latency_ms != null ? `${d.latency_ms} ms` : null],
     ["First seen", when(d.first_seen)],
-    ["Last seen", d.online ? "Now" : `${when(d.last_seen)} (${t(ago(d.last_seen))})`],
+    ["Status", statusOf(d) === "online" ? null : `${t(STATUS_LABELS[statusOf(d)])}. ${t(STATUS_HINTS[statusOf(d)] || "")}`],
+    ["Last seen", statusOf(d) === "online" ? "Now" : `${when(d.last_seen)} (${t(ago(d.last_seen))})`],
   ].filter(([, v]) => v);
   const issues = deviceFindings(d);
   const exposed = mappingsFor(d);
@@ -48,7 +49,7 @@ function renderDrawer(d) {
       <div class="kind-icon">${icon(d.kind)}</div>
       <div style="flex:1;min-width:0">
         <input class="name-input" id="dev-name" value="${esc(name(d))}" aria-label="Device name" placeholder="${esc(d.name)}">
-        <div class="kind-line"><select id="dev-kind" aria-label="Device type">${kindOptions(d)}</select>${d.online ? "" : " · offline"}</div>
+        <div class="kind-line"><select id="dev-kind" aria-label="Device type">${kindOptions(d)}</select>${statusOf(d) === "online" ? "" : ` · <span>${esc(t(STATUS_LABELS[statusOf(d)]))}</span>`}</div>
       </div>
       <button class="btn ghost icon-only close" id="drawer-close" aria-label="Close">✕</button>
     </div>

@@ -246,6 +246,45 @@ pub struct Device {
     /// When it was online recently (filled in for display only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presence: Vec<Session>,
+    /// Whether it's online right now, as far as NattoWok can tell (filled in
+    /// for display only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Presence>,
+}
+
+/// How sure NattoWok is that a device is online or offline. A single missed
+/// answer isn't proof a device left: phones sleep, Wi-Fi drops packets, and a
+/// scan can miss things.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Presence {
+    /// Answered the latest scan.
+    Online,
+    /// Didn't answer the latest scan(s), but not enough of them in a row to
+    /// call it offline.
+    NotResponding,
+    /// A phone, tablet or watch that stopped answering: these sleep to save
+    /// battery, so it may still be here.
+    Asleep,
+    /// Missed several scans in a row.
+    Offline,
+    /// Its last address is outside the part of the network scanned last.
+    OutsideCoverage,
+    /// No scan has run for a while, so nobody knows.
+    NotWatched,
+}
+
+impl Presence {
+    pub fn label(self) -> &'static str {
+        match self {
+            Presence::Online => "Online",
+            Presence::NotResponding => "Not responding",
+            Presence::Asleep => "Probably asleep",
+            Presence::Offline => "Probably offline",
+            Presence::OutsideCoverage => "Outside the scanned range",
+            Presence::NotWatched => "Not checked recently",
+        }
+    }
 }
 
 /// A stretch of time a device was seen online in consecutive scans.
@@ -302,6 +341,7 @@ impl Device {
             detected_kind: None,
             detected_confidence: None,
             presence: Vec::new(),
+            status: None,
         }
     }
 

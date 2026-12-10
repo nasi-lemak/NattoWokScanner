@@ -12,6 +12,7 @@ pub(super) struct SettingsUpdate {
     speed_tests_per_day: Option<u8>,
     update_check: Option<bool>,
     room_keep_hours: Option<u32>,
+    offline_after_misses: Option<u32>,
 }
 
 pub(super) async fn update_settings(
@@ -43,6 +44,9 @@ pub(super) async fn update_settings(
     }
     if let Some(u) = update.update_check {
         s.update_check = u;
+    }
+    if let Some(m) = update.offline_after_misses {
+        s.offline_after_misses = m.clamp(1, 20);
     }
     if let Some(h) = update.room_keep_hours {
         // At most 30 days: these name the places you stayed.

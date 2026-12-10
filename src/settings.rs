@@ -38,6 +38,10 @@ pub struct Settings {
     /// How long room checks are kept, in hours. They name the places you
     /// stayed, so they're deleted automatically; 0 keeps none on disk.
     pub room_keep_hours: u32,
+    /// Scans in a row a device must miss before it's called offline and a
+    /// "went offline" alert is sent (phones and watches get two more, since
+    /// they sleep). 0 means the default.
+    pub offline_after_misses: u32,
 }
 
 /// Room checks are kept for three days unless changed.
@@ -58,11 +62,17 @@ impl Default for Settings {
             phone_key: None,
             update_check: false,
             room_keep_hours: ROOM_KEEP_HOURS,
+            offline_after_misses: 2,
         }
     }
 }
 
 impl Settings {
+    /// When a device that stopped answering counts as offline.
+    pub fn presence_policy(&self) -> crate::store::PresencePolicy {
+        crate::store::PresencePolicy::with_misses(self.offline_after_misses)
+    }
+
     fn path(root: &Path) -> std::path::PathBuf {
         root.join("settings.json")
     }

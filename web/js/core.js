@@ -81,6 +81,30 @@ function when(iso) {
   return iso ? new Date(iso).toLocaleString(LOCALE()) : "—";
 }
 
+// How sure we are a device is online (from the server's presence rules).
+const STATUS_LABELS = {
+  online: "Online",
+  not_responding: "Not responding",
+  asleep: "Probably asleep",
+  offline: "Probably offline",
+  outside_coverage: "Outside the scanned range",
+  not_watched: "Not checked recently",
+};
+const STATUS_HINTS = {
+  not_responding: "Didn't answer the latest scan. One missed answer isn't proof it left.",
+  asleep: "Phones, tablets and watches sleep to save battery and stop answering for a while.",
+  offline: "Didn't answer several scans in a row.",
+  outside_coverage: "Its last address is outside the part of the network scanned last, so its state is unknown.",
+  not_watched: "No scan has run for a while, so whether it's online now is unknown.",
+};
+function statusOf(d) {
+  return d.status || (d.online ? "online" : "offline");
+}
+// The latest scan is too old to say what's online now.
+function staleReport(report) {
+  return !!report && Date.now() - new Date(report.finished_at) > 6 * 3600 * 1000;
+}
+
 const KIND_LABELS = {
   router: "Router / access point", computer: "Computer", phone: "Phone", tablet: "Tablet", wearable: "Wearable",
   tv: "TV / streaming", speaker: "Speaker / voice assistant", printer: "Printer / scanner", camera: "Camera",

@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::matching;
-use crate::model::{Device, DeviceKind, Evidence, NetworkInfo, PossibleMatch, ScanReport, Session};
+use crate::model::{Device, DeviceKind, Evidence, NetworkInfo, PossibleMatch, Presence, ScanReport, Session};
 use crate::security;
 
 const MAX_EVENTS: usize = 2000;
@@ -21,6 +21,67 @@ const MAX_SCAN_LOG: usize = 5000;
 pub const WATCH_GAP_HOURS: i64 = 6;
 /// How much history the dashboard shows.
 pub const PRESENCE_DAYS: i64 = 7;
+
+/// When a device that stopped answering counts as offline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresencePolicy {
+    /// Scans in a row a device must miss before it's called offline (and a
+    /// "went offline" event or alert is sent). At least 1.
+    pub offline_after_misses: u32,
+    /// Extra misses allowed for phones, tablets, watches and devices with a
+    /// private address: they sleep to save battery and stop answering.
+    pub extra_for_mobile: u32,
+}
+
+impl Default for PresencePolicy {
+    fn default() -> Self {
+        PresencePolicy { offline_after_misses: 2, extra_for_mobile: 2 }
+    }
+}
+
+impl PresencePolicy {
+    /// From the person's setting (0 is treated as the default).
+    pub fn with_misses(misses: u32) -> Self {
+        let default = Self::default();
+        PresencePolicy {
+            offline_after_misses: if misses == 0 { default.offline_after_misses } else { misses.min(20) },
+            ..default
+        }
+    }
+
+    fn threshold(&self, d: &Device) -> u32 {
+        let base = self.offline_after_misses.max(1);
+        if sleepy(d) { base + self.extra_for_mobile } else { base }
+    }
+}
+
+/// Devices that sleep and stop answering while still being around.
+fn sleepy(d: &Device) -> bool {
+    matches!(d.kind, DeviceKind::Phone | DeviceKind::Tablet | DeviceKind::Wearable) || d.private_mac
+}
+
+/// Whether `ip` is inside a range like `192.168.1.0/24`.
+pub fn in_range(ip: Ipv4Addr, range: &str) -> bool {
+    let Some((net, prefix)) = range.split_once('/') else {
+        return range.parse::<Ipv4Addr>().is_ok_and(|r| r == ip);
+    };
+    let (Ok(net), Ok(prefix)) = (net.parse::<Ipv4Addr>(), prefix.parse::<u32>()) else {
+        return false;
+    };
+    if prefix > 32 {
+        return false;
+    }
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+    u32::from(ip) & mask == u32::from(net) & mask
+}
+
+/// A scan that saw fewer than this share of the devices online before
+/// (when there were at least `DEGRADED_MIN_DEVICES`) probably had a problem
+/// of its own: missing devices aren't counted against them.
+const DEGRADED_SHARE: f64 = 0.3;
+const DEGRADED_MIN_DEVICES: usize = 5;
+/// After this many such scans in a row, believe them.
+const DEGRADED_MAX_STREAK: u32 = 3;
 
 /// Extends the current session if the device was also online in the
 /// previous scan (and that scan was recent), otherwise starts a new one.
@@ -89,6 +150,9 @@ pub enum EventKind {
     /// A security issue from the previous scan is gone (the device is still
     /// here, so it was fixed rather than switched off).
     FindingFixed,
+    /// Far fewer devices than usual answered a scan: more likely a problem
+    /// with the router, the Wi-Fi or this computer than everyone leaving.
+    FewAnswered,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -123,6 +187,17 @@ pub struct Inventory {
     /// When scans ran, so "offline" can be told apart from "not watching".
     #[serde(default)]
     pub scan_log: Vec<DateTime<Utc>>,
+    /// Scans in a row each device in `online` has missed. A device stays in
+    /// `online` until it has missed enough of them (see [`PresencePolicy`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub missed: BTreeMap<String, u32>,
+    /// Scans in a row that saw far fewer devices than usual.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub degraded_streak: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Fields people can change about a device.
@@ -235,6 +310,15 @@ impl Workspace {
     /// Files a finished scan under the right network and returns that
     /// network's key, its updated inventory and what changed.
     pub fn record_scan(&self, report: &mut ScanReport) -> Result<(String, Inventory, Vec<Event>)> {
+        self.record_scan_with(report, PresencePolicy::default())
+    }
+
+    /// [`Workspace::record_scan`] with the person's offline threshold.
+    pub fn record_scan_with(
+        &self,
+        report: &mut ScanReport,
+        policy: PresencePolicy,
+    ) -> Result<(String, Inventory, Vec<Event>)> {
         let router_mac = report.devices.iter().find(|d| d.is_gateway).and_then(|d| d.mac.clone());
         let key = match &router_mac {
             Some(mac) => Self::key_from_router(mac),
@@ -244,7 +328,7 @@ impl Workspace {
         if inv.devices.is_empty() {
             inv.previous_router = self.replaced_router(&key, report);
         }
-        let events = inv.apply_scan(report);
+        let events = inv.apply_scan_with(report, policy);
         self.save(&key, &inv)?;
         self.remember(&key, &report.network)?;
         Ok((key, inv, events))
@@ -367,6 +451,11 @@ impl Inventory {
     /// Merges a finished scan into the inventory, fills in labels, re-scores
     /// findings, and returns what changed.
     pub fn apply_scan(&mut self, report: &mut ScanReport) -> Vec<Event> {
+        self.apply_scan_with(report, PresencePolicy::default())
+    }
+
+    /// [`Inventory::apply_scan`] with a given offline threshold.
+    pub fn apply_scan_with(&mut self, report: &mut ScanReport, policy: PresencePolicy) -> Vec<Event> {
         let at = report.finished_at;
         let first_scan = self.devices.is_empty();
         let mut events = Vec::new();
@@ -374,6 +463,10 @@ impl Inventory {
         let mut claimed = BTreeSet::new();
         let recent_previous_scan =
             self.scan_log.last().is_some_and(|last| at - *last <= chrono::Duration::hours(WATCH_GAP_HOURS));
+        // Presence sessions only continue for devices that actually answered
+        // the previous scan, not ones merely not yet called offline.
+        let answered_previous: BTreeSet<String> =
+            self.last_report.as_ref().map(|r| r.devices.iter().map(|d| d.id.clone()).collect()).unwrap_or_default();
 
         for d in &mut report.devices {
             // A stranger may be a known device with a new hardware address.
@@ -447,7 +540,7 @@ impl Inventory {
                     }
                     known.last_seen = at;
                     known.times_seen += 1;
-                    record_presence(&mut known.sessions, at, recent_previous_scan && self.online.contains(&d.id));
+                    record_presence(&mut known.sessions, at, recent_previous_scan && answered_previous.contains(&d.id));
                     known.snapshot = d.clone();
                     if let Some(m) = &recognised {
                         changes.insert(
@@ -470,13 +563,59 @@ impl Inventory {
             d.findings = security::device_findings(d);
         }
 
-        let offline: Vec<String> = self.online.difference(&now_online).cloned().collect();
-        for id in offline {
-            if let Some(k) = self.devices.get(&id) {
-                let label = k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone());
-                let msg = format!("{label} went offline");
-                events.push(self.push_event(at, EventKind::WentOffline, Some(&id), msg));
+        // Devices that didn't answer. One missed scan isn't proof a device
+        // left, and a scan that missed most devices probably had a problem of
+        // its own, so neither counts as "went offline" straight away.
+        let missing: Vec<String> = self.online.difference(&now_online).cloned().collect();
+        let usual = self.online.len();
+        let answered = self.online.intersection(&now_online).count();
+        let degraded = !first_scan
+            && usual >= DEGRADED_MIN_DEVICES
+            && (answered as f64) < usual as f64 * DEGRADED_SHARE
+            && self.degraded_streak < DEGRADED_MAX_STREAK;
+        if degraded {
+            self.degraded_streak += 1;
+            report.notes.push(format!(
+                "Only {answered} of the {usual} devices online before answered this scan, so the others aren't counted as offline yet. The router, the Wi-Fi or this computer's connection may have had a problem."
+            ));
+            if self.degraded_streak == 1 {
+                let msg = format!(
+                    "Only {answered} of {usual} devices answered a scan: possibly a router, Wi-Fi or connection problem rather than devices leaving"
+                );
+                events.push(self.push_event(at, EventKind::FewAnswered, None, msg));
             }
+        } else {
+            self.degraded_streak = 0;
+        }
+        let mut still_online = now_online.clone();
+        for id in missing {
+            let Some(k) = self.devices.get(&id) else {
+                self.missed.remove(&id);
+                continue;
+            };
+            let outside = !in_range(k.snapshot.ip, &report.network.scan_range);
+            if degraded || outside {
+                still_online.insert(id);
+                continue;
+            }
+            let misses = self.missed.get(&id).copied().unwrap_or(0) + 1;
+            let threshold = policy.threshold(&k.snapshot);
+            if misses < threshold {
+                self.missed.insert(id.clone(), misses);
+                still_online.insert(id);
+                continue;
+            }
+            self.missed.remove(&id);
+            let label = k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone());
+            let msg = if threshold == 1 {
+                format!("{label} went offline")
+            } else {
+                format!("{label} seems to be offline: it didn't answer {threshold} scans in a row")
+            };
+            events.push(self.push_event(at, EventKind::WentOffline, Some(&id), msg));
+        }
+        for id in &now_online {
+            self.missed.remove(id);
         }
 
         if first_scan {
@@ -534,7 +673,7 @@ impl Inventory {
         if self.scan_log.len() > MAX_SCAN_LOG {
             self.scan_log.remove(0);
         }
-        self.online = now_online;
+        self.online = still_online;
         self.last_report = Some(report.clone());
         events
     }
@@ -585,6 +724,10 @@ impl Inventory {
                 m.name = k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone());
             }
         }
+        let watching = self.watching(Utc::now());
+        for d in &mut report.devices {
+            d.status = Some(if watching { Presence::Online } else { Presence::NotWatched });
+        }
         let mut offline: Vec<Device> = self
             .devices
             .values()
@@ -596,6 +739,15 @@ impl Inventory {
                 d.possible_match = None;
                 d.findings.clear();
                 self.decorate(&mut d);
+                d.status = Some(if !watching {
+                    Presence::NotWatched
+                } else if !in_range(d.ip, &report.network.scan_range) {
+                    Presence::OutsideCoverage
+                } else if self.online.contains(&k.id) {
+                    if sleepy(&d) { Presence::Asleep } else { Presence::NotResponding }
+                } else {
+                    Presence::Offline
+                });
                 d
             })
             .collect();
@@ -610,6 +762,11 @@ impl Inventory {
                 .unwrap_or_default();
         }
         Some(report)
+    }
+
+    /// Whether scans have run recently enough to say who's online.
+    pub fn watching(&self, now: DateTime<Utc>) -> bool {
+        self.scan_log.last().is_some_and(|t| now - *t <= chrono::Duration::hours(WATCH_GAP_HOURS))
     }
 
     /// Finds a device by id, MAC, IP, or (case-insensitive) name.
@@ -660,6 +817,7 @@ impl Inventory {
 
     pub fn forget(&mut self, id: &str) -> bool {
         self.online.remove(id);
+        self.missed.remove(id);
         if let Some(r) = self.last_report.as_mut() {
             r.devices.retain(|d| d.id != id);
         }
@@ -710,6 +868,9 @@ impl Inventory {
         self.devices.insert(new.to_string(), k);
         if self.online.remove(old) {
             self.online.insert(new.to_string());
+        }
+        if let Some(m) = self.missed.remove(old) {
+            self.missed.insert(new.to_string(), m);
         }
         self.remap(old, new);
     }
@@ -769,6 +930,7 @@ impl Inventory {
         let label = k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone());
         self.devices.remove(from);
         self.online.remove(from);
+        self.missed.remove(from);
         self.remap(from, keep);
         if let Some(d) = self.last_report.as_mut().and_then(|r| r.devices.iter_mut().find(|d| d.id == keep)) {
             d.possible_match = None;
@@ -864,15 +1026,88 @@ mod tests {
         a2.ip = Ipv4Addr::new(192, 168, 1, 40);
         let c = dev(12, "00:00:00:00:00:0C");
         let mut r = report(vec![a2, c], 1);
-        let ev = inv.apply_scan(&mut r);
+        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0 };
+        let ev = inv.apply_scan_with(&mut r, eager);
         let kinds: Vec<EventKind> = ev.iter().map(|e| e.kind).collect();
         assert!(kinds.contains(&EventKind::IpChanged));
         assert!(kinds.contains(&EventKind::NewDevice));
         assert!(kinds.contains(&EventKind::WentOffline));
         assert!(r.devices.iter().find(|d| d.id.ends_with("0C")).unwrap().is_new);
 
-        let ev = inv.apply_scan(&mut report(vec![b], 2));
+        let ev = inv.apply_scan_with(&mut report(vec![b], 2), eager);
         assert!(ev.iter().any(|e| e.kind == EventKind::Returned));
+    }
+
+    #[test]
+    fn one_missed_scan_is_not_offline() {
+        let mut inv = Inventory::default();
+        let tv = dev(10, "00:00:00:00:00:0A");
+        let mut phone = dev(11, "00:00:00:00:00:0B");
+        phone.kind = DeviceKind::Phone;
+        inv.apply_scan(&mut report(vec![tv.clone(), phone.clone()], 0));
+
+        // Both miss one scan: no events, they're "not responding" / "asleep".
+        let ev = inv.apply_scan(&mut report(vec![], 1));
+        assert!(!ev.iter().any(|e| e.kind == EventKind::WentOffline), "{ev:?}");
+        let view = inv.current_view().unwrap();
+        let status = |id: &str| view.devices.iter().find(|d| d.id == id).unwrap().status;
+        // The view is computed "now", long after these 2026-01-01 scans.
+        assert_eq!(status(&tv.id), Some(Presence::NotWatched));
+
+        // A second miss confirms the TV; the phone gets longer (it sleeps).
+        let ev = inv.apply_scan(&mut report(vec![], 2));
+        let offline: Vec<_> = ev.iter().filter(|e| e.kind == EventKind::WentOffline).collect();
+        assert_eq!(offline.len(), 1);
+        assert_eq!(offline[0].device_id.as_deref(), Some(tv.id.as_str()));
+        assert!(offline[0].message.contains("didn't answer 2 scans in a row"));
+        inv.apply_scan(&mut report(vec![], 3));
+        let ev = inv.apply_scan(&mut report(vec![], 4));
+        assert!(
+            ev.iter().any(|e| e.kind == EventKind::WentOffline && e.device_id.as_deref() == Some(phone.id.as_str()))
+        );
+
+        // Coming back after a single miss isn't "back online" news.
+        let mut inv = Inventory::default();
+        inv.apply_scan(&mut report(vec![tv.clone()], 0));
+        inv.apply_scan(&mut report(vec![], 1));
+        let ev = inv.apply_scan(&mut report(vec![tv.clone()], 2));
+        assert!(!ev.iter().any(|e| e.kind == EventKind::Returned), "{ev:?}");
+    }
+
+    #[test]
+    fn a_scan_that_misses_most_devices_marks_nobody_offline() {
+        let mut inv = Inventory::default();
+        let devices: Vec<Device> = (10..20).map(|i| dev(i, &format!("00:00:00:00:00:{i:02X}"))).collect();
+        inv.apply_scan(&mut report(devices.clone(), 0));
+        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0 };
+        let mut r = report(devices[..1].to_vec(), 1);
+        let ev = inv.apply_scan_with(&mut r, eager);
+        assert!(!ev.iter().any(|e| e.kind == EventKind::WentOffline), "{ev:?}");
+        assert_eq!(ev.iter().filter(|e| e.kind == EventKind::FewAnswered).count(), 1);
+        assert!(r.notes.iter().any(|n| n.contains("Only 1 of the 10")));
+        // A second bad scan doesn't repeat the event.
+        let ev = inv.apply_scan_with(&mut report(devices[..1].to_vec(), 2), eager);
+        assert!(!ev.iter().any(|e| e.kind == EventKind::FewAnswered));
+        // After a few in a row, it's believed.
+        inv.apply_scan_with(&mut report(devices[..1].to_vec(), 3), eager);
+        let ev = inv.apply_scan_with(&mut report(devices[..1].to_vec(), 4), eager);
+        assert_eq!(ev.iter().filter(|e| e.kind == EventKind::WentOffline).count(), 9);
+    }
+
+    #[test]
+    fn devices_outside_the_scanned_range_are_not_offline() {
+        let mut inv = Inventory::default();
+        let far = Device::new(Ipv4Addr::new(10, 0, 0, 5), Some("00:00:00:00:00:0F".into()));
+        let near = dev(10, "00:00:00:00:00:0A");
+        inv.apply_scan(&mut report(vec![far.clone(), near.clone()], 0));
+        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0 };
+        let ev = inv.apply_scan_with(&mut report(vec![near], 1), eager);
+        assert!(!ev.iter().any(|e| e.kind == EventKind::WentOffline), "{ev:?}");
+        assert!(inv.online.contains(&far.id));
+        assert!(in_range(Ipv4Addr::new(192, 168, 1, 77), "192.168.1.0/24"));
+        assert!(!in_range(Ipv4Addr::new(192, 168, 2, 77), "192.168.1.0/24"));
+        assert!(in_range(Ipv4Addr::new(10, 1, 2, 3), "10.0.0.0/8"));
+        assert!(!in_range(Ipv4Addr::new(10, 1, 2, 3), "nonsense"));
     }
 
     #[test]

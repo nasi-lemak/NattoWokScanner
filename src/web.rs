@@ -387,6 +387,7 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "speed_tests_here": settings.speed_test_network.as_deref() == Some(cur.key.as_str()),
         "update_check": settings.update_check,
         "room_keep_hours": settings.room_keep_hours,
+        "offline_after_misses": settings.presence_policy().offline_after_misses,
         "alerts": settings.alerts.iter().map(|a| a.describe()).collect::<Vec<_>>(),
     });
     Json(json!({

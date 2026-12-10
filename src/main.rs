@@ -87,9 +87,11 @@ async fn run(cli: Cli) -> Result<()> {
             let events = if no_save {
                 // Still compare against what we know, just don't write it down.
                 let (_, mut inv) = workspace.load_current(cli.interface.as_deref())?;
-                inv.apply_scan(&mut report)
+                inv.apply_scan_with(&mut report, nattowok::settings::Settings::load(&data_dir).presence_policy())
             } else {
-                workspace.record_scan(&mut report)?.2
+                workspace
+                    .record_scan_with(&mut report, nattowok::settings::Settings::load(&data_dir).presence_policy())?
+                    .2
             };
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -622,7 +624,8 @@ async fn run(cli: Cli) -> Result<()> {
             loop {
                 match scan::run(&opts, scan::no_progress()).await {
                     Ok(mut report) => {
-                        let (_, _, events) = workspace.record_scan(&mut report)?;
+                        let policy = nattowok::settings::Settings::load(&data_dir).presence_policy();
+                        let (_, _, events) = workspace.record_scan_with(&mut report, policy)?;
                         let stamp = chrono::Local::now().format("%H:%M:%S");
                         if events.is_empty() {
                             println!(

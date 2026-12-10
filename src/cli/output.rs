@@ -70,7 +70,8 @@ pub(crate) fn print_devices(paint: &Paint, devices: &[Device], network_findings:
             status.push(paint.yellow(&format!("{issues} issue{}", if issues == 1 { "" } else { "s" })));
         }
         if !d.online {
-            status.push(paint.dim("offline"));
+            let label = d.status.map(|s| s.label().to_lowercase()).unwrap_or_else(|| "offline".into());
+            status.push(paint.dim(&label));
         } else if d.trusted && !d.is_self {
             status.push(paint.green("trusted"));
         } else if !d.is_self && !d.is_gateway {

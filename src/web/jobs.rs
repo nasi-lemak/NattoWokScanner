@@ -10,7 +10,7 @@ pub(super) fn spawn_scan(state: Shared, automatic: bool) -> ApiResult<()> {
         let result = scan::run(&state.scan_opts, progress_into(state.scan.clone())).await;
         let mut events = Vec::new();
         let error = match result {
-            Ok(mut report) => match state.workspace.record_scan(&mut report) {
+            Ok(mut report) => match state.workspace.record_scan_with(&mut report, settings(&state).presence_policy()) {
                 Ok((key, inv, changes)) => {
                     *state.current.lock().unwrap() = Current::new(&state.workspace, key, inv);
                     events = changes;
