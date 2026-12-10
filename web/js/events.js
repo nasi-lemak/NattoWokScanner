@@ -74,7 +74,7 @@ document.addEventListener("click", async (e) => {
     if (t.dataset.ignore) { await api(`/api/findings/${encodeURIComponent(t.dataset.ignore)}/ignore`, { method: "POST" }); toast("Dismissed"); }
     if (t.dataset.unignore) await api(`/api/findings/${encodeURIComponent(t.dataset.unignore)}/ignore`, { method: "DELETE" });
     if (t.id === "review-start") return startReview();
-    if (t.id === "trust-all") { const r = await api("/api/trust-all", { method: "POST" }); toast(`Marked ${r.trusted} devices as trusted`); }
+    if (t.id === "trust-all") return trustAllShown();
     if (t.id === "doctor-btn") await api("/api/doctor", { method: "POST" });
     if (t.id === "speed-btn") await api("/api/speedtest", { method: "POST" });
     if (t.id === "room-btn") await api("/api/room-check", { method: "POST" });
@@ -148,6 +148,7 @@ $("#scan-btn").onclick = async () => {
   try { await api("/api/scan", { method: "POST" }); } catch (e) { toast(e.message); }
   refresh();
 };
+$("#offline-retry").onclick = () => refresh();
 $("#progress-stop").onclick = async (e) => {
   const job = e.currentTarget.dataset.job;
   if (!job) return;

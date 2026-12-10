@@ -122,17 +122,17 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** answers: is the network working, is the internet working, what's connected, what changed, what needs attention, what to do next; every figure shows its age.
 
 ### B-032 Dashboard reliability: polling, focus, freshness
-- **Priority:** P1 · **Status:** planned
+- **Priority:** P1 · **Status:** partly (polling recovery and restart reload done; focus-keeping renders, stale labels on every tab and a lighter endpoint remain)
 - **Evidence:** UX-01, UX-02, UX-06, UX-07.
 - **Acceptance:** polling recovers after errors and restarts, with a visible "reconnecting" state; renders keep focus and open sections; stale data labelled on every tab; lighter state endpoint.
 
 ### B-033 Accessibility to WCAG 2.2 AA
-- **Priority:** P2 · **Status:** partly (an earlier pass added labels, focus styles and live regions)
+- **Priority:** P2 · **Status:** partly (labels, focus styles, live regions; keyboard-reachable controls and the modal drawer done; menus and an axe pass on every tab remain)
 - **Evidence:** UX-04, UX-05, UX-10, UX-11, UX-12, UX-28.
 - **Acceptance:** all controls keyboard-reachable; drawer is a modal dialog with focus trap and return; menus follow the menu-button pattern; no status by colour alone; axe reports no serious violations on every tab.
 
 ### B-034 Safer bulk actions
-- **Priority:** P2 · **Status:** planned · **Evidence:** UX-09
+- **Priority:** P2 · **Status:** partly (trust-all done; forget already confirms; merge has undo) · **Evidence:** UX-09
 - **Acceptance:** "They're all mine" confirms with the list and can be undone; forget and merge confirm and offer undo.
 
 ### B-035 Settings page and onboarding
@@ -140,7 +140,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** a settings view (not hidden under the bell) and a first-run guide covering network, permissions, first scan, recognising devices, monitoring, notifications, privacy and phone pairing.
 
 ### B-036 Honest wording everywhere
-- **Priority:** P1 · **Status:** partly · **Evidence:** UX-03, UX-27, UX-21
+- **Priority:** P1 · **Status:** partly (UX-03 done; UX-27 and UX-21 remain) · **Evidence:** UX-03, UX-27, UX-21
 - **Acceptance:** no "Looking good"/"nothing open" without the coverage behind it; privacy claims match what the app does.
 
 ### B-040 History and incidents

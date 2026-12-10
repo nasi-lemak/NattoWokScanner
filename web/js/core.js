@@ -43,7 +43,9 @@ async function api(path, options = {}) {
     try { body = await resp.json(); msg = body.error || msg; } catch (_) { /* not JSON */ }
     // This phone's pairing was removed or has expired: pair again.
     if (resp.status === 401 && body && body.pair) location.replace("/pair");
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.status = resp.status;
+    throw err;
   }
   const type = resp.headers.get("content-type") || "";
   return type.includes("application/json") ? resp.json() : resp;
@@ -180,12 +182,47 @@ async function refresh() {
   try {
     state.data = await api("/api/state");
   } catch (e) {
-    // Expected while handing over to the background copy.
-    if (!state.reconnecting) toast(`Couldn't reach NattoWok: ${e.message}`);
+    // Expected while handing over to the background copy, which reloads the page itself.
+    if (state.reconnecting) return;
+    // NattoWok restarted and has a new access token; this page has the old one.
+    if (e.status === 401) return reloadForNewToken();
+    // Asleep, restarting or a network blip: keep the last data on screen, say
+    // so, and keep trying, less often the longer it lasts.
+    state.failures = (state.failures || 0) + 1;
+    showOffline(true);
+    clearTimeout(state.pollTimer);
+    state.pollTimer = setTimeout(refresh, Math.min(30000, 2000 * 2 ** (state.failures - 1)));
     return;
   }
+  state.failures = 0;
+  state.updatedAt = new Date();
+  showOffline(false);
   render();
   schedulePoll();
+}
+
+function showOffline(on) {
+  const bar = $("#offline");
+  if (!bar) return;
+  bar.hidden = !on;
+  if (!on) return;
+  const since = state.updatedAt ? state.updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+  $("#offline-text").textContent = since
+    ? t("Can't reach NattoWok. Showing what it knew at {time}; trying again…", { time: since })
+    : "Can't reach NattoWok; trying again…";
+}
+
+function reloadForNewToken() {
+  let last = 0;
+  try { last = Number(sessionStorage.getItem("nattowok-reloaded")) || 0; } catch (_) { /* storage off */ }
+  // Once is enough; if that didn't help, don't loop.
+  if (Date.now() - last > 30000) {
+    try { sessionStorage.setItem("nattowok-reloaded", String(Date.now())); } catch (_) { /* storage off */ }
+    location.reload();
+    return;
+  }
+  showOffline(true);
+  $("#offline-text").textContent = "NattoWok restarted. Reload this page to reconnect.";
 }
 
 function schedulePoll() {

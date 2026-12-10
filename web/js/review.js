@@ -10,6 +10,29 @@ function needsReview(x) {
 
 const review = { queue: [], i: 0, mine: 0, skipped: 0, unknown: [] };
 
+// "They're all mine": names every device first, trusts only those (not one
+// that joined since), and can be undone.
+async function trustAllShown() {
+  const shown = (state.data.report?.devices || []).filter(needsReview);
+  if (!shown.length) return;
+  const names = shown.map((d) => name(d)).join(", ");
+  if (!confirm(t("Mark these {n} devices as yours: {names}? Only do this if you recognise every one; NattoWok won't point them out again.", { n: shown.length, names }))) return;
+  try {
+    const r = await api("/api/trust-all", { method: "POST", body: JSON.stringify({ ids: shown.map((d) => d.id) }) });
+    await refresh();
+    toast(t("Marked {n} devices as yours", { n: r.trusted }), {
+      label: t("Undo"),
+      run: async () => {
+        try {
+          for (const id of r.ids) await api(`/api/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ trusted: false }) });
+          toast(t("Undone"));
+        } catch (e) { toast(e.message); }
+        refresh();
+      },
+    });
+  } catch (e) { toast(e.message); }
+}
+
 function kindOptions(d) {
   const detected = d.detected_kind || d.kind;
   const auto = `<option value="auto" ${d.detected_kind ? "" : "selected"}>${esc(KIND_LABELS[detected])} (detected)</option>`;

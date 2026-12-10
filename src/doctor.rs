@@ -579,7 +579,7 @@ fn conclude(checks: Vec<Check>, dns: Vec<DnsResult>, network: Option<NetworkInfo
         checks.iter().find(|c| c.status == Status::Fail).or_else(|| checks.iter().find(|c| c.status == Status::Warn));
     let (headline, summary) = match culprit {
         None => (
-            "Everything looks healthy".to_string(),
+            "No connection problems found".to_string(),
             "Your connection, router, internet provider and DNS all responded quickly. If something still feels slow, it's likely the specific website or app, or your plan's bandwidth.".to_string(),
         ),
         Some(c) => {
@@ -685,6 +685,6 @@ mod tests {
         assert_eq!(d.headline, "Your Wi-Fi or local network is the weak spot");
         assert_eq!(d.summary, "fix router");
         let d = conclude(vec![check("local", Status::Pass), check("router", Status::Skip)], vec![], None);
-        assert_eq!(d.headline, "Everything looks healthy");
+        assert_eq!(d.headline, "No connection problems found");
     }
 }

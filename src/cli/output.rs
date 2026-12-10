@@ -105,7 +105,12 @@ pub(crate) fn print_exposure(paint: &Paint, report: &ScanReport) {
     let mappings: Vec<_> = exp.mappings.iter().filter(|m| m.enabled).collect();
     let address = exp.external_ip.as_deref().map(|ip| format!(" via {ip}")).unwrap_or_default();
     if mappings.is_empty() {
-        println!("\n  {} {}{address}", paint.bold("Open to the internet"), paint.green("nothing"));
+        println!(
+            "\n  {} {}{address}\n  {}",
+            paint.bold("Open to the internet"),
+            paint.green("no automatic (UPnP) openings"),
+            paint.dim("Ports opened by hand in the router, and IPv6, aren't visible here.")
+        );
         return;
     }
     println!(

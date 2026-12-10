@@ -248,16 +248,32 @@ function openDrawer(id) {
   const drawer = $("#drawer");
   drawer.classList.add("open");
   drawer.setAttribute("aria-hidden", "false");
+  drawer.inert = false;
   $("#scrim").hidden = false;
+  setBackgroundInert(true);
   drawer.focus();
+}
+
+// While the drawer is open, nothing behind it can be reached with Tab or a
+// screen reader; the toast stays reachable for its Undo button.
+function setBackgroundInert(on) {
+  for (const el of document.body.children) {
+    if (["drawer", "scrim", "toast"].includes(el.id) || el.tagName === "SCRIPT" || el.tagName === "DIALOG") continue;
+    el.inert = on;
+  }
 }
 
 function closeDrawer() {
   const id = state.openDevice;
   state.openDevice = null;
-  $("#drawer").classList.remove("open");
-  $("#drawer").setAttribute("aria-hidden", "true");
+  const drawer = $("#drawer");
+  drawer.classList.remove("open");
+  drawer.setAttribute("aria-hidden", "true");
+  drawer.inert = true;
   $("#scrim").hidden = true;
+  setBackgroundInert(false);
+  // Empty it once it has slid away, so stale details can't be read.
+  setTimeout(() => { if (!state.openDevice) $("#drawer-body").innerHTML = ""; }, 400);
   // Back to the row it was opened from, so keyboard users keep their place.
   if (id) $$("[data-device]").find((el) => el.dataset.device === id && el.offsetParent)?.focus();
 }

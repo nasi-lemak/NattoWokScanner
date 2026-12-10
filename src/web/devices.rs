@@ -173,10 +173,20 @@ pub(super) async fn presence(State(state): State<Shared>) -> Json<serde_json::Va
     Json(json!({ "at": Utc::now(), "devices": map }))
 }
 
-pub(super) async fn trust_all(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+#[derive(Deserialize, Default)]
+pub(super) struct TrustAll {
+    /// The devices the owner was shown; others aren't touched.
+    ids: Option<Vec<String>>,
+}
+
+pub(super) async fn trust_all(
+    State(state): State<Shared>,
+    body: Option<Json<TrustAll>>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let ids = body.map(|b| b.0).unwrap_or_default().ids;
     let mut cur = current(&state);
-    let n = cur.update(&state.workspace, |inv| inv.trust_all_online())?;
-    Ok(Json(json!({ "trusted": n })))
+    let changed = cur.update(&state.workspace, |inv| inv.trust_all_online(ids.as_deref()))?;
+    Ok(Json(json!({ "trusted": changed.len(), "ids": changed })))
 }
 
 pub(super) async fn ignore_finding(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {

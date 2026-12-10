@@ -4,6 +4,22 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Dashboard: reconnects, keyboard, modal drawer, careful wording
+
+**Backlog:** B-032, B-033, B-034, B-036 (each partly) · **Findings:** UX-01, UX-03, UX-04, UX-05, UX-09 (partly)
+
+Changed:
+- `web/js/core.js`: polling survives failures (back-off to 30 s) with a status bar and Try now; a 401 after a restart reloads the page once (guarded against loops).
+- Controls that were `<a>` without `href` are buttons, so they can be reached and used with a keyboard.
+- Drawer: `role="dialog"`, `aria-modal`, everything behind it `inert` while open; closed it's inert and emptied.
+- "They're all mine": a confirmation naming each device; the server trusts only the ids shown and skips devices marked unrecognised; Undo on the toast.
+- Wording: exposure, health tile, security headline, doctor headline and CLI no longer promise more than the checks show.
+
+Checked:
+- New store test `trusting_all_takes_only_what_was_shown_and_skips_unrecognised`.
+- Playwright on demo data: export items are buttons; with the drawer open, 40 Tab presses never leave it; closing restores focus and empties it; Stop ends a scan with "Stopped. Nothing from this run was saved."; killing the server shows the status bar, and restarting it makes the page reload itself with the new token; trust-all confirm, cancel, accept and Undo behave; no page errors.
+- `scripts/check.sh`: all pass, 163 tests, 1259 strings.
+
 ## Jobs that can't get stuck; long-running commands keep going
 
 **Backlog:** B-018 (partly) · **Findings:** COR-10, COR-11, COR-23

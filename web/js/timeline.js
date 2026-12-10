@@ -123,7 +123,7 @@ function whosHome(report) {
     const s = sessionsOf(d);
     const last = s[s.length - 1];
     const since = d.online && last ? `home since ${fmtWhen(last[0])}` : `away · last seen ${ago(d.last_seen)}`;
-    return `<a class="person ${d.online ? "home" : "away"}" data-device="${esc(d.id)}"><span class="pdot"></span><strong translate="no">${esc(name(d))}</strong><span>${esc(since)}</span></a>`;
+    return `<button type="button" class="person ${d.online ? "home" : "away"}" data-device="${esc(d.id)}"><span class="pdot"></span><strong translate="no">${esc(name(d))}</strong><span>${esc(since)}</span></button>`;
   }).join("");
   return `<div class="panel"><h3>Who's home</h3><div class="people">${chips}</div><p class="hint">Based on when their phones are on the Wi-Fi. Phones that sleep deeply can briefly look away.</p></div>`;
 }
@@ -141,7 +141,7 @@ function renderTimeline(events) {
     const head = day !== lastDay ? `<div class="day">${esc(day)}</div>` : "";
     lastDay = day;
     const time = new Date(e.at).toLocaleTimeString(LOCALE(), { hour: "2-digit", minute: "2-digit" });
-    const msg = e.device_id ? `<a data-device="${esc(e.device_id)}">${esc(e.message)}</a>` : esc(e.message);
+    const msg = e.device_id ? `<button type="button" class="linklike plain" data-device="${esc(e.device_id)}">${esc(e.message)}</button>` : esc(e.message);
     return `${head}<div class="event ${esc(e.kind)}"><span class="time">${esc(time)}</span><span class="ev-dot"></span><span>${msg}</span></div>`;
   }).join("");
   el.innerHTML = home + html;

@@ -1302,17 +1302,25 @@ impl Inventory {
         }
     }
 
-    pub fn trust_all_online(&mut self) -> usize {
-        let mut n = 0;
+    /// Marks online devices as the owner's. With `only`, just those of them
+    /// (the ones the owner was shown), so a device that joined a moment
+    /// ago isn't trusted unseen. Devices marked "unrecognised" are skipped.
+    /// Returns the ids that changed, for an undo.
+    pub fn trust_all_online(&mut self, only: Option<&[String]>) -> Vec<String> {
+        let mut changed = Vec::new();
         for id in &self.online {
+            if only.is_some_and(|only| !only.contains(id)) {
+                continue;
+            }
             if let Some(k) = self.devices.get_mut(id)
                 && !k.trusted
+                && !k.tags.iter().any(|t| t == "unrecognised")
             {
                 k.trusted = true;
-                n += 1;
+                changed.push(id.clone());
             }
         }
-        n
+        changed
     }
 }
 
@@ -1607,6 +1615,21 @@ mod tests {
         assert_eq!(d.possible_match.as_ref().map(|m| m.id.as_str()), Some(old.id.as_str()));
         assert!(d.custom_name.is_none() && !d.trusted);
         assert!(inv.devices.contains_key(&old.id));
+    }
+
+    #[test]
+    fn trusting_all_takes_only_what_was_shown_and_skips_unrecognised() {
+        let mut inv = Inventory::default();
+        let (a, b, c) = (dev(2, "00:00:00:00:00:02"), dev(3, "00:00:00:00:00:03"), dev(4, "00:00:00:00:00:04"));
+        inv.apply_scan(&mut report(vec![a.clone(), b.clone(), c.clone()], 0));
+        inv.update(&b.id, DeviceUpdate { tags: Some(vec!["unrecognised".into()]), ..Default::default() });
+        // The owner was shown a and b; c joined after the page loaded.
+        let changed = inv.trust_all_online(Some(&[a.id.clone(), b.id.clone()]));
+        assert_eq!(changed, vec![a.id.clone()]);
+        assert!(inv.devices[&a.id].trusted);
+        assert!(!inv.devices[&b.id].trusted, "marked as not recognised");
+        assert!(!inv.devices[&c.id].trusted, "not shown");
+        assert_eq!(inv.trust_all_online(None), vec![c.id.clone()]);
     }
 
     #[test]

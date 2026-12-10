@@ -30,10 +30,10 @@
     <div class="menu">
       <button class="btn ghost" id="export-btn" aria-haspopup="true" aria-expanded="false">Export</button>
       <div class="menu-list" id="export-menu" hidden>
-        <a data-export="md">Report for tech support (.md)</a>
-        <a data-export="csv">Spreadsheet (.csv)</a>
-        <a data-export="json">Raw data (.json)</a>
-        <a data-export="anonymised" title="Names, notes, IP addresses and the unique part of hardware addresses removed">Anonymised, to help improve detection</a>
+        <button type="button" data-export="md">Report for tech support (.md)</button>
+        <button type="button" data-export="csv">Spreadsheet (.csv)</button>
+        <button type="button" data-export="json">Raw data (.json)</button>
+        <button type="button" data-export="anonymised" title="Names, notes, IP addresses and the unique part of hardware addresses removed">Anonymised, to help improve detection</button>
       </div>
     </div>
     <div class="menu">
@@ -109,6 +109,10 @@
   <span id="progress-text" role="status" aria-live="polite">Starting…</span>
   <button class="btn small" id="progress-stop" type="button">Stop</button>
 </div>
+<div class="offline-bar" id="offline" role="status" hidden>
+  <span id="offline-text">Can't reach NattoWok; trying again…</span>
+  <button class="btn small" id="offline-retry" type="button">Try now</button>
+</div>
 
 <nav aria-label="Sections">
 <div class="tabs" role="tablist" aria-label="Sections">
@@ -158,7 +162,7 @@
   <section id="tab-room" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-room" hidden><h2 class="sr-only">Room check</h2><div id="tab-room-body"></div></section>
 </main>
 
-<aside class="drawer" id="drawer" aria-hidden="true" aria-label="Device details" tabindex="-1">
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Device details" tabindex="-1" inert>
   <div class="drawer-inner" id="drawer-body"></div>
 </aside>
 <div class="scrim" id="scrim" hidden></div>

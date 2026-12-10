@@ -44,7 +44,7 @@ function renderSettings(d) {
   $("#bg-list").innerHTML = [
     ["outages", "Outage log", s.outage_log ? "on, checking every minute" : "off"],
     ["speed", "Scheduled speed tests", perDay ? `${{ 1: "once", 2: "twice", 4: "4 times" }[perDay] || `${perDay} times`} a day${s.speed_tests_here ? "" : " (on another network)"}` : "off"],
-  ].map(([id, label, value]) => `<li><span>${label}: <strong>${esc(value)}</strong></span><a class="btn small ghost" data-goto-internet="${id}">Change</a></li>`).join("");
+  ].map(([id, label, value]) => `<li><span>${label}: <strong>${esc(value)}</strong></span><button type="button" class="btn small ghost" data-goto-internet="${id}">Change</button></li>`).join("");
   const bg = d.background || {};
   const busy = state.bgBusy ? "disabled" : "";
   $("#set-bg").innerHTML = bg.service_mode || bg.installed
@@ -194,11 +194,13 @@ function renderStats(report) {
   const unreviewed = online.filter((x) => !x.trusted && !x.is_self && !x.is_gateway).length;
   const score = report.health_score;
   const scoreClass = score >= 85 ? "good" : score >= 60 ? "warn" : "bad";
+  // A high score can still hide a finding or two; only say "nothing to do" when that's true.
+  const anyActive = report.devices.some((x) => activeFindings(x).length) || (report.findings || []).some((f) => !f.ignored && f.severity !== "info");
   el.innerHTML = `
     <button class="stat" data-goto-filter="online"><div class="label"><span class="long">Devices online</span><span class="short">Online</span></div><div class="value">${online.length}</div><div class="sub">${staleReport(report) ? `<span>at the last scan, ${esc(ago(report.finished_at))}</span>` : `${report.devices.length - online.length} known but offline`}</div></button>
     <button class="stat ${fresh ? "bad" : ""}" data-goto-filter="new"><div class="label"><span class="long">New since last scan</span><span class="short">New</span></div><div class="value">${fresh}</div><div class="sub">${fresh ? "Check these are yours" : "Nothing new in the last scan"}</div></button>
     <button class="stat ${unreviewed ? "warn" : "good"}" data-goto-filter="unreviewed"><div class="label"><span class="long">Not reviewed</span><span class="short">To review</span></div><div class="value">${unreviewed}</div><div class="sub">${unreviewed ? "Mark the ones you know" : "All devices reviewed"}</div></button>
-    <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label"><span class="long">Health score</span><span class="short">Health</span></div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${score >= 85 ? "Looking good" : "See Security tab"}</div></button>`;
+    <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label"><span class="long">Health score</span><span class="short">Health</span></div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${anyActive ? "See Security tab" : "No problems in the checks run"}</div></button>`;
   const recovered = (state.data?.recovered || []).map((n) => `<div class="note warn" role="status">⚠ <span translate="no">${esc(n)}</span></div>`);
   $("#notes").innerHTML = recovered.join("") + (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join("");
 
