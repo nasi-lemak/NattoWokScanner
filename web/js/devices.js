@@ -27,7 +27,7 @@ function render() {
 function renderSettings(d) {
   renderUpdate(d);
   const s = d.settings || {};
-  const menu = $("#settings-menu");
+  const menu = $("#tab-settings");
   if (!menu.contains(document.activeElement)) {
     const auto = $("#set-auto");
     if (![...auto.options].some((o) => Number(o.value) === s.auto_scan_minutes)) {
@@ -105,7 +105,7 @@ function renderUpdate(d) {
   const u = d.update || {};
   const st = u.status;
   const s = d.settings || {};
-  if (!$("#settings-menu").contains(document.activeElement)) $("#set-update").checked = !!s.update_check;
+  if (!$("#tab-settings").contains(document.activeElement)) $("#set-update").checked = !!s.update_check;
   $("#update-controls").hidden = !u.can_check;
   const btn = $("#update-check");
   btn.disabled = !!(u.checking || state.updateBusy);
@@ -368,11 +368,11 @@ function renderDevices(report) {
     const scanning = state.data.scan.running;
     setHTML(list, `<div class="welcome">
       <h2>Welcome to NattoWok</h2>
-      <p class="hint">It shows what's on your network, explains each device, and tells you when something needs your attention. Everything stays on this computer.</p>
+      <p class="hint">It shows what's on your network, explains each device, and tells you when something needs your attention. Your network data stays on this computer.</p>
       <ol class="welcome-steps">
         <li class="${scanning ? "now" : ""}"><strong>Find your devices.</strong> ${scanning ? "Happening now: about 15 seconds. NattoWok asks each device what it is." : "Press “Scan network” to start (about 15 seconds)."}</li>
         <li><strong>Say which are yours.</strong> A quick one-by-one review, so anything new stands out later.</li>
-        <li><strong>Keep watching, if you like.</strong> The bell button turns on automatic scans and alerts for new devices and security problems.</li>
+        <li><strong>Keep watching, if you like.</strong> Settings (the gear button) turns on automatic scans and alerts for new devices and security problems.</li>
       </ol>
     </div>`);
     $("#review-banner").hidden = true;

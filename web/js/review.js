@@ -133,7 +133,7 @@ function renderReviewDone() {
           <li>Ask the others at home: a new TV, a guest's phone or a smart plug is the usual answer.</li>
           <li>Try “Live” mode and unplug things one at a time to see which box it is.</li>
           <li>If nobody owns it, change your Wi-Fi password. Your own devices will ask for the new one, and strangers are locked out.</li>
-          <li>Turn on alerts (the bell, top right) so you hear about newcomers.</li>
+          <li>Turn on alerts in Settings (the gear, top right) so you hear about newcomers.</li>
         </ol>
         ${routerHelp("wifi_security")}</div>`
     : "";

@@ -580,7 +580,6 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "service_mode": state.service_mode,
         "version": env!("CARGO_PKG_VERSION"),
         "network_key": cur.key,
-        "networks": state.workspace.networks(&cur.key).len(),
         "report": cur.inv.current_view(),
         "events": events,
         "scan": *state.scan.locked(),
@@ -692,6 +691,17 @@ fn finish(job: &Mutex<Job>, run: u64, error: Option<String>) {
 }
 
 /// Stops a running scan, room check, speed test or doctor.
+/// Every network NattoWok has scanned, newest first. Read from disk, so it is
+/// fetched when the Settings page opens rather than on every poll.
+async fn networks(State(state): State<Shared>) -> ApiResult<Json<Vec<crate::store::NetworkSummary>>> {
+    let key = current(&state).key.clone();
+    let state = state.clone();
+    let list = tokio::task::spawn_blocking(move || state.workspace.networks(&key))
+        .await
+        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't read the list of networks.".into()))?;
+    Ok(Json(list))
+}
+
 async fn stop_job(State(state): State<Shared>, Path(name): Path<String>) -> ApiResult<StatusCode> {
     let job = match name.as_str() {
         "scan" => &state.scan,
@@ -720,6 +730,7 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/apple-touch-icon.png", get(|| png_icon(Path("apple-touch-icon.png".into()))))
         .route("/manifest.webmanifest", get(manifest))
         .route("/api/state", get(state_json))
+        .route("/api/networks", get(networks))
         .route("/api/scan", post(start_scan))
         .route("/api/doctor", post(start_doctor))
         .route("/api/jobs/{name}/stop", post(stop_job))
@@ -1044,6 +1055,22 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(status(req).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn networks_endpoint_lists_known_networks() {
+        let req = HttpRequest::get("/api/networks")
+            .header("host", "localhost")
+            .header("x-nattowok-token", "secret")
+            .body(Body::empty())
+            .unwrap();
+        let resp = router(test_state(), Access::Local).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let list: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(list.is_array());
+        let req = HttpRequest::get("/api/networks").header("host", "localhost").body(Body::empty()).unwrap();
+        assert_eq!(status(req).await, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

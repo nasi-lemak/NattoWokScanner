@@ -62,7 +62,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | COR-17 | P2 | "DNS slow" when only a secondary server fails | open |
 | COR-18 | P2 | Bufferbloat grade defaults to A without samples | open |
 | COR-19 | P2 | Localized Windows breaks ping and Wi-Fi parsing | open (needs localized Windows fixtures) |
-| COR-20 | P2 | Heavy `/api/state` poll; no retention | open |
+| COR-20 | P2 | Heavy `/api/state` poll; no retention | **partly**: the poll no longer reads every saved network from disk (that list moved to `/api/networks`, fetched when Settings opens); no retention yet |
 | COR-21 | P2 | mDNS reflectors absorb other devices' names | open (suspected) |
 | COR-22 | P3 | CLI JSON purity and exit codes | open |
 | COR-23 | P3 | Ctrl+C ignored during scans in `watch`/`live` | fixed: both loops listen for Ctrl+C while scanning too; a stopped scan isn't saved |
@@ -96,11 +96,11 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-14 | P2 | Phone link gives full admin control | **fixed** (see SEC-01); the phone UI hides what its role can't do |
 | UX-15 | P2 | i18n design gaps (English sentence keys) | open |
 | UX-16 | P2 | All language packs load on every page | open |
-| UX-17 | P2 | Settings buried under the bell; no network switcher | open |
+| UX-17 | P2 | Settings buried under the bell; no network switcher | **fixed**: a Settings page (gear button) with grouped sections; it lists every network NattoWok knows and explains that it picks one by its router |
 | UX-18 | P2 | Corrupt data blocks startup or loses settings | **fixed** (see COR-06) |
 | UX-19 | P2 | Packaging gaps | open |
 | UX-20 | P2 | Project docs missing | **partly**: this audit, the backlog, architecture, security model and platform pages, SECURITY.md and CONTRIBUTING.md; no changelog yet |
-| UX-21 | P3 | Privacy claims broader than the app | open |
+| UX-21 | P3 | Privacy claims broader than the app | **fixed** in the dashboard and README: "stays on this computer unless you set up alerts"; Settings → Privacy lists each outside service and when it is contacted; the alert hint says names, addresses and (for webhooks) hardware addresses are sent. The release notes file is untracked and not changed |
 | UX-22 | P3 | README drifted from code | **partly**: phone access, room check and storage sections rewritten |
 | UX-23 | P3 | Port and listen assumptions | open |
 | UX-24 | P3 | Speed results from another network | open |

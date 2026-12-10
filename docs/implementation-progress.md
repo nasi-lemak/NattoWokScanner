@@ -4,6 +4,21 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Settings page, getting started, honest privacy wording
+
+**Backlog:** B-035, B-036 (partly), B-032 (partly) · **Findings:** UX-17, UX-21, COR-20 (partly)
+
+Changed:
+- Settings moved out of the bell popover into a page of its own, opened by a gear button. It has six sections: language and look (now with a light/dark/system theme choice), keep watching, notifications and alerts, networks, about, and privacy. Done or Escape returns to the tab you came from and puts focus back on the gear; opening it moves focus to its heading. The tab list stays reachable by keyboard while it is open.
+- Networks: lists every network NattoWok has scanned (range, devices, last scan, which is current) and says it picks one by its router. The list comes from a new `GET /api/networks`; `/api/state` no longer reads every saved network on each poll.
+- Overview gets a getting-started checklist that reads the real state: scan, say which devices are yours, keep watching, choose how to hear about it, and optionally keep running after restarts and pair a phone. Steps tick themselves off; the list hides once the four main steps are done, or when hidden (Settings → Privacy brings it back). Owner only.
+- Privacy wording now matches the app. The footer, the first-run text and the README say network data stays on this computer *unless you set up alerts*. The alert hint says names and addresses are sent, and that webhooks also get hardware addresses. Settings → Privacy lists each outside service (DNS services, well-known websites, Cloudflare's speed test, alert services, IEEE and CISA, GitHub) and when it is used.
+- "The bell" in help text now says "Settings".
+
+Checked:
+- New test `networks_endpoint_lists_known_networks` (200 with the token, 401 without).
+- Playwright on the demo, desktop English, iPhone 13 Malay and Tamil, iPhone SE Chinese and Indonesian: the guide shows 1 of 4 done with the right step marked; the gear opens Settings with focus on its heading; Done and Escape go back with focus on the gear; the theme choice applies and resets to the system theme; the guide's buttons open Settings and the phone pairing menu; hiding and showing the guide works; the networks list shows the demo network; no tab label is cut off at iPhone 13 width in Malay and Tamil or at iPhone SE width in Indonesian; no horizontal scroll; no page errors. `scripts/check.sh` passes.
+
 ## Overview tab
 
 **Backlog:** B-031

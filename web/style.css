@@ -140,6 +140,41 @@ a.btn { display: inline-block; text-decoration: none; color: var(--text); }
 .progress-bar { flex: 0 0 220px; height: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 3px; overflow: hidden; }
 #progress-fill { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
 #progress-stop { margin-left: auto; }
+/* Settings page */
+.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.settings-head h2 { margin: 0; font-size: 22px; }
+.settings-head h2:focus { outline: none; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.settings-grid .panel { margin: 0; display: grid; gap: 10px; font-size: 14px; }
+.settings-grid .panel h3 { margin: 0 0 2px; font-size: 16px; }
+.settings-grid .panel h4 { margin: 6px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.settings-grid .panel > label:not(.switch) { font-weight: 600; font-size: 13px; }
+.settings-grid select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; max-width: 100%; }
+.settings-grid .switch { font-weight: 500; align-items: flex-start; }
+.settings-grid .btn { justify-self: start; }
+.settings-grid .hint { margin: 0; }
+.net-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.net-list li { display: grid; gap: 2px; }
+.net-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.privacy-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.privacy-list strong { color: var(--text); }
+#settings-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+/* Getting started */
+.guide { margin: 0 0 16px; }
+.guide-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.guide-head h3 { margin: 0; }
+.guide-head .btn { margin-left: auto; }
+.guide-steps { list-style: none; margin: 12px 0 8px; padding: 0; display: grid; gap: 10px; }
+.guide-steps li { display: flex; gap: 12px; align-items: flex-start; }
+.guide-steps li > div { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+.guide-steps .hint { margin: 0; }
+.guide-mark { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; border: 1.5px solid var(--border); color: var(--muted); }
+.guide-steps li.now .guide-mark { border-color: var(--accent); color: var(--accent); }
+.guide-steps li.done .guide-mark { background: var(--good); border-color: var(--good); color: var(--surface); }
+.guide-steps li.done strong { color: var(--muted); font-weight: 600; }
+.guide-privacy { margin: 4px 0 0; }
+
 /* Overview */
 .ov-next { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px 20px; border-radius: var(--radius); border: 1px solid var(--border); border-left: 6px solid var(--info); background: var(--surface); margin-bottom: 16px; }
 .ov-next > div:first-child { flex: 1 1 260px; min-width: 0; }
@@ -568,9 +603,9 @@ textarea { min-height: 70px; resize: vertical; }
 /* Short labels and tab icons appear on phones only. */
 .tab-icon, .tab-short, .stat .short { display: none; }
 
-@media (max-width: 360px) {
-  /* Six tabs on the narrowest phones: smaller labels so neighbours don't touch. */
-  body .tabs button { font-size: 10px; letter-spacing: -.01em; }
+@media (max-width: 400px) {
+  /* Six tabs on narrow phones: smaller labels so neighbours don't touch. */
+  body .tabs button { font-size: 10px; letter-spacing: -.01em; padding-left: 0; padding-right: 0; }
 }
 @media (max-width: 640px) {
   /* Tabs become a bottom bar, within thumb reach, with every section visible. */

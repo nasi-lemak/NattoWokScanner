@@ -4,14 +4,18 @@
 // ---------- events ----------
 
 function selectTab(tab, focus = false) {
+  if (tab !== "settings") state.lastTab = tab;
   state.tab = tab;
+  // Settings isn't in the tab list; the last tab stays the one Tab reaches.
+  const keyTab = tab === "settings" ? state.lastTab || "overview" : tab;
   $$(".tabs [role=tab]").forEach((b) => {
     const on = b.dataset.tab === tab;
     b.setAttribute("aria-selected", String(on));
-    b.tabIndex = on ? 0 : -1;
+    b.tabIndex = b.dataset.tab === keyTab ? 0 : -1;
     if (on && focus) b.focus();
   });
   $$(".tab-panel").forEach((p) => (p.hidden = p.id !== `tab-${tab}`));
+  $("#settings-btn").setAttribute("aria-pressed", String(tab === "settings"));
 }
 
 // Arrow keys move between tabs, as screen-reader users expect of a tab list.
@@ -31,10 +35,9 @@ function setFilter(filter) {
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review]");
+  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review],[data-open-settings],[data-open-phone],[data-hide-guide]");
   if (!e.target.closest(".menu")) {
     $("#export-menu").hidden = true;
-    $("#settings-menu").hidden = true;
     $("#phone-menu").hidden = true;
   }
   if (!t) return;
@@ -50,7 +53,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.dataset.gotoInternet) {
-    $("#settings-menu").hidden = true;
     selectTab("doctor");
     return selectInternetSection(t.dataset.gotoInternet);
   }
@@ -76,6 +78,14 @@ document.addEventListener("click", async (e) => {
     if (t.id === "review-start") return startReview();
     if (t.id === "trust-all") return trustAllShown();
     if ("startReview" in t.dataset) return startReview();
+  if ("openSettings" in t.dataset) return openSettings();
+  if ("openPhone" in t.dataset) { window.scrollTo(0, 0); return $("#phone-btn").click(); }
+  if ("hideGuide" in t.dataset) {
+    setGuideHidden(true);
+    renderOverview(state.data);
+    toast("Hidden. Settings → Privacy shows it again.");
+    return;
+  }
     if ("scanNow" in t.dataset) { await api("/api/scan", { method: "POST" }); return refresh(); }
     if (t.id === "doctor-btn") await api("/api/doctor", { method: "POST" });
     if (t.id === "speed-btn") await api("/api/speedtest", { method: "POST" });
@@ -258,18 +268,42 @@ $("#phone-btn").onclick = () => {
   const m = $("#phone-menu");
   m.hidden = !m.hidden;
   $("#phone-btn").setAttribute("aria-expanded", String(!m.hidden));
-  $("#settings-menu").hidden = true;
   $("#export-menu").hidden = true;
   if (!m.hidden) renderPhone();
 };
 
-$("#settings-btn").onclick = () => {
-  const m = $("#settings-menu");
-  m.hidden = !m.hidden;
-  $("#export-menu").hidden = true;
-  $("#phone-menu").hidden = true;
-  $("#settings-btn").setAttribute("aria-expanded", String(!m.hidden));
+// Settings is a page of its own; the gear opens it and Done goes back.
+function openSettings() {
+  selectTab("settings");
+  $("#settings-title").focus();
+  renderNetworks();
+}
+function closeSettings() {
+  selectTab(state.lastTab || "overview");
+  $("#settings-btn").focus();
+}
+$("#settings-btn").onclick = () => (state.tab === "settings" ? closeSettings() : openSettings());
+$("#settings-close").onclick = closeSettings;
+$("#tab-settings").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.target.closest("select")) closeSettings();
+});
+$("#guide-show").onclick = () => {
+  setGuideHidden(false);
+  selectTab("overview");
+  if (state.data) renderOverview(state.data);
+  $("#guide")?.scrollIntoView({ block: "start" });
 };
+
+async function renderNetworks() {
+  const el = $("#set-networks");
+  if (ROLE !== "owner") return;
+  let nets;
+  try { nets = await api("/api/networks"); } catch (e) { setHTML(el, `<p class="hint">${esc(e.message)}</p>`); return; }
+  setHTML(el, nets.length
+    ? `<ul class="net-list">${nets.map((n) => `<li data-key="${esc(n.key)}"><span class="net-name"><strong translate="no">${esc(n.scan_range || n.key)}</strong>${n.current ? ` <span class="badge">${esc(t("This network"))}</span>` : ""}</span>
+        <span class="hint">${esc(t("{n} devices", { n: n.devices }))} · ${n.last_scan ? esc(t("scanned {t_ago}", { t_ago: ago(n.last_scan) })) : esc(t("Not scanned yet"))}</span></li>`).join("")}</ul>`
+    : `<p class="hint">No networks scanned yet.</p>`);
+}
 async function saveSettings(patch) {
   try {
     await api("/api/settings", { method: "PATCH", body: JSON.stringify(patch) });
@@ -335,7 +369,6 @@ $("#set-test").onclick = async () => {
 $("#export-btn").onclick = () => {
   const m = $("#export-menu");
   m.hidden = !m.hidden;
-  $("#settings-menu").hidden = true;
   $("#phone-menu").hidden = true;
   $("#export-btn").setAttribute("aria-expanded", String(!m.hidden));
 };
@@ -378,6 +411,12 @@ $("#theme-btn").onclick = () => {
   const next = dark ? "light" : "dark";
   applyTheme(next);
   try { localStorage.setItem("nattowok-theme", next); } catch (_) { /* storage blocked */ }
+  $("#set-theme").value = next;
+};
+$("#set-theme").value = document.documentElement.dataset.theme || "";
+$("#set-theme").onchange = (e) => {
+  applyTheme(e.target.value);
+  try { localStorage.setItem("nattowok-theme", e.target.value); } catch (_) { /* storage blocked */ }
 };
 
 // ---------- use it like an app ----------

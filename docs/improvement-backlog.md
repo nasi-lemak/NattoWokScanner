@@ -136,11 +136,11 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** "They're all mine" confirms with the list and can be undone; forget and merge confirm and offer undo.
 
 ### B-035 Settings page and onboarding
-- **Priority:** P2 · **Status:** not started · **Evidence:** UX-17
+- **Priority:** P2 · **Status:** done (Settings page; getting-started checklist on Overview) · **Evidence:** UX-17
 - **Acceptance:** a settings view (not hidden under the bell) and a first-run guide covering network, permissions, first scan, recognising devices, monitoring, notifications, privacy and phone pairing.
 
 ### B-036 Honest wording everywhere
-- **Priority:** P1 · **Status:** partly (UX-03 done; UX-27 and UX-21 remain) · **Evidence:** UX-03, UX-27, UX-21
+- **Priority:** P1 · **Status:** partly (UX-03 and UX-21 done; UX-27 remains) · **Evidence:** UX-03, UX-27, UX-21
 - **Acceptance:** no "Looking good"/"nothing open" without the coverage behind it; privacy claims match what the app does.
 
 ### B-040 History and incidents

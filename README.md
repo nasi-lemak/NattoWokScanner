@@ -20,7 +20,7 @@ NattoWok is a network scanner in the spirit of Fing. It's built around a differe
 | "Why can't I print / cast to the TV?" | Open the device and press **Find out why** (or `nattowok why printer`). NattoWok checks whether it's on, whether it **moved to a new address** (and where), whether its printing or casting service still answers, whether it still announces itself so phones can find it, and whether the network blocks discovery or hides devices from each other. Each problem comes with what to do. |
 | Phones coming back as "new" after changing their private address | When a newcomer matches a recently offline device, NattoWok **carries the name over** if the device's own name matches *and* something else does too (model, open ports), or asks *"Is this Sam's phone?"* with the reasons. A name is only what a device says about itself, so the "recognised" mark is never carried over on its own: you're asked (and notified) to confirm. Any merge can be **undone**, which splits the two entries and remembers they're different devices. |
 | Laptops mixing up home, office and café devices | Each network gets **its own inventory**, told apart by the router's hardware address. If your usual devices show up behind an unfamiliar router, you get a warning about possible impersonation. |
-| Needing an account or a phone app | Runs entirely on your computer. Nothing is uploaded anywhere. |
+| Needing an account or a phone app | Runs entirely on your computer, with no account. Your network data is only sent anywhere if you set up alerts. |
 | Needing root/admin | Discovery works **without root**: TCP probing (a refused connection proves a host is alive), the OS neighbor table, mDNS/Bonjour, UPnP/SSDP and NetBIOS. |
 | Explaining your network to whoever helps you with tech | **Export a report** (Markdown) to send them, a CSV for spreadsheets, or JSON for scripts. |
 | Not knowing what's reachable from the internet | NattoWok asks your router which ports apps and devices **opened to the internet** (UPnP), and rates each one: remote desktop and databases are serious, game and voice-chat ports are normal. It also spots when your provider shares your public address, so forwards can't actually be reached. |
@@ -183,7 +183,7 @@ nattowok alerts test                 # send a test to each
 nattowok alerts list / remove 2
 ```
 
-Alerts go out for new devices, new open ports and new security issues found by automatic scans (the background service or the dashboard's "Scan automatically") and by `nattowok watch`. Only the alert text is sent, to the service you choose.
+Alerts go out for new devices, new open ports and new security issues found by automatic scans (the background service or the dashboard's "Scan automatically") and by `nattowok watch`. Alerts include device names and addresses and go only to the service you choose; a webhook also receives the event details, including hardware addresses.
 
 ### Run your own command on changes
 

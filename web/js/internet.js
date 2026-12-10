@@ -149,7 +149,7 @@ function outagePanel(d) {
     ? `Checking every minute${live.last_check ? ` · last check ${esc(ago(live.last_check))}` : ""} · <button type="button" class="linklike" data-outage-log="off">Stop</button>`
     : `Paused · <button type="button" class="linklike" data-outage-log="on">Start again</button>`;
   const bg = o.enabled && !d.service_mode && !d.background?.installed
-    ? `<br><span>It only checks while NattoWok is open. To keep it going, choose “Run in the background” in the bell menu.</span>` : "";
+    ? `<br><span>It only checks while NattoWok is open. To keep it going, choose “Run in the background” in Settings.</span>` : "";
   return `<div class="panel"><div class="speed-head"><div><h3>Outage log</h3><p class="hint"><span>Network:</span> <span translate="no">${esc(o.network)}</span> · ${running}${bg}</p></div>
       <button class="btn" id="outage-report" ${s.watched_secs ? "" : "disabled"}>Report for your provider</button></div>
     ${status}${tiles}

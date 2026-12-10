@@ -44,63 +44,7 @@
         <div id="phone-body"><p class="hint">Loading…</p></div>
       </div>
     </div>
-    <div class="menu">
-      <button class="btn ghost icon-only" id="settings-btn" aria-label="Watching and notifications" aria-haspopup="true" aria-expanded="false" title="Watching and notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dot-on" id="settings-dot" hidden></span></button>
-      <div class="menu-list settings-panel" id="settings-menu" hidden>
-        <h4><label for="set-lang">Language</label></h4>
-        <select id="set-lang" translate="no"></select>
-        <div id="paired-self" hidden>
-          <h4>This phone</h4>
-          <p id="paired-self-text"></p>
-          <button class="btn small" id="unpair-self">Unpair this phone</button>
-        </div>
-        <div class="changes">
-        <h4>Keep watching</h4>
-        <label for="set-auto">Scan automatically</label>
-        <select id="set-auto">
-          <option value="0">Off</option>
-          <option value="5">Every 5 minutes</option>
-          <option value="15">Every 15 minutes</option>
-          <option value="30">Every 30 minutes</option>
-          <option value="60">Every hour</option>
-          <option value="360">Every 6 hours</option>
-        </select>
-        <div class="owner-only">
-        <label class="switch"><input type="checkbox" id="set-notify"> Desktop notifications for new devices and security issues</label>
-        <button class="btn small" id="set-test">Send a test notification</button>
-        <div id="set-bg" class="set-block"></div>
-        <h4>Also running</h4>
-        <ul class="alert-list" id="bg-list"></ul>
-        <h4>Alerts on your phone</h4>
-        <ul class="alert-list" id="alert-list"></ul>
-        <div class="alert-add">
-          <select id="alert-kind" aria-label="Where to send alerts">
-            <option value="">Add a phone alert…</option>
-            <option value="ntfy">ntfy (free app, no account)</option>
-            <option value="telegram">Telegram bot</option>
-            <option value="discord">Discord channel</option>
-            <option value="webhook">Webhook (Home Assistant, etc.)</option>
-          </select>
-          <div id="alert-fields"></div>
-        </div>
-        <p class="hint">Only the alert text is sent, to the service you pick.</p>
-        </div>
-        </div>
-        <h4>Lists NattoWok uses</h4>
-        <div id="set-lists" class="set-block"></div>
-        <h4>NattoWok version</h4>
-        <div id="set-version" class="set-block"></div>
-        <div id="update-controls" class="set-block owner-only">
-          <label class="switch"><input type="checkbox" id="set-update"> Check once a day for a new version</label>
-          <button class="btn small" id="update-check">Check now</button>
-          <p class="hint">Asks GitHub which version is newest. Nothing about your network is sent.</p>
-        </div>
-        <div id="app-section" hidden>
-          <h4>Use it like an app</h4>
-          <div id="set-app" class="set-block"></div>
-        </div>
-      </div>
-    </div>
+    <button class="btn ghost icon-only" id="settings-btn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="dot-on" id="settings-dot" hidden></span></button>
     <button class="btn ghost icon-only" id="theme-btn" aria-label="Switch light or dark theme" title="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
     <button class="btn primary" id="scan-btn"><span class="scan-label">Scan network</span></button>
   </div>
@@ -163,6 +107,100 @@
   <section id="tab-doctor" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-doctor" hidden><h2 class="sr-only">Internet</h2><div id="tab-doctor-body"></div></section>
   <section id="tab-timeline" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-timeline" hidden><h2 class="sr-only">What changed</h2><div id="tab-timeline-body"></div></section>
   <section id="tab-room" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-room" hidden><h2 class="sr-only">Room check</h2><div id="tab-room-body"></div></section>
+  <section id="tab-settings" class="tab-panel settings-page" role="region" aria-labelledby="settings-title" hidden>
+    <div class="settings-head">
+      <h2 id="settings-title" tabindex="-1">Settings</h2>
+      <button type="button" class="btn small" id="settings-close">Done</button>
+    </div>
+    <div class="settings-grid">
+      <section class="panel" aria-labelledby="sh-general">
+        <h3 id="sh-general">Language and look</h3>
+        <label for="set-lang">Language</label>
+        <select id="set-lang" translate="no"></select>
+        <label for="set-theme">Theme</label>
+        <select id="set-theme">
+          <option value="">Same as this device</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+        <div id="paired-self" hidden>
+          <h4>This phone</h4>
+          <p id="paired-self-text"></p>
+          <button class="btn small" id="unpair-self">Unpair this phone</button>
+        </div>
+      </section>
+      <section class="panel changes" aria-labelledby="sh-watch">
+        <h3 id="sh-watch">Keep watching</h3>
+        <label for="set-auto">Scan automatically</label>
+        <select id="set-auto">
+          <option value="0">Off</option>
+          <option value="5">Every 5 minutes</option>
+          <option value="15">Every 15 minutes</option>
+          <option value="30">Every 30 minutes</option>
+          <option value="60">Every hour</option>
+          <option value="360">Every 6 hours</option>
+        </select>
+        <div class="owner-only set-block">
+          <div id="set-bg" class="set-block"></div>
+          <h4>Also running</h4>
+          <ul class="alert-list" id="bg-list"></ul>
+        </div>
+      </section>
+      <section class="panel owner-only" aria-labelledby="sh-alerts">
+        <h3 id="sh-alerts">Notifications and alerts</h3>
+        <label class="switch"><input type="checkbox" id="set-notify"> Desktop notifications for new devices and security issues</label>
+        <button class="btn small" id="set-test">Send a test notification</button>
+        <h4>Alerts on your phone</h4>
+        <ul class="alert-list" id="alert-list"></ul>
+        <div class="alert-add">
+          <select id="alert-kind" aria-label="Where to send alerts">
+            <option value="">Add a phone alert…</option>
+            <option value="ntfy">ntfy (free app, no account)</option>
+            <option value="telegram">Telegram bot</option>
+            <option value="discord">Discord channel</option>
+            <option value="webhook">Webhook (Home Assistant, etc.)</option>
+          </select>
+          <div id="alert-fields"></div>
+        </div>
+        <p class="hint">Alerts include device names and addresses. A webhook also gets the event details, including hardware addresses.</p>
+      </section>
+      <section class="panel owner-only" aria-labelledby="sh-networks">
+        <h3 id="sh-networks">Networks</h3>
+        <p class="hint">NattoWok keeps each network separately and picks one by its router, so moving between home and work needs no switching.</p>
+        <div id="set-networks" class="set-block"></div>
+      </section>
+      <section class="panel" aria-labelledby="sh-about">
+        <h3 id="sh-about">About NattoWok</h3>
+        <h4>NattoWok version</h4>
+        <div id="set-version" class="set-block"></div>
+        <div id="update-controls" class="set-block owner-only">
+          <label class="switch"><input type="checkbox" id="set-update"> Check once a day for a new version</label>
+          <button class="btn small" id="update-check">Check now</button>
+          <p class="hint">Asks GitHub which version is newest. Nothing about your network is sent.</p>
+        </div>
+        <h4>Lists NattoWok uses</h4>
+        <div id="set-lists" class="set-block"></div>
+        <div id="app-section" hidden>
+          <h4>Use it like an app</h4>
+          <div id="set-app" class="set-block"></div>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="sh-privacy">
+        <h3 id="sh-privacy">Privacy</h3>
+        <p class="hint">Scans, names and notes stay on this computer. NattoWok has no account and no cloud, and scanning only talks to devices on your own network.</p>
+        <p class="hint">It reaches the internet only for things you start or turn on:</p>
+        <ul class="privacy-list">
+          <li><strong>Internet check:</strong> <span>the DNS services of Cloudflare, Google and Quad9, and a few well-known websites.</span></li>
+          <li><strong>Outage log:</strong> <span>the same DNS services, once a minute while it's on.</span></li>
+          <li><strong>Speed test:</strong> <span>Cloudflare's speed test server.</span></li>
+          <li><strong>Phone alerts:</strong> <span>device names and addresses go to the service you picked. A webhook also gets the event details, including hardware addresses.</span></li>
+          <li><strong>List updates:</strong> <span>IEEE (device makers) and CISA (known flaws), when you ask.</span></li>
+          <li><strong>Version check:</strong> <span>GitHub, once a day if it's on.</span></li>
+        </ul>
+        <button type="button" class="btn small ghost" id="guide-show">Show the getting-started guide</button>
+      </section>
+    </div>
+  </section>
 </main>
 
 <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Device details" tabindex="-1" inert>
@@ -173,7 +211,7 @@
 <div class="chart-tip" id="chart-tip" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span><button class="btn small" id="toast-action" hidden></button></div>
 
-<footer>NattoWok Scanner __VERSION__ · Everything stays on this computer. No account, no cloud.</footer>
+<footer>NattoWok Scanner __VERSION__ · Your network data stays on this computer unless you set up alerts. No account, no cloud.</footer>
 <!-- Loaded in order; they share one scope, and events.js starts things up. -->
 <script src="/js/i18n.js"></script>
 <script src="/js/lang-ms.js"></script>
