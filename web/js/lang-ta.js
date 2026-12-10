@@ -514,4 +514,12 @@ registerLanguage("ta", "தமிழ்", {
   "Moving NattoWok to the background… this page reconnects in a few seconds.": "NattoWok-ஐப் பின்னணிக்கு மாற்றுகிறது… சில வினாடிகளில் இந்தப் பக்கம் மீண்டும் இணையும்.",
   "NattoWok no longer runs in the background and is closing. Open it again from the app menu, or run `nattowok`.": "NattoWok இனி பின்னணியில் இயங்காது, மூடப்படுகிறது. செயலி மெனுவிலிருந்து மீண்டும் திறங்கள், அல்லது `nattowok` இயக்குங்கள்.",
   "The background copy didn't start. Open NattoWok again, or run `nattowok service status` in a terminal.": "பின்னணி நகல் தொடங்கவில்லை. NattoWok-ஐ மீண்டும் திறங்கள், அல்லது முனையத்தில் `nattowok service status` இயக்குங்கள்.",
+  "Use it like an app": "செயலி போலப் பயன்படுத்துங்கள்",
+  "Add NattoWok to your apps so it opens with one tap, in its own window.": "NattoWok-ஐ உங்கள் செயலிகளில் சேர்த்தால், ஒரே தட்டலில் தனிச் சாளரத்தில் திறக்கும்.",
+  "Install as an app": "செயலியாக நிறுவு",
+  "In Safari, tap the Share button, then “Add to Home Screen”. NattoWok then opens from its own icon, full screen.": "Safari-இல் பகிர் பொத்தானைத் தட்டி, “முகப்புத் திரையில் சேர்” என்பதைத் தேர்ந்தெடுங்கள். பிறகு NattoWok தன் சொந்த ஐகானிலிருந்து முழுத் திரையில் திறக்கும்.",
+  "Open the browser menu (⋮), then “Add to Home screen” or “Install app”.": "உலாவி மெனுவைத் (⋮) திறந்து, “முகப்புத் திரையில் சேர்” அல்லது “செயலியை நிறுவு” என்பதைத் தேர்ந்தெடுங்கள்.",
+  "If the computer running NattoWok gets a new address on your network, scan its QR code again.": "NattoWok இயங்கும் கணினிக்கு உங்கள் வலையமைப்பில் புதிய முகவரி கிடைத்தால், அதன் QR குறியீட்டை மீண்டும் ஸ்கேன் செய்யுங்கள்.",
+  "NattoWok was added to your apps": "NattoWok உங்கள் செயலிகளில் சேர்க்கப்பட்டது",
+  "Once it's open on the phone, add it to the home screen to open it like an app (see the bell menu there).": "தொலைபேசியில் திறந்ததும், அதை முகப்புத் திரையில் சேர்த்தால் செயலி போலத் திறக்கலாம் (அங்குள்ள மணி மெனுவைப் பாருங்கள்).",
 });

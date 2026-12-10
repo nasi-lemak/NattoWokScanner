@@ -514,4 +514,12 @@ registerLanguage("zh-CN", "简体中文", {
   "Moving NattoWok to the background… this page reconnects in a few seconds.": "正在把 NattoWok 转到后台运行…几秒后此页面会重新连接。",
   "NattoWok no longer runs in the background and is closing. Open it again from the app menu, or run `nattowok`.": "NattoWok 已不再后台运行，正在关闭。可以从应用菜单重新打开，或运行 `nattowok`。",
   "The background copy didn't start. Open NattoWok again, or run `nattowok service status` in a terminal.": "后台副本没有启动。请重新打开 NattoWok，或在终端运行 `nattowok service status`。",
+  "Use it like an app": "像应用一样使用",
+  "Add NattoWok to your apps so it opens with one tap, in its own window.": "把 NattoWok 添加到你的应用中，一键即可在独立窗口中打开。",
+  "Install as an app": "安装为应用",
+  "In Safari, tap the Share button, then “Add to Home Screen”. NattoWok then opens from its own icon, full screen.": "在 Safari 中轻点“分享”按钮，然后选择“添加到主屏幕”。之后 NattoWok 就能从自己的图标全屏打开。",
+  "Open the browser menu (⋮), then “Add to Home screen” or “Install app”.": "打开浏览器菜单 (⋮)，然后选择“添加到主屏幕”或“安装应用”。",
+  "If the computer running NattoWok gets a new address on your network, scan its QR code again.": "如果运行 NattoWok 的电脑在网络中换了地址，请重新扫描它的二维码。",
+  "NattoWok was added to your apps": "NattoWok 已添加到你的应用",
+  "Once it's open on the phone, add it to the home screen to open it like an app (see the bell menu there).": "在手机上打开后，可以把它添加到主屏幕，像应用一样打开（见手机上的铃铛菜单）。",
 });

@@ -153,7 +153,8 @@ async function renderPhone() {
       ${p.always_on ? "" : `<button class="btn small" id="phone-new">Make a new link</button>
       <button class="btn small danger" id="phone-off">Turn off</button>`}
     </div>
-    <p class="hint">${p.always_on ? "NattoWok was started to be reachable from other devices, so this is always on." : "A new link stops the old one working."}</p>`;
+    <p class="hint">${p.always_on ? "NattoWok was started to be reachable from other devices, so this is always on." : "A new link stops the old one working."}</p>
+    <p class="hint">Once it's open on the phone, add it to the home screen to open it like an app (see the bell menu there).</p>`;
   $("#phone-copy").onclick = async () => {
     try { await navigator.clipboard.writeText(p.url); toast("Link copied"); } catch (_) { toast(p.url); }
   };
@@ -294,5 +295,51 @@ $("#theme-btn").onclick = () => {
   applyTheme(next);
   try { localStorage.setItem("nattowok-theme", next); } catch (_) { /* storage blocked */ }
 };
+
+// ---------- use it like an app ----------
+// Browsers that can install the page say so with beforeinstallprompt; the
+// others (Safari, Firefox on phones) need a few taps, which we spell out.
+let installPrompt = null;
+const runningAsApp = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+function renderAppSection() {
+  const section = $("#app-section");
+  if (runningAsApp()) { section.hidden = true; return; }
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  let html;
+  if (installPrompt) {
+    html = `<p class="hint">Add NattoWok to your apps so it opens with one tap, in its own window.</p>
+      <button class="btn small" id="install-app">Install as an app</button>`;
+  } else if (ios) {
+    html = `<p class="hint">In Safari, tap the Share button, then “Add to Home Screen”. NattoWok then opens from its own icon, full screen.</p>`;
+  } else if (android) {
+    html = `<p class="hint">Open the browser menu (⋮), then “Add to Home screen” or “Install app”.</p>`;
+  } else {
+    section.hidden = true;
+    return;
+  }
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+    html += `<p class="hint">If the computer running NattoWok gets a new address on your network, scan its QR code again.</p>`;
+  }
+  $("#set-app").innerHTML = html;
+  section.hidden = false;
+  $("#install-app")?.addEventListener("click", async () => {
+    const p = installPrompt;
+    installPrompt = null;
+    p.prompt();
+    await p.userChoice.catch(() => null);
+    renderAppSection();
+  });
+}
+
+addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  renderAppSection();
+});
+addEventListener("appinstalled", () => { installPrompt = null; toast("NattoWok was added to your apps"); renderAppSection(); });
+renderAppSection();
 
 refresh();

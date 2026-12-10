@@ -514,4 +514,12 @@ registerLanguage("ms", "Bahasa Melayu", {
   "Moving NattoWok to the background… this page reconnects in a few seconds.": "Memindahkan NattoWok ke latar belakang… halaman ini akan bersambung semula dalam beberapa saat.",
   "NattoWok no longer runs in the background and is closing. Open it again from the app menu, or run `nattowok`.": "NattoWok tidak lagi berjalan di latar belakang dan sedang ditutup. Buka semula dari menu aplikasi, atau jalankan `nattowok`.",
   "The background copy didn't start. Open NattoWok again, or run `nattowok service status` in a terminal.": "Salinan latar belakang tidak bermula. Buka NattoWok semula, atau jalankan `nattowok service status` dalam terminal.",
+  "Use it like an app": "Gunakan seperti aplikasi",
+  "Add NattoWok to your apps so it opens with one tap, in its own window.": "Tambah NattoWok pada aplikasi anda supaya ia dibuka dengan satu ketikan, dalam tetingkapnya sendiri.",
+  "Install as an app": "Pasang sebagai aplikasi",
+  "In Safari, tap the Share button, then “Add to Home Screen”. NattoWok then opens from its own icon, full screen.": "Dalam Safari, ketik butang Kongsi, kemudian “Tambah ke Skrin Utama”. NattoWok kemudian dibuka daripada ikonnya sendiri, skrin penuh.",
+  "Open the browser menu (⋮), then “Add to Home screen” or “Install app”.": "Buka menu pelayar (⋮), kemudian “Tambahkan ke skrin Utama” atau “Pasang apl”.",
+  "If the computer running NattoWok gets a new address on your network, scan its QR code again.": "Jika komputer yang menjalankan NattoWok mendapat alamat baharu pada rangkaian anda, imbas kod QR-nya semula.",
+  "NattoWok was added to your apps": "NattoWok telah ditambah pada aplikasi anda",
+  "Once it's open on the phone, add it to the home screen to open it like an app (see the bell menu there).": "Setelah ia dibuka pada telefon, tambahkannya ke skrin utama untuk membukanya seperti aplikasi (lihat menu loceng di sana).",
 });
