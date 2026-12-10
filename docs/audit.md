@@ -81,7 +81,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | ID | P | Finding | Status |
 |---|---|---|---|
 | UX-01 | P1 | Dashboard stops updating after one failed poll | fixed: polling keeps going after a failure, backing off to 30 s, with a "Can't reach NattoWok. Showing what it knew at …" bar and a Try now button; after a restart (new token) the page reloads itself once |
-| UX-02 | P1 | Old scan data presented as current | **partly**: the device stats say "at the last scan, N ago" when the scan is over 6 hours old, and presence states replace "online"; other tabs not yet |
+| UX-02 | P1 | Old scan data presented as current | fixed: the device list and Security tab say which scan they're from (visible on phones too); after 6 hours that line turns into a warning with Scan now; the drawer says "Now" only within 30 minutes of a scan; Who's home says "home at the last scan" for old data; Internet and Room already showed their age |
 | UX-03 | P1 | Over-reassuring safety wording | fixed: the room check never calls a room safe; the exposure panel says "no automatic openings" and names what it can't see (manual forwards, IPv6); the health tile only says "No problems in the checks run" when no finding is active; "No problems found in the checks NattoWok runs"; the doctor says "No connection problems found" |
 | UX-04 | P1 | `<a>` controls without `href` | fixed: export items, "Change", outage Stop/Start again, device links in findings and events, and Who's home chips are buttons |
 | UX-05 | P1 | Drawer not modal, stays in tab order | fixed: the drawer is a modal dialog: the page behind it is inert while open, the closed drawer is inert and emptied, focus returns to the row |

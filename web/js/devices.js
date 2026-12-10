@@ -205,7 +205,7 @@ function renderStats(report) {
     <button class="stat ${unreviewed ? "warn" : "good"}" data-goto-filter="unreviewed"><div class="label"><span class="long">Not reviewed</span><span class="short">To review</span></div><div class="value">${unreviewed}</div><div class="sub">${unreviewed ? "Mark the ones you know" : "All devices reviewed"}</div></button>
     <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label"><span class="long">Health score</span><span class="short">Health</span></div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${anyActive ? "See Security tab" : "No problems in the checks run"}</div></button>`);
   const recovered = (state.data?.recovered || []).map((n) => `<div class="note warn" role="status">⚠ <span translate="no">${esc(n)}</span></div>`);
-  setHTML($("#notes"), recovered.join("") + (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join(""));
+  setHTML($("#notes"), asOfLine(report) + recovered.join("") + (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join(""));
 
   const tdc = $("#tab-devices-count");
   setText(tdc, online.length || "");

@@ -93,6 +93,7 @@ function renderSecurity(report) {
       <div>
         <h2 style="margin:0">${headline}</h2>
         <p style="margin:4px 0 0;color:var(--muted)">Each warning says what it means and what to do. If something is on purpose, dismiss it and it won't count again.</p>
+        ${asOfLine(report)}
         ${progress}
       </div>
     </div>

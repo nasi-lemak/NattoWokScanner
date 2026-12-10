@@ -122,7 +122,10 @@ function whosHome(report) {
   const chips = people.map((d) => {
     const s = sessionsOf(d);
     const last = s[s.length - 1];
-    const since = d.online && last ? `home since ${fmtWhen(last[0])}` : `away · last seen ${ago(d.last_seen)}`;
+    const old = staleReport(state.data?.report);
+    const since = d.online && last
+      ? (old ? `home at the last scan, ${ago(state.data.report.finished_at)}` : `home since ${fmtWhen(last[0])}`)
+      : `away · last seen ${ago(d.last_seen)}`;
     return `<button type="button" class="person ${d.online ? "home" : "away"}" data-device="${esc(d.id)}"><span class="pdot"></span><strong translate="no">${esc(name(d))}</strong><span>${esc(since)}</span></button>`;
   }).join("");
   return `<div class="panel"><h3>Who's home</h3><div class="people">${chips}</div><p class="hint">Based on when their phones are on the Wi-Fi. Phones that sleep deeply can briefly look away.</p></div>`;

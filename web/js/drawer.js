@@ -38,7 +38,7 @@ function renderDrawer(d) {
     ["Response time", d.latency_ms != null ? `${d.latency_ms} ms` : null],
     ["First seen", when(d.first_seen)],
     ["Status", statusOf(d) === "online" ? null : `${t(STATUS_LABELS[statusOf(d)])}. ${t(STATUS_HINTS[statusOf(d)] || "")}`],
-    ["Last seen", statusOf(d) === "online" ? "Now" : `${when(d.last_seen)} (${t(ago(d.last_seen))})`],
+    ["Last seen", statusOf(d) === "online" && recentReport(state.data.report) ? "Now" : `${when(d.last_seen)} (${t(ago(d.last_seen))})`],
   ].filter(([, v]) => v);
   const issues = deviceFindings(d);
   const exposed = mappingsFor(d);

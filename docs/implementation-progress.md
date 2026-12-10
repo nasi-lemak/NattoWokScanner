@@ -4,6 +4,17 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Every result says how old it is
+
+**Backlog:** B-032 (partly) · **Findings:** UX-02
+
+Changed:
+- An "as of" line on the device list and the Security tab ("From the scan 59 min ago"); after 6 hours it becomes a warning with a Scan now button (hidden for view-only phones). It shows on phones, where the header hides the scan time.
+- The drawer says "Last seen: Now" only within 30 minutes of a scan, otherwise the time; Who's home says "home at the last scan, …" when the scan is old.
+
+Checked:
+- Playwright on the demo at iPhone size, English and Malay: fresh and two-day-old reports show the right line and translation; the drawer gives a time for an hour-old scan; no page errors. `scripts/check.sh` passes.
+
 ## Polls no longer disturb the page
 
 **Backlog:** B-032 (partly) · **Findings:** UX-06

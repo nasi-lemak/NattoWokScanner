@@ -226,6 +226,21 @@ function staleReport(report) {
   return !!report && Date.now() - new Date(report.finished_at) > 6 * 3600 * 1000;
 }
 
+// Results within this long of a scan are "now"; older ones say when.
+function recentReport(report) {
+  return !!report && Date.now() - new Date(report.finished_at) < 30 * 60 * 1000;
+}
+
+// "From the scan 3 h ago", louder (with a Scan now button) once it's old.
+function asOfLine(report) {
+  if (!report) return "";
+  const when = esc(ago(report.finished_at));
+  if (!staleReport(report)) return `<p class="as-of"><span>From the scan ${when}</span></p>`;
+  const scanning = state.data?.scan?.running;
+  return `<p class="as-of stale" role="status"><span>These results are from the scan ${when}, so they may be out of date.</span>
+    ${scanning ? "" : `<button type="button" class="btn small" data-scan-now>Scan now</button>`}</p>`;
+}
+
 const KIND_LABELS = {
   router: "Router / access point", computer: "Computer", phone: "Phone", tablet: "Tablet", wearable: "Wearable",
   tv: "TV / streaming", speaker: "Speaker / voice assistant", printer: "Printer / scanner", camera: "Camera",

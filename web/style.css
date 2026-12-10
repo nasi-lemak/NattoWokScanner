@@ -140,6 +140,9 @@ a.btn { display: inline-block; text-decoration: none; color: var(--text); }
 .progress-bar { flex: 0 0 220px; height: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 3px; overflow: hidden; }
 #progress-fill { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
 #progress-stop { margin-left: auto; }
+.as-of { margin: 0 0 8px; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.as-of.stale { padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn-text); font-size: 14px; }
+.role-viewer [data-scan-now] { display: none; }
 .demo-bar { padding: 8px 24px; background: var(--info-soft); color: var(--info-text); font-size: 14px; border-bottom: 1px solid var(--border); }
 .offline-bar { display: flex; align-items: center; gap: 12px; padding: 10px 24px; background: var(--warn-soft); color: var(--warn-text); font-size: 14px; }
 #offline-retry { margin-left: auto; }
