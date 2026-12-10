@@ -27,7 +27,7 @@ function speedPanel(d) {
     <div><span class="label">Delay when busy</span><span class="big">${busyMs}</span><span class="unit">ms</span></div>
     <div><span class="label">Responsiveness</span><span class="big"><span class="badge ${gradeClass}" style="font-size:20px;padding:2px 12px">${esc(last.grade)}</span></span><span class="unit">grade</span></div>
   </div>`;
-  const older = history.slice(1, 6).map((r) => `<tr><td>${esc(new Date(r.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</td><td>${r.download_mbps}</td><td>${r.upload_mbps}</td><td>${Math.max(r.loaded_down_ms, r.loaded_up_ms)} ms</td><td>${esc(r.grade)}</td></tr>`).join("");
+  const older = history.slice(1, 6).map((r) => `<tr><td>${esc(new Date(r.at).toLocaleString(LOCALE(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))}</td><td>${r.download_mbps}</td><td>${r.upload_mbps}</td><td>${Math.max(r.loaded_down_ms, r.loaded_up_ms)} ms</td><td>${esc(r.grade)}</td></tr>`).join("");
   return `<div class="panel">${head}${tiles}
     <p>${esc(last.verdict)}</p>
     ${last.advice ? `<p class="advice-box">💡 ${esc(last.advice)}</p>` : ""}
@@ -105,7 +105,7 @@ function outageChart(o) {
     const ok = watched.map(([a, b]) => seg(a, b, "watched", `Checked ${fmtTime(Math.max(a, start))}–${fmtTime(Math.min(b, end))}: internet working`)).join("");
     const down = outs.map(([a, b, x]) => seg(a, b, OUTAGE_CLASS[x.cause], `${causeLabel[x.cause]}: down ${fmtWhen(a)}${x.ended ? ` for ${fmtSecs(Math.round((b - a) / 1000))}` : ", still down"}`, 0.8)).join("");
     const future = end > Date.now() ? seg(Date.now(), end, "future", "Later today") : "";
-    const label = i === 0 ? "Today" : new Date(start).toLocaleDateString(undefined, { weekday: "short" });
+    const label = i === 0 ? "Today" : new Date(start).toLocaleDateString(LOCALE(), { weekday: "short" });
     rows.push(`<div class="pres-row"><span class="pres-day">${esc(label)}</span><div class="pres-track" data-tip="Not checking (computer off or asleep, or NattoWok closed)">${ok}${down}${future}</div></div>`);
   }
   const axis = `<div class="pres-row axis"><span class="pres-day"></span><div class="pres-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>`;
@@ -147,8 +147,9 @@ function outagePanel(d) {
   const running = o.enabled
     ? `Checking every minute${live.last_check ? ` · last check ${esc(ago(live.last_check))}` : ""} · <a data-outage-log="off">Stop</a>`
     : `Paused · <a data-outage-log="on">Start again</a>`;
-  const bg = o.enabled && !d.service_mode ? ` It only checks while NattoWok is open; <code>nattowok service install</code> keeps it going in the background.` : "";
-  return `<div class="panel"><div class="speed-head"><div><h3>Outage log</h3><p class="hint">On “${esc(o.network)}”. ${running}.${bg}</p></div>
+  const bg = o.enabled && !d.service_mode && !d.background?.installed
+    ? `<br><span>It only checks while NattoWok is open. To keep it going, choose “Run in the background” in the bell menu.</span>` : "";
+  return `<div class="panel"><div class="speed-head"><div><h3>Outage log</h3><p class="hint"><span>Network:</span> <span translate="no">${esc(o.network)}</span> · ${running}${bg}</p></div>
       <button class="btn" id="outage-report" ${s.watched_secs ? "" : "disabled"}>Report for your provider</button></div>
     ${status}${tiles}
     ${outageChart(o)}
@@ -172,7 +173,7 @@ function coveragePanel(d) {
       <button class="btn ${c.spots.length ? "" : "primary"}" id="cov-measure" ${state.covBusy ? "disabled" : ""}>${state.covBusy ? "Measuring…" : "Measure here"}</button>
     </form>`;
   const head = `<div class="speed-head"><div><h3>Wi-Fi in each room</h3>
-      <p class="hint">Carry this laptop to a room, type its name and press <strong>Measure here</strong> (about 4 seconds). Start next to the router, then the rooms where Wi-Fi is a problem. Measuring a room again replaces its reading, so you can see whether moving the router helped.</p></div></div>`;
+      <p class="hint">Carry this laptop to a room, type its name and press “Measure here” (about 4 seconds). Start next to the router, then the rooms where Wi-Fi is a problem. Measuring a room again replaces its reading, so you can see whether moving the router helped.</p></div></div>`;
   if (!c.spots.length) return `<div class="panel">${head}${form}</div>`;
   const rows = c.spots.map((s) => {
     const q = s.quality || "unknown";
@@ -180,7 +181,7 @@ function coveragePanel(d) {
     const details = [s.band, s.router_ms != null ? `router ${s.router_ms} ms${s.loss_pct ? `, ${s.loss_pct}% lost` : ""}` : "", s.bssid ? `access point …${s.bssid.slice(-5)}` : ""].filter(Boolean).join(" · ");
     const tip = `${s.room}: ${s.reading} (${q})${details ? ` · ${details}` : ""}${s.previous_reading ? ` · before: ${s.previous_reading}` : ""} · measured ${ago(s.at)}`;
     return `<div class="cov-row">
-      <span class="cov-room">${esc(s.room)}</span>
+      <span class="cov-room" translate="no">${esc(s.room)}</span>
       <div class="cov-track" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, s.strength ?? 0)}%"></div></div>
       <span class="cov-val">${esc(s.reading)} <span class="badge ${cls}">${esc(q)}</span></span>
       <span class="cov-meta hint">${esc(details)}</span>

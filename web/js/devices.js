@@ -35,7 +35,7 @@ function renderSettings(d) {
   $("#settings-dot").hidden = !s.auto_scan_minutes;
   const alerts = s.alerts || [];
   $("#alert-list").innerHTML = alerts.length
-    ? alerts.map((a, i) => `<li><span>${esc(a)}</span><button class="btn small ghost" data-alert-remove="${i}" aria-label="Remove">✕</button></li>`).join("")
+    ? alerts.map((a, i) => `<li><span translate="no">${esc(a)}</span><button class="btn small ghost" data-alert-remove="${i}" aria-label="Remove">✕</button></li>`).join("")
       + `<li><button class="btn small" id="alert-test">Send a test alert</button></li>`
       + (s.auto_scan_minutes ? "" : `<li class="hint">Alerts come from automatic scans; turn on "Scan automatically" above.</li>`)
     : `<li class="hint">None yet.</li>`;
@@ -114,7 +114,8 @@ function renderHeader(d) {
     const next = d.next_scan_at ? ` · next scan ${until(d.next_scan_at)}` : "";
     const ssid = d.report.wifi?.ssid;
     const label = $("#net-label");
-    label.textContent = `${ssid || (net.wireless ? "Wi-Fi network" : "Wired network")} · scanned ${ago(d.report.finished_at)}${next}`;
+    const where = ssid ? `<span translate="no">${esc(ssid)}</span>` : `<span>${net.wireless ? "Wi-Fi network" : "Wired network"}</span>`;
+    label.innerHTML = `${where} · <span>scanned ${esc(ago(d.report.finished_at))}</span>${next ? ` · <span>${esc(next.replace(/^ · /, ""))}</span>` : ""}`;
     label.title = `${net.scan_range} via ${via}, this computer is ${net.ip}`;
   }
   const scan = d.scan;
@@ -228,8 +229,12 @@ function deviceRow(d) {
   if ((d.tags || []).includes("unrecognised")) badges.push('<span class="badge bad">Not recognised</span>');
   else if (needsReview(d)) badges.push('<span class="badge to-review" title="Open it to say whether it\'s yours">Not reviewed</span>');
   if (d.possible_match) badges.push(`<span class="badge info">Looks like ${esc(d.possible_match.name)}?</span>`);
-  const what = [d.model || KIND_LABELS[d.kind], d.vendor || (d.private_mac ? "Private address" : null)].filter(Boolean);
-  const meta = [...new Set(what)].join(" · ");
+  // Interface words can be translated; the device's own details can't.
+  const what = [
+    d.model ? [d.model, false] : [KIND_LABELS[d.kind], true],
+    d.vendor ? [d.vendor, false] : d.private_mac ? ["Private address", true] : null,
+  ].filter(Boolean).filter(([text], i, all) => all.findIndex(([x]) => x === text) === i);
+  const meta = what.map(([text, ui]) => (ui ? `<span>${esc(text)}</span>` : `<span translate="no">${esc(text)}</span>`)).join(" · ");
   const status = state.live.on ? liveCell(d)
     : d.online ? ""
     : `<span>seen ${esc(ago(d.last_seen))}</span>`;
@@ -239,8 +244,8 @@ function deviceRow(d) {
   return `<button class="device ${d.online ? "" : "offline"} ${flash}" data-device="${esc(d.id)}">
       <div class="kind-icon">${icon(d.kind)}</div>
       <div style="min-width:0">
-        <div class="title"><span class="name">${esc(name(d))}</span>${badges.join("")}</div>
-        <div class="meta">${esc(meta)}${d.online ? "" : " · offline"}</div>
+        <div class="title"><span class="name" translate="no">${esc(name(d))}</span>${badges.join("")}</div>
+        <div class="meta">${meta}${d.online ? "" : ` · <span>offline</span>`}</div>
       </div>
       <div class="right">${right}</div>
     </button>`;
@@ -308,7 +313,7 @@ function renderDevices(report) {
       <h2>Welcome to NattoWok</h2>
       <p class="hint">It shows what's on your network, explains each device, and tells you when something needs your attention. Everything stays on this computer.</p>
       <ol class="welcome-steps">
-        <li class="${scanning ? "now" : ""}"><strong>Find your devices.</strong> ${scanning ? "Happening now: about 15 seconds. NattoWok asks each device what it is." : "Press <strong>Scan network</strong> to start (about 15 seconds)."}</li>
+        <li class="${scanning ? "now" : ""}"><strong>Find your devices.</strong> ${scanning ? "Happening now: about 15 seconds. NattoWok asks each device what it is." : "Press “Scan network” to start (about 15 seconds)."}</li>
         <li><strong>Say which are yours.</strong> A quick one-by-one review, so anything new stands out later.</li>
         <li><strong>Keep watching, if you like.</strong> The bell button turns on automatic scans and alerts for new devices and security problems.</li>
       </ol>

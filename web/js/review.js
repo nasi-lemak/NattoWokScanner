@@ -105,10 +105,10 @@ function renderReviewDone() {
   const dlg = $("#review");
   const unknown = review.unknown.length
     ? `<div class="panel warn"><h3>About the ${review.unknown.length} you don't recognise</h3>
-        <p>${esc(review.unknown.join(", "))}</p>
+        <p translate="no">${esc(review.unknown.join(", "))}</p>
         <ol>
           <li>Ask the others at home: a new TV, a guest's phone or a smart plug is the usual answer.</li>
-          <li>Try <strong>Live</strong> mode and unplug things one at a time to see which box it is.</li>
+          <li>Try “Live” mode and unplug things one at a time to see which box it is.</li>
           <li>If nobody owns it, change your Wi-Fi password. Your own devices will ask for the new one, and strangers are locked out.</li>
           <li>Turn on alerts (the bell, top right) so you hear about newcomers.</li>
         </ol>
@@ -116,7 +116,8 @@ function renderReviewDone() {
     : "";
   dlg.innerHTML = `
     <div class="review-head"><strong>All done</strong><button class="btn ghost icon-only" id="rv-close" aria-label="Close review">✕</button></div>
-    <p>${review.mine} marked as yours${review.skipped ? `, ${review.skipped} skipped` : ""}${review.unknown.length ? `, ${review.unknown.length} not recognised` : ""}. From now on, anything new that joins will stand out.</p>
+    <p><span>Marked as yours: ${review.mine}.</span>${review.skipped ? ` <span>Skipped: ${review.skipped}.</span>` : ""}${review.unknown.length ? ` <span>Not recognised: ${review.unknown.length}.</span>` : ""}</p>
+    <p>From now on, anything new that joins will stand out.</p>
     ${unknown}
     <div class="review-actions"><button class="btn primary" id="rv-done">Done</button></div>`;
   const close = () => { dlg.close(); refresh(); };

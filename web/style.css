@@ -563,3 +563,10 @@ textarea { min-height: 70px; resize: vertical; }
 
 .set-block { display: grid; gap: 8px; justify-items: start; }
 .set-block .hint { margin: 0; }
+
+/* Longer translations of "Scan network" wrap instead of pushing the header over. */
+@media (max-width: 480px) {
+  .top-actions { gap: 6px; }
+  #scan-btn { padding: 6px 10px; }
+  .scan-label { display: inline-block; white-space: normal; max-width: 7.5em; line-height: 1.15; font-size: 13px; text-align: center; }
+}

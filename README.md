@@ -193,6 +193,14 @@ A scan takes about 5–20 seconds on a typical home network:
 
 Data lives in your OS data folder (`~/.local/share/nattowok`, `~/Library/Application Support/nattowok`, `%APPDATA%\nattowok`), or in `$NATTOWOK_DATA` / `--data-dir`. There's one plain JSON inventory per network.
 
+## Languages
+
+The dashboard is available in English, Bahasa Melayu, 简体中文, Bahasa Indonesia and தமிழ். It follows your browser's language, and you can change it in the bell menu. Dates and times follow the chosen language.
+
+The dashboard's own text (tabs, buttons, headings, help text, messages, the room-check advice) is translated. The explanations NattoWok writes about your network (security warnings, Internet doctor results, router steps) are still in English. The translations were written by an AI and would benefit from a native speaker's review.
+
+To change or add a translation, edit `web/i18n/strings.py` (one row per English text) and run `python3 web/i18n/build.py`, which checks the rows and writes `web/js/lang-*.js`. The page translates text as it's shown, so render code doesn't change; anything marked `translate="no"` (device names, addresses, notes) is left alone. A new language needs a column in `strings.py` and an entry in `NAMES` in `build.py`.
+
 ## Privacy and safety
 
 - **Local only.** Phone alerts, if you set them up, send their text to the service you chose. Apart from that, only five features talk to the internet, and only when you run or turn them on: the Internet doctor (a few TCP connects and DNS queries to Cloudflare, Google and Quad9, plus Google's standard connectivity check), the outage log (the same kind of check, once a minute), the speed test (Cloudflare's public speed-test service, also on a schedule if you turn that on) `update-vendors` (downloads the IEEE's public registry) and `update-flaws` (downloads CISA's public list). Checking devices against the flaw list happens on your computer. Nothing about your network is sent anywhere, and results stay on your computer.

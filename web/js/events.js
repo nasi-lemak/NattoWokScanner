@@ -196,6 +196,10 @@ async function saveSettings(patch) {
 $("#set-auto").onchange = (e) => saveSettings({ auto_scan_minutes: Number(e.target.value) }).then(() =>
   toast(Number(e.target.value) ? "Automatic scans on" : "Automatic scans off"));
 $("#set-notify").onchange = (e) => saveSettings({ notifications: e.target.checked });
+// Each language is listed in its own name, so anyone can find theirs.
+$("#set-lang").innerHTML = Object.entries(I18N.languages)
+  .map(([code, label]) => `<option value="${esc(code)}" ${code === I18N.lang ? "selected" : ""}>${esc(label)}</option>`).join("");
+$("#set-lang").onchange = (e) => setLanguage(e.target.value);
 const ALERT_FIELDS = {
   ntfy: `<p class="hint">Install the free ntfy app, then subscribe to the address below. Keep it private: anyone who knows it can read your alerts.</p>
     <input id="af-url" class="tags-input" aria-label="ntfy address">`,

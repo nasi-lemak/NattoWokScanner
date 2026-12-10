@@ -22,7 +22,7 @@ function findingCard(f, devices) {
     <p class="fix"><strong>What to do:</strong> ${esc(f.fix)}</p>
     ${!dev || dev.is_gateway ? routerHelp(f.topic) : ""}
     <div class="row">
-      <span>${dev ? `<a data-device="${esc(dev.id)}">${esc(name(dev))} · ${esc(dev.ip)}</a>` : ""}</span>
+      <span>${dev ? `<a data-device="${esc(dev.id)}" translate="no">${esc(name(dev))} · ${esc(dev.ip)}</a>` : ""}</span>
       ${f.ignored
         ? `<button class="btn small" data-unignore="${esc(f.id)}">Restore warning</button>`
         : `<button class="btn small ghost" data-ignore="${esc(f.id)}" title="Hide this warning; it won't count against your score">This is fine, dismiss</button>`}
@@ -51,7 +51,7 @@ function exposurePanel(report) {
   }
   const rows = mappings.map((m) => {
     const d = m.internal_ip && byIp(m.internal_ip);
-    const who = d ? `<a data-device="${esc(d.id)}">${esc(name(d))}</a>` : esc(m.internal_ip || "?");
+    const who = d ? `<a data-device="${esc(d.id)}" translate="no">${esc(name(d))}</a>` : esc(m.internal_ip || "?");
     const ports = m.external_port === m.internal_port ? `${m.external_port}` : `${m.external_port} → ${m.internal_port}`;
     const expires = m.lease_seconds ? `for ${Math.round(m.lease_seconds / 60)} min` : "until removed";
     return `<tr><td>${who}</td><td class="mono">${esc(ports)} ${esc(m.protocol)}</td><td>${esc(m.description || "—")}</td><td>${esc(expires)}</td></tr>`;

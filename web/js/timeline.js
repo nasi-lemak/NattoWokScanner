@@ -7,7 +7,7 @@ const HOUR = 3600000;
 const DAY = 24 * HOUR;
 
 function fmtTime(ms) {
-  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleTimeString(LOCALE(), { hour: "2-digit", minute: "2-digit" });
 }
 
 // "6:00 PM" today, "Fri 6:00 PM" this week, a date otherwise.
@@ -15,8 +15,8 @@ function fmtWhen(ms) {
   const d = new Date(ms);
   const today = new Date();
   if (d.toDateString() === today.toDateString()) return fmtTime(ms);
-  if (today - d < 6 * DAY) return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${fmtTime(ms)}`;
-  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  if (today - d < 6 * DAY) return `${d.toLocaleDateString(LOCALE(), { weekday: "short" })} ${fmtTime(ms)}`;
+  return d.toLocaleString(LOCALE(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 function fmtSpan(ms) {
@@ -102,7 +102,7 @@ function presenceChart(d) {
     const onlineSegs = sessions.map(([a, b]) => seg(a, b, "online", `Online ${fmtWhen(a)} – ${fmtWhen(b)}${b > a ? ` (${fmtSpan(b - a)})` : ""}`)).join("");
     // The rest of today hasn't happened yet.
     const future = end > Date.now() ? seg(Date.now(), end, "future", "Later today") : "";
-    const label = i === 0 ? "Today" : new Date(start).toLocaleDateString(undefined, { weekday: "short" });
+    const label = i === 0 ? "Today" : new Date(start).toLocaleDateString(LOCALE(), { weekday: "short" });
     rows.push(`<div class="pres-row"><span class="pres-day">${esc(label)}</span><div class="pres-track" data-tip="NattoWok wasn't scanning">${watchedSegs}${onlineSegs}${future}</div></div>`);
   }
   const axis = `<div class="pres-row axis"><span class="pres-day"></span><div class="pres-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>`;
@@ -123,7 +123,7 @@ function whosHome(report) {
     const s = sessionsOf(d);
     const last = s[s.length - 1];
     const since = d.online && last ? `home since ${fmtWhen(last[0])}` : `away · last seen ${ago(d.last_seen)}`;
-    return `<a class="person ${d.online ? "home" : "away"}" data-device="${esc(d.id)}"><span class="pdot"></span><strong>${esc(name(d))}</strong><span>${esc(since)}</span></a>`;
+    return `<a class="person ${d.online ? "home" : "away"}" data-device="${esc(d.id)}"><span class="pdot"></span><strong translate="no">${esc(name(d))}</strong><span>${esc(since)}</span></a>`;
   }).join("");
   return `<div class="panel"><h3>Who's home</h3><div class="people">${chips}</div><p class="hint">Based on when their phones are on the Wi-Fi. Phones that sleep deeply can briefly look away.</p></div>`;
 }
@@ -137,10 +137,10 @@ function renderTimeline(events) {
   }
   let lastDay = "";
   const html = events.map((e) => {
-    const day = new Date(e.at).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+    const day = new Date(e.at).toLocaleDateString(LOCALE(), { weekday: "long", month: "short", day: "numeric" });
     const head = day !== lastDay ? `<div class="day">${esc(day)}</div>` : "";
     lastDay = day;
-    const time = new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const time = new Date(e.at).toLocaleTimeString(LOCALE(), { hour: "2-digit", minute: "2-digit" });
     const msg = e.device_id ? `<a data-device="${esc(e.device_id)}">${esc(e.message)}</a>` : esc(e.message);
     return `${head}<div class="event ${esc(e.kind)}"><span class="time">${esc(time)}</span><span class="ev-dot"></span><span>${msg}</span></div>`;
   }).join("");

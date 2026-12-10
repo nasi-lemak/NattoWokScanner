@@ -1,6 +1,9 @@
 "use strict";
 // State, helpers and loading data from the server.
 
+// Before anything renders, so every change is seen (see i18n.js).
+startTranslating();
+
 const TOKEN = document.querySelector('meta[name="nattowok-token"]').content;
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -64,7 +67,7 @@ function ago(iso) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 86400 * 30) return `${Math.floor(s / 86400)} days ago`;
-  return new Date(iso).toLocaleDateString();
+  return new Date(iso).toLocaleDateString(LOCALE());
 }
 
 function until(iso) {
@@ -75,7 +78,7 @@ function until(iso) {
 }
 
 function when(iso) {
-  return iso ? new Date(iso).toLocaleString() : "—";
+  return iso ? new Date(iso).toLocaleString(LOCALE()) : "—";
 }
 
 const KIND_LABELS = {

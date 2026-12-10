@@ -37,6 +37,8 @@
     <div class="menu">
       <button class="btn ghost icon-only" id="settings-btn" aria-label="Watching and notifications" aria-haspopup="true" aria-expanded="false" title="Watching and notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dot-on" id="settings-dot" hidden></span></button>
       <div class="menu-list settings-panel" id="settings-menu" hidden>
+        <h4><label for="set-lang">Language</label></h4>
+        <select id="set-lang" translate="no"></select>
         <h4>Keep watching</h4>
         <label for="set-auto">Scan automatically</label>
         <select id="set-auto">
@@ -135,6 +137,11 @@
 
 <footer>NattoWok Scanner __VERSION__ · Everything stays on this computer. No account, no cloud.</footer>
 <!-- Loaded in order; they share one scope, and events.js starts things up. -->
+<script src="/js/i18n.js"></script>
+<script src="/js/lang-ms.js"></script>
+<script src="/js/lang-zh-CN.js"></script>
+<script src="/js/lang-id.js"></script>
+<script src="/js/lang-ta.js"></script>
 <script src="/js/core.js"></script>
 <script src="/js/devices.js"></script>
 <script src="/js/review.js"></script>

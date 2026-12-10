@@ -46,6 +46,11 @@ use settings_api::*;
 const INDEX: &str = include_str!("../web/index.html");
 /// The dashboard's scripts, in the order index.html loads them.
 const SCRIPTS: &[(&str, &str)] = &[
+    ("i18n.js", include_str!("../web/js/i18n.js")),
+    ("lang-ms.js", include_str!("../web/js/lang-ms.js")),
+    ("lang-zh-CN.js", include_str!("../web/js/lang-zh-CN.js")),
+    ("lang-id.js", include_str!("../web/js/lang-id.js")),
+    ("lang-ta.js", include_str!("../web/js/lang-ta.js")),
     ("core.js", include_str!("../web/js/core.js")),
     ("devices.js", include_str!("../web/js/devices.js")),
     ("review.js", include_str!("../web/js/review.js")),

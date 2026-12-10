@@ -6,7 +6,7 @@
 function roomDevice(x, cls, label) {
   const meta = [x.ip, x.vendor].filter(Boolean).join(" · ");
   return `<div class="finding ${cls} room-device">
-      <h3><span class="kind-icon small">${icon(x.kind)}</span>${esc(x.name)} <span class="badge ${cls === "high" ? "bad" : "warn"}">${label}</span></h3>
+      <h3><span class="kind-icon small">${icon(x.kind)}</span><span translate="no">${esc(x.name)}</span> <span class="badge ${cls === "high" ? "bad" : "warn"}">${label}</span></h3>
       <p class="mono hint">${esc(meta)}</p>
       <ul class="reasons">${x.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
     </div>`;
@@ -38,15 +38,15 @@ function renderRoom(d) {
   }
   const tone = likely.length ? "fail" : unsure.length || check.hotspots.length || check.isolated ? "warn" : "pass";
   const seen = check.devices.length;
-  const sub = `On “${esc(check.network)}” · checked ${esc(ago(check.checked_at))} · ${seen} other device${seen === 1 ? "" : "s"} seen`;
+  const sub = `<span>Network:</span> <span translate="no">${esc(check.network)}</span> · <span>checked ${esc(ago(check.checked_at))}</span> · <span>${seen === 1 ? "1 other device seen" : `${seen} other devices seen`}</span>`;
   const isolated = check.isolated ? `<div class="check"><p><strong>Nothing found except the router.</strong> Either nothing else is switched on, or this network hides devices from each other (common on hotel and guest Wi-Fi), and then a camera on it wouldn't show up either. Do the checks by hand below.</p></div>` : "";
-  const gone = check.gone.length ? `<div class="check gone"><p><strong>Gone since the last check:</strong> ${check.gone.map((x) => esc(x.name)).join(", ")}. If you just unplugged something, that's what it was.</p></div>` : "";
+  const gone = check.gone.length ? `<div class="check gone"><p><strong>Gone since the last check:</strong> <span translate="no">${check.gone.map((x) => esc(x.name)).join(", ")}</span>. If you just unplugged something, that's what it was.</p></div>` : "";
   const hotspots = check.hotspots.length ? `<div class="finding medium">
       <h3>Wi-Fi networks named like a camera's own hotspot <span class="badge warn">have a look</span></h3>
       <ul class="reasons">${check.hotspots.map((h) => `<li><strong>${esc(h.ssid)}</strong>${h.signal_percent != null ? ` <span class="hint">signal ${h.signal_percent}%</span>` : ""}</li>`).join("")}</ul>
       <p class="hint">Cameras broadcast one while being set up, or to stream without the host's Wi-Fi. A stronger signal means it's closer: walk around and check again.</p>
     </div>` : "";
-  const fineList = fine.length ? `<details class="room-fine"><summary>Fine (${fine.length})</summary><ul>${fine.map((x) => `<li><strong>${esc(x.name)}</strong> <span class="hint">${esc(x.reasons.join(" · "))}</span></li>`).join("")}</ul></details>` : "";
+  const fineList = fine.length ? `<details class="room-fine"><summary>Fine (${fine.length})</summary><ul>${fine.map((x) => `<li><strong translate="no">${esc(x.name)}</strong> <span class="hint">${esc(x.reasons.join(" · "))}</span></li>`).join("")}</ul></details>` : "";
   el.innerHTML = `${intro}${error}
     <div class="verdict ${tone}"><h2>${esc(check.headline)}</h2><p>${sub}</p></div>
     ${isolated}${gone}

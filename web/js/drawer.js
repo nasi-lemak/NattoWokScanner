@@ -15,6 +15,10 @@ function webLinks(d) {
 // Devices people print, cast or play to: connection help goes first for these.
 const CONNECT_KINDS = ["printer", "tv", "speaker", "game_console", "nas"];
 
+// Detail rows whose values are interface words (translatable); the rest are
+// the device's own details.
+const KV_UI = ["Type", "Manufacturer", "Last seen"];
+
 // "a printer", "an access point".
 function withArticle(noun) {
   return `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`;
@@ -39,7 +43,7 @@ function renderDrawer(d) {
   const exposed = mappingsFor(d);
   const links = webLinks(d);
   $("#drawer-body").innerHTML = `
-    <h2 class="sr-only">${esc(name(d))}</h2>
+    <h2 class="sr-only" translate="no">${esc(name(d))}</h2>
     <div class="drawer-head">
       <div class="kind-icon">${icon(d.kind)}</div>
       <div style="flex:1;min-width:0">
@@ -60,8 +64,8 @@ function renderDrawer(d) {
     <div class="section">
       <h3>${d.kind === "unknown" ? "What we know about it" : `Why we think it's ${withArticle((KIND_LABELS[d.kind] || "").split(" /")[0].toLowerCase())}`}</h3>
       ${d.kind === "unknown"
-        ? `<p style="font-size:14px">This device didn't reveal much about itself. Try <strong>Check all ports</strong> below, or open its web page if it has one.</p>
-          <p style="font-size:14px"><strong>Still a mystery?</strong> Turn on <strong>Live</strong> above the device list, then unplug or switch off things one at a time. When this one stops answering, you've found it. Type a name at the top; it'll be remembered when you plug it back in.</p>`
+        ? `<p style="font-size:14px">This device didn't reveal much about itself. Try “Check all ports” below, or open its web page if it has one.</p>
+          <p style="font-size:14px"><strong>Still a mystery?</strong> <span>Turn on “Live” above the device list, then unplug or switch off things one at a time. When this one stops answering, you've found it. Type a name at the top; it'll be remembered when you plug it back in.</span></p>`
         : `<div class="confidence"><span>${d.confidence}% sure</span><div class="meter"><div style="width:${d.confidence}%"></div></div></div>`}
       <ul class="evidence">${ev.map((e) => `<li><span class="src">${esc(e.source)}</span><span>${esc(e.detail)}</span></li>`).join("")}</ul>
     </div>
@@ -71,7 +75,7 @@ function renderDrawer(d) {
 
     ${!d.is_self ? `<div class="section"><h3>When it's around</h3><p style="font-size:14px;margin:0 0 8px">${esc(presenceSummary(d))}</p>${presenceChart(d)}</div>` : ""}
 
-    <div class="section"><h3>Details</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
+    <div class="section"><h3>Details</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd${KV_UI.includes(k) ? "" : ' translate="no"'}>${esc(v)}</dd>`).join("")}</dl></div>
 
     <div class="section">
       <h3>Open services</h3>
@@ -193,7 +197,7 @@ function wireDrawer(d) {
   };
   const forget = $("#act-forget");
   if (forget) forget.onclick = async () => {
-    if (!confirm(`Forget ${name(d)}? Its name, notes and history will be removed. If it's still connected it will show up as new next scan.`)) return;
+    if (!confirm(t("Forget {name}? Its name, notes and history will be removed. If it's still connected it will show up as new next scan.", { name: name(d) }))) return;
     try { await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" }); closeDrawer(); await refresh(); } catch (e) { toast(e.message); }
   };
 }
