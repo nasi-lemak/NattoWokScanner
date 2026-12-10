@@ -250,6 +250,26 @@ pub struct Device {
     /// for display only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Presence>,
+    /// It was joined with an earlier entry (filled in for display only), so
+    /// people can confirm or undo that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<MergeInfo>,
+}
+
+/// A device's latest merge with an earlier entry, as the dashboard shows it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MergeInfo {
+    /// The earlier entry's name.
+    pub name: String,
+    pub at: DateTime<Utc>,
+    /// NattoWok did it on its own, recognising a device with a new address.
+    pub automatic: bool,
+    /// Nobody has said yet whether it's really the same device.
+    pub unconfirmed: bool,
+    /// The earlier entry was marked as recognised; that wasn't carried over
+    /// until someone confirms.
+    pub was_trusted: bool,
+    pub reasons: Vec<String>,
 }
 
 /// How sure NattoWok is that a device is online or offline. A single missed
@@ -342,6 +362,7 @@ impl Device {
             detected_confidence: None,
             presence: Vec::new(),
             status: None,
+            merged: None,
         }
     }
 
@@ -434,6 +455,32 @@ pub struct ScanReport {
     /// Where this router keeps its settings (filled in for display).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub router_guide: Option<crate::routers::RouterGuide>,
+    /// What this scan could and couldn't check.
+    #[serde(default)]
+    pub scope: ScanScope,
+}
+
+/// What a scan covered, so a partial scan isn't mistaken for a full one:
+/// devices it didn't look at aren't called offline, and issues it didn't
+/// check aren't called fixed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScanScope {
+    /// Open ports were checked.
+    #[serde(default = "default_true")]
+    pub ports: bool,
+    /// Hardware (MAC) addresses could be read. Without them devices can't be
+    /// told apart reliably, so nobody new is added and nobody goes offline.
+    #[serde(default = "default_true")]
+    pub hardware_addresses: bool,
+    /// The scanned range is part of this computer's own network.
+    #[serde(default = "default_true")]
+    pub own_network: bool,
+}
+
+impl Default for ScanScope {
+    fn default() -> Self {
+        ScanScope { ports: true, hardware_addresses: true, own_network: true }
+    }
 }
 
 impl ScanReport {

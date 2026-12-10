@@ -18,7 +18,7 @@ NattoWok is a network scanner in the spirit of Fing. It's built around a differe
 | Having to remember what changed | A **timeline** of devices joining, leaving, changing address, or opening new ports. Mark devices you recognise as trusted, and anything new stands out. |
 | "Which box is this mystery device?" | Turn on **Live mode** and unplug things one at a time. The moment a device stops answering, its row turns red and NattoWok asks *"Is that what you unplugged? Name it."* The name sticks when you plug it back in. |
 | "Why can't I print / cast to the TV?" | Open the device and press **Find out why** (or `nattowok why printer`). NattoWok checks whether it's on, whether it **moved to a new address** (and where), whether its printing or casting service still answers, whether it still announces itself so phones can find it, and whether the network blocks discovery or hides devices from each other. Each problem comes with what to do. |
-| Phones coming back as "new" after changing their private address | When a newcomer matches a recently offline device (same name, model, ports, address…), NattoWok **carries the name over** automatically if it's certain, or asks *"Is this Sam's phone?"* with the reasons. |
+| Phones coming back as "new" after changing their private address | When a newcomer matches a recently offline device, NattoWok **carries the name over** if the device's own name matches *and* something else does too (model, open ports), or asks *"Is this Sam's phone?"* with the reasons. A name is only what a device says about itself, so the "recognised" mark is never carried over on its own: you're asked (and notified) to confirm. Any merge can be **undone**, which splits the two entries and remembers they're different devices. |
 | Laptops mixing up home, office and café devices | Each network gets **its own inventory**, told apart by the router's hardware address. If your usual devices show up behind an unfamiliar router, you get a warning about possible impersonation. |
 | Needing an account or a phone app | Runs entirely on your computer. Nothing is uploaded anywhere. |
 | Needing root/admin | Discovery works **without root**: TCP probing (a refused connection proves a host is alive), the OS neighbor table, mDNS/Bonjour, UPnP/SSDP and NetBIOS. |
@@ -105,7 +105,7 @@ nattowok ports "Hallway camera"     # check ~1,100 ports on one device
 nattowok label 192.168.1.52 --name "Hallway camera" --trust --tag outdoor
 nattowok label 192.168.1.77 --kind smart_home   # correct a wrong guess (--kind auto undoes it)
 nattowok live                       # watch devices answer in real time; unplug one to find it
-nattowok merge 192.168.1.88 "Sam's phone"   # tell NattoWok two entries are one device
+nattowok merge 192.168.1.88 "Sam's phone"   # tell NattoWok two entries are one device (--undo splits them again)
 nattowok why printer                # why can't I print / cast / connect to it?
 nattowok wake "Office PC"           # Wake-on-LAN
 nattowok export md -o report.md     # a report for whoever helps you with tech

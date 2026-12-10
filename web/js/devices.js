@@ -277,6 +277,7 @@ function deviceRow(d) {
   if ((d.tags || []).includes("unrecognised")) badges.push('<span class="badge bad">Not recognised</span>');
   else if (needsReview(d)) badges.push('<span class="badge to-review" title="Open it to say whether it\'s yours">Not reviewed</span>');
   if (d.possible_match) badges.push(`<span class="badge info">Looks like ${esc(d.possible_match.name)}?</span>`);
+  if (d.merged?.automatic && d.merged.unconfirmed) badges.push(`<span class="badge warn">${esc(t("Is this really {name}?", { name: d.merged.name }))}</span>`);
   // Interface words can be translated; the device's own details can't.
   const what = [
     d.model ? [d.model, false] : [KIND_LABELS[d.kind], true],

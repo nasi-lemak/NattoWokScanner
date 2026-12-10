@@ -59,6 +59,7 @@ function renderDrawer(d) {
       <ul>${d.possible_match.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
       <div class="actions"><button class="btn small primary" id="match-yes">Yes, same device</button><button class="btn small" id="match-no">No, it's a different one</button></div>
     </div>` : ""}
+    ${mergedCard(d)}
     <label class="switch"><input type="checkbox" id="dev-trusted" ${d.trusted ? "checked" : ""}> I recognise this device</label>
     ${!d.is_self && CONNECT_KINDS.includes(d.kind) ? whySection(d) : ""}
 
@@ -128,6 +129,32 @@ function whySection(d) {
   </div>`;
 }
 
+// A merge with an earlier entry: ask about one NattoWok made on its own,
+// and offer to undo any recent one.
+function mergedCard(d) {
+  const m = d.merged;
+  if (!m) return "";
+  if (m.automatic && m.unconfirmed) {
+    return `<div class="match-card" id="merged-card">
+      <strong>${esc(t("Is this really {name}?", { name: m.name }))}</strong>
+      <p>NattoWok thinks it's the same device with a new hardware address, so it kept the name and history.${m.was_trusted ? ` <span>It was marked as recognised; that comes back once you confirm.</span>` : ""}</p>
+      <ul>${m.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+      <div class="actions"><button class="btn small primary" id="merged-yes">${esc(t("Yes, it's {name}", { name: m.name }))}</button><button class="btn small" id="merged-undo">No, it's a different device</button></div>
+    </div>`;
+  }
+  // Older merges are history; the CLI can still undo them.
+  if (Date.now() - new Date(m.at) > 7 * 86400000) return "";
+  return `<p class="hint merged-note"><span>${esc(t("Merged with {name} {when}.", { name: m.name, when: t(ago(m.at)) }))}</span> <button class="linklike" id="merged-undo">Undo</button></p>`;
+}
+
+async function undoMerge(d) {
+  try {
+    const r = await api(`/api/devices/${encodeURIComponent(d.id)}/undo-merge`, { method: "POST" });
+    toast(t("Separated: {name} is its own device again.", { name: r.earlier }));
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+
 async function saveDevice(id, patch) {
   try {
     await api(`/api/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
@@ -143,10 +170,20 @@ function wireDrawer(d) {
   if (yes) yes.onclick = async () => {
     try {
       const r = await api(`/api/devices/${encodeURIComponent(d.id)}/merge`, { method: "POST", body: JSON.stringify({ other: d.possible_match.id }) });
-      toast(`Got it: this is ${r.name}. Its name and history carry over.`);
+      toast(t("Got it: this is {name}. Its name and history carry over.", { name: r.name }), { label: t("Undo"), run: () => undoMerge(d) });
       await refresh();
     } catch (e) { toast(e.message); }
   };
+  const mergedYes = $("#merged-yes");
+  if (mergedYes) mergedYes.onclick = async () => {
+    try {
+      const r = await api(`/api/devices/${encodeURIComponent(d.id)}/confirm-match`, { method: "POST" });
+      toast(t("Confirmed: this is {name}.", { name: r.name }));
+      await refresh();
+    } catch (e) { toast(e.message); }
+  };
+  const mergedUndo = $("#merged-undo");
+  if (mergedUndo) mergedUndo.onclick = () => undoMerge(d);
   const no = $("#match-no");
   if (no) no.onclick = async () => {
     try {

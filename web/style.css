@@ -616,3 +616,6 @@ textarea { min-height: 70px; resize: vertical; }
 .role-viewer .changes, .role-viewer #scan-btn, .role-viewer #review-banner, .role-viewer #trust-all, .role-viewer #review-start,
 .role-viewer [data-ignore], .role-viewer [data-unignore], .role-viewer #room-btn, .role-viewer .room-privacy,
 .role-viewer #doctor-btn, .role-viewer #speed-btn, .role-viewer [data-cov-remove], .role-viewer #update-lists { display: none !important; }
+
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.merged-note { margin: 0 0 12px; }

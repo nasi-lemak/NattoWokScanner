@@ -85,7 +85,12 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Scan { scan: args, json, no_save } => {
             let mut report = scan::run(&scan_options(&cli.interface, &args), terminal_progress()).await?;
-            let events = if no_save {
+            let events = if no_save && !report.scope.own_network {
+                let mut scratch = nattowok::store::Inventory::default();
+                scratch.apply_scan(&mut report);
+                report.notes.push(nattowok::store::OTHER_NETWORK_NOTE.into());
+                Vec::new()
+            } else if no_save {
                 // Still compare against what we know, just don't write it down.
                 let (_, mut inv) = workspace.load_current(cli.interface.as_deref())?;
                 inv.apply_scan_with(&mut report, nattowok::settings::Settings::load(&data_dir).presence_policy())
@@ -554,13 +559,27 @@ async fn run(cli: Cli) -> Result<()> {
             println!("Saved {label}{}.", if trusted { " (trusted)" } else { "" });
             Ok(())
         }
-        Command::Merge { device, earlier } => {
+        Command::Merge { device, earlier, undo, confirm } => {
             let (key, inv) = current()?;
             let keep = resolve(&inv, &device)?.id.clone();
+            if undo {
+                let (_, names) = workspace.update(&key, |inv| inv.undo_merge(&keep))?;
+                let (name, earlier) = names?;
+                println!("Split. {name} and {earlier} are separate devices again, and won't be suggested as one.");
+                return Ok(());
+            }
+            if confirm {
+                let (_, name) = workspace.update(&key, |inv| inv.confirm_merge(&keep))?;
+                println!("Confirmed: this is {}.", name?);
+                return Ok(());
+            }
+            let earlier = earlier.context("say which earlier entry it should take over")?;
             let from = resolve(&inv, &earlier)?.id.clone();
             let (_, name) = workspace.update(&key, |inv| inv.merge(&keep, &from))?;
             let name = name?;
-            println!("Merged. {name} keeps its name and history.");
+            println!(
+                "Merged. {name} keeps its name and history. `nattowok merge \"{name}\" --undo` splits them again."
+            );
             Ok(())
         }
         Command::Live { interval } => {

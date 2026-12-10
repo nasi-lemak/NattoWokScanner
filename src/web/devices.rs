@@ -100,6 +100,47 @@ pub(super) async fn merge_devices(
     Ok(Json(json!({ "name": name })))
 }
 
+#[derive(Deserialize)]
+pub(super) struct PreviewQuery {
+    other: String,
+}
+
+/// What a merge would carry over, before anyone confirms it.
+pub(super) async fn merge_preview(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+    Query(q): Query<PreviewQuery>,
+) -> ApiResult<Json<crate::store::MergePreview>> {
+    let cur = current(&state);
+    let preview =
+        cur.inv.merge_preview(&id, &q.other).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    Ok(Json(preview))
+}
+
+/// "Yes, NattoWok recognised it correctly."
+pub(super) async fn confirm_merge(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut cur = current(&state);
+    let name = cur
+        .update(&state.workspace, |inv| inv.confirm_merge(&id))?
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    Ok(Json(json!({ "name": name })))
+}
+
+/// "These aren't the same device": split the latest merge.
+pub(super) async fn undo_merge(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut cur = current(&state);
+    let (name, earlier) = cur
+        .update(&state.workspace, |inv| inv.undo_merge(&id))?
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    Ok(Json(json!({ "name": name, "earlier": earlier })))
+}
+
 pub(super) async fn not_same(
     State(state): State<Shared>,
     Path(id): Path<String>,

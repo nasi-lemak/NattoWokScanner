@@ -4,6 +4,22 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Identity vs. trust; partial scans; translations
+
+**Backlog:** B-012, B-019, B-043 (partly) · **Findings:** COR-01, COR-02, COR-03, COR-04, COR-05, COR-14 (partly)
+
+Changed:
+- `src/matching.rs`: `Similarity` with `by_name` (a name someone chose) and `corroborated` (same model, same ports, or two names). Address-made names don't count; factory names with model numbers count little.
+- `src/store.rs`: automatic recognition needs a name *and* corroboration, and no online device with the same name; it never carries trust; a trusted device's return raises `CheckReturning` (notifies). `MergeRecord` history (50) with `confirm_merge`, `undo_merge` (split + remember as different) and `merge_preview`.
+- `ScanScope` on every report; scope-aware offline, ports, identity and "fixed"; `known_findings` so flickering issues aren't new again; scans of other networks aren't saved.
+- `src/probe.rs`: ADB (5555) and TR-069 (7547) in the quick scan.
+- Dashboard: "Is this really X?" badge and drawer card (confirm / different device), "Merged with X. Undo" for a week, Undo on the toast after a merge. API `merge-preview`, `confirm-match`, `undo-merge`. CLI `merge X --undo / --confirm`.
+- Translations for everything new since the room-check rewrite (room check, presence, pairing, identity) in all four languages, written by an AI and not reviewed by native speakers; obsolete rows removed.
+
+Checked:
+- `scripts/check.sh`: formatting, translation build and engine check (1236 strings), clippy both feature sets, 151 tests: all pass.
+- Playwright on demo data with an unconfirmed recognition: list badge shown; drawer card; "No" splits the entries (the earlier one back with its name and recognised mark, the newcomer a stranger); undoing again is refused; manual merge shows the undo note and undoes. No page errors.
+
 ## Phone pairing, safe data files, audit docs
 
 **Backlog:** B-013, B-015, B-001 · **Findings:** SEC-01, SEC-03, SEC-04, SEC-05, SEC-08, SEC-09, SEC-10, COR-06, COR-09, COR-10 (partly), UX-14, UX-18, UX-22 (partly)

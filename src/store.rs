@@ -10,7 +10,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::matching;
-use crate::model::{Device, DeviceKind, Evidence, NetworkInfo, PossibleMatch, Presence, ScanReport, Session};
+use crate::model::{
+    Device, DeviceKind, Evidence, MergeInfo, NetworkInfo, PossibleMatch, Presence, ScanReport, Session,
+};
 use crate::security;
 
 const MAX_EVENTS: usize = 2000;
@@ -153,6 +155,10 @@ pub enum EventKind {
     /// Far fewer devices than usual answered a scan: more likely a problem
     /// with the router, the Wi-Fi or this computer than everyone leaving.
     FewAnswered,
+    /// A device marked as recognised seemed to come back under a new
+    /// hardware address. Its name carried over, its trust didn't: someone
+    /// should check it's really the same device.
+    CheckReturning,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -194,6 +200,98 @@ pub struct Inventory {
     /// Scans in a row that saw far fewer devices than usual.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub degraded_streak: u32,
+    /// Recent merges, newest last, so they can be confirmed or undone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merges: Vec<MergeRecord>,
+    /// Every security issue seen, with when it was last seen, so one that
+    /// flickers (a device asleep for a scan, a router that didn't answer)
+    /// isn't announced as new again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub known_findings: BTreeMap<String, DateTime<Utc>>,
+}
+
+/// Shown when a scan of another network wasn't saved.
+pub const OTHER_NETWORK_NOTE: &str =
+    "This range isn't part of this computer's network, so the results weren't added to your device list.";
+
+/// An issue not seen for this long is announced again if it comes back.
+const FINDING_MEMORY_DAYS: i64 = 30;
+
+/// Whether this scan actually checked what a finding is about, so its
+/// absence means it's gone rather than unchecked.
+fn finding_checked(id: &str, report: &ScanReport, here: &BTreeSet<&str>, device: Option<&str>) -> bool {
+    if let Some(device) = device
+        && !here.contains(device)
+    {
+        return false;
+    }
+    if id.starts_with("port-") || id.starts_with("router-http:") {
+        return report.scope.ports;
+    }
+    if id.starts_with("exposed-") {
+        return report.exposure.is_some();
+    }
+    if id.starts_with("wifi-") {
+        return report.wifi.is_some();
+    }
+    true
+}
+
+/// How many merges to remember for undo.
+const MAX_MERGES: usize = 50;
+/// How many moved events and dismissed findings a merge remembers.
+const MAX_MOVED: usize = 1000;
+
+/// Two entries joined into one, kept so it can be undone.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct MergeRecord {
+    pub at: DateTime<Utc>,
+    /// The entry that remains.
+    pub into: String,
+    /// The entry that was folded in, as it was just before.
+    pub from: KnownDevice,
+    /// `into` just before the merge; none when it was a newcomer that
+    /// NattoWok recognised on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<KnownDevice>,
+    pub automatic: bool,
+    /// Waiting for someone to say whether it's really the same device.
+    #[serde(default)]
+    pub unconfirmed: bool,
+    #[serde(default)]
+    pub reasons: Vec<String>,
+    /// Events and dismissed findings that moved from `from` to `into`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_events: Vec<(DateTime<Utc>, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_findings: Vec<String>,
+}
+
+impl MergeRecord {
+    fn info(&self) -> MergeInfo {
+        MergeInfo {
+            name: self.from.custom_name.clone().unwrap_or_else(|| self.from.snapshot.name.clone()),
+            at: self.at,
+            automatic: self.automatic,
+            unconfirmed: self.unconfirmed,
+            was_trusted: self.from.trusted,
+            reasons: self.reasons.clone(),
+        }
+    }
+}
+
+/// What merging two entries would do, shown before people confirm it.
+#[derive(Serialize, Clone, Debug)]
+pub struct MergePreview {
+    /// The name the merged device will have.
+    pub name: String,
+    pub notes: bool,
+    pub tags: Vec<String>,
+    /// The merged device will be marked as recognised.
+    pub trusted: bool,
+    pub first_seen: DateTime<Utc>,
+    pub times_seen: u32,
+    pub addresses: usize,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -329,6 +427,14 @@ impl Workspace {
         report: &mut ScanReport,
         policy: PresencePolicy,
     ) -> Result<(String, Inventory, Vec<Event>)> {
+        if !report.scope.own_network {
+            // Another network's devices don't belong in this one's list, and
+            // its own list would be keyed by a router this scan can't see.
+            let mut scratch = Inventory::default();
+            scratch.apply_scan_with(report, policy);
+            report.notes.push(OTHER_NETWORK_NOTE.into());
+            return Ok((String::new(), scratch, Vec::new()));
+        }
         let router_mac = report.devices.iter().find(|d| d.is_gateway).and_then(|d| d.mac.clone());
         let key = match &router_mac {
             Some(mac) => Self::key_from_router(mac),
@@ -421,6 +527,7 @@ impl Inventory {
 
     /// Copies people's labels onto freshly scanned devices.
     pub fn decorate(&self, d: &mut Device) {
+        d.merged = self.merges.iter().rev().find(|m| m.into == d.id).map(MergeRecord::info);
         if let Some(k) = self.devices.get(&d.id) {
             d.custom_name = k.custom_name.clone();
             d.notes = k.notes.clone();
@@ -464,6 +571,23 @@ impl Inventory {
         let at = report.finished_at;
         let first_scan = self.devices.is_empty();
         let mut events = Vec::new();
+        let scope = report.scope;
+        if !scope.hardware_addresses {
+            // Without hardware addresses every device would look new: use the
+            // address each known device was last seen at instead.
+            for d in &mut report.devices {
+                if d.mac.is_none()
+                    && let Some(k) = self.devices.values().find(|k| k.snapshot.ip == d.ip && k.snapshot.mac.is_some())
+                {
+                    d.id = k.id.clone();
+                    d.mac = k.snapshot.mac.clone();
+                }
+            }
+            report.notes.push(
+                "Hardware addresses couldn't be read, so devices were matched by IP address only, nobody was counted as offline and no new devices were added."
+                    .into(),
+            );
+        }
         let now_online: BTreeSet<String> = report.devices.iter().map(|d| d.id.clone()).collect();
         let mut claimed = BTreeSet::new();
         let recent_previous_scan =
@@ -474,6 +598,27 @@ impl Inventory {
             self.last_report.as_ref().map(|r| r.devices.iter().map(|d| d.id.clone()).collect()).unwrap_or_default();
 
         for d in &mut report.devices {
+            // Without hardware addresses, strangers can't be told apart from
+            // known devices at new addresses: show them, but don't add them.
+            if !scope.hardware_addresses && !first_scan && !self.devices.contains_key(&d.id) {
+                d.findings = security::device_findings(d);
+                continue;
+            }
+            // Ports weren't checked: keep what's known. Ports found by a deep
+            // scan stay until the next deep scan, since a quick scan doesn't
+            // look at them.
+            if let Some(k) = self.devices.get(&d.id) {
+                if !scope.ports {
+                    d.open_ports = k.snapshot.open_ports.clone();
+                } else {
+                    for p in &k.snapshot.open_ports {
+                        if !crate::probe::QUICK_PORTS.contains(&p.port) && !d.has_port(p.port) {
+                            d.open_ports.push(p.clone());
+                        }
+                    }
+                    d.open_ports.sort_by_key(|p| p.port);
+                }
+            }
             // A stranger may be a known device with a new hardware address.
             let mut recognised = None;
             if !first_scan
@@ -484,7 +629,7 @@ impl Inventory {
             {
                 claimed.insert(m.id.clone());
                 if auto {
-                    self.rekey(&m.id, &d.id);
+                    self.recognise(&m, &d.id, at);
                     recognised = Some(m);
                 } else {
                     d.possible_match = Some(m);
@@ -548,15 +693,23 @@ impl Inventory {
                     record_presence(&mut known.sessions, at, recent_previous_scan && answered_previous.contains(&d.id));
                     known.snapshot = d.clone();
                     if let Some(m) = &recognised {
+                        let why = m.reasons.iter().take(2).map(|r| r.to_lowercase()).collect::<Vec<_>>().join(", ");
+                        let was_trusted = self.merges.last().is_some_and(|r| r.into == d.id && r.from.trusted);
                         changes.insert(
                             0,
-                            (
-                                EventKind::Recognized,
-                                format!(
-                                    "{label} came back with a new hardware address and was recognised ({})",
-                                    m.reasons.iter().take(2).map(|r| r.to_lowercase()).collect::<Vec<_>>().join(", ")
-                                ),
-                            ),
+                            if was_trusted {
+                                (
+                                    EventKind::CheckReturning,
+                                    format!(
+                                        "{label} seems to be back with a new hardware address ({why}). Its name carried over, but check it's really {label} before marking it as recognised again"
+                                    ),
+                                )
+                            } else {
+                                (
+                                    EventKind::Recognized,
+                                    format!("{label} came back with a new hardware address and was recognised ({why})"),
+                                )
+                            },
                         );
                     }
                     for (kind, msg) in changes {
@@ -578,6 +731,7 @@ impl Inventory {
             && usual >= DEGRADED_MIN_DEVICES
             && (answered as f64) < usual as f64 * DEGRADED_SHARE
             && self.degraded_streak < DEGRADED_MAX_STREAK;
+        let unsure = !scope.hardware_addresses;
         if degraded {
             self.degraded_streak += 1;
             report.notes.push(format!(
@@ -599,7 +753,7 @@ impl Inventory {
                 continue;
             };
             let outside = !in_range(k.snapshot.ip, &report.network.scan_range);
-            if degraded || outside {
+            if degraded || outside || unsure {
                 still_online.insert(id);
                 continue;
             }
@@ -637,8 +791,16 @@ impl Inventory {
             report.wifi.as_ref(),
             self.previous_router.as_deref(),
         );
+        // Inventories from before findings were remembered start from the
+        // last scan's, so upgrading doesn't announce every issue again.
+        if self.known_findings.is_empty()
+            && let Some(r) = &self.last_report
+        {
+            self.known_findings = r.all_findings().map(|f| (f.id.clone(), r.finished_at)).collect();
+        }
+        let forget_before = at - chrono::Duration::days(FINDING_MEMORY_DAYS);
         let previously_seen: BTreeSet<String> =
-            self.last_report.as_ref().map(|r| r.all_findings().map(|f| f.id.clone()).collect()).unwrap_or_default();
+            self.known_findings.iter().filter(|(_, seen)| **seen >= forget_before).map(|(id, _)| id.clone()).collect();
         let now_seen: BTreeSet<String> = report.all_findings().map(|f| f.id.clone()).collect();
         let here: BTreeSet<&str> = report.devices.iter().map(|d| d.id.as_str()).collect();
         let fixed: Vec<(String, Option<String>)> = self
@@ -649,10 +811,15 @@ impl Inventory {
                 !f.ignored
                     && f.severity >= crate::model::Severity::Low
                     && !now_seen.contains(&f.id)
-                    && f.device_id.as_deref().is_none_or(|id| here.contains(id))
+                    && finding_checked(&f.id, report, &here, f.device_id.as_deref())
             })
             .map(|f| (f.title.clone(), f.device_id.clone()))
             .collect();
+        for id in &now_seen {
+            self.known_findings.insert(id.clone(), at);
+        }
+        let prune_before = at - chrono::Duration::days(FINDING_MEMORY_DAYS * 3);
+        self.known_findings.retain(|_, seen| *seen >= prune_before);
         self.mark_ignored(report);
         report.router_guide = report.devices.iter().find(|d| d.is_gateway).map(crate::routers::guide);
         let new_serious: Vec<(String, Option<String>)> = report
@@ -842,56 +1009,101 @@ impl Inventory {
         now_online: &BTreeSet<String>,
         claimed: &BTreeSet<String>,
     ) -> Option<(PossibleMatch, bool)> {
-        let mut scored: Vec<(u32, bool, Vec<String>, &KnownDevice)> = self
+        let mut scored: Vec<(matching::Similarity, &KnownDevice)> = self
             .devices
             .values()
             .filter(|k| !now_online.contains(&k.id) && !claimed.contains(&k.id))
             .filter(|k| !k.snapshot.is_gateway && !k.snapshot.is_self && !self.is_not_same(&d.id, &k.id))
-            .map(|k| {
-                let (score, by_name, reasons) = matching::similarity(d, &k.snapshot);
-                (score, by_name, reasons, k)
-            })
-            .filter(|(score, ..)| *score >= matching::SUGGEST)
+            .map(|k| (matching::similarity(d, &k.snapshot), k))
+            .filter(|(s, _)| s.score >= matching::SUGGEST)
             .collect();
-        scored.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
-        let runner_up = scored.get(1).map_or(0, |s| s.0);
-        let (score, by_name, reasons, k) = scored.into_iter().next()?;
-        // Only private addresses rotate, so only those are carried over silently.
-        let auto = score >= matching::AUTO
-            && by_name
+        scored.sort_by_key(|(s, _)| std::cmp::Reverse(s.score));
+        let runner_up = scored.get(1).map_or(0, |s| s.0.score);
+        let (s, k) = scored.into_iter().next()?;
+        // A device that's online right now with the same name means the name
+        // isn't unique after all (or someone is copying it).
+        let contested = self
+            .devices
+            .values()
+            .filter(|o| now_online.contains(&o.id) && o.id != d.id)
+            .any(|o| matching::similarity(d, &o.snapshot).by_name);
+        // Only private addresses rotate, so only those are carried over
+        // without asking, and only with more to go on than a name the device
+        // gives itself.
+        let auto = s.score >= matching::AUTO
+            && s.by_name
+            && s.corroborated
+            && !contested
             && d.private_mac
             && k.snapshot.private_mac
             && runner_up < matching::SUGGEST;
         let name = k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone());
-        Some((PossibleMatch { id: k.id.clone(), name, score, reasons }, auto))
+        Some((PossibleMatch { id: k.id.clone(), name, score: s.score, reasons: s.reasons }, auto))
     }
 
-    /// Moves a known device to a new id, keeping its labels and history.
-    fn rekey(&mut self, old: &str, new: &str) {
-        let Some(mut k) = self.devices.remove(old) else { return };
+    /// A newcomer is a known device with a new hardware address: move the
+    /// known entry to the new id, keeping its name and history but not its
+    /// trust, and remember it so people can confirm or undo it.
+    fn recognise(&mut self, m: &PossibleMatch, new: &str, at: DateTime<Utc>) {
+        let Some(mut k) = self.devices.remove(&m.id) else { return };
+        let from = k.clone();
         k.id = new.to_string();
+        // Names are what devices say about themselves; trust needs a person.
+        k.trusted = false;
         self.devices.insert(new.to_string(), k);
-        if self.online.remove(old) {
+        if self.online.remove(&m.id) {
             self.online.insert(new.to_string());
         }
-        if let Some(m) = self.missed.remove(old) {
-            self.missed.insert(new.to_string(), m);
+        if let Some(n) = self.missed.remove(&m.id) {
+            self.missed.insert(new.to_string(), n);
         }
-        self.remap(old, new);
+        let (moved_events, moved_findings) = self.remap(&m.id, new);
+        self.record_merge(MergeRecord {
+            at,
+            into: new.to_string(),
+            from,
+            before: None,
+            automatic: true,
+            unconfirmed: true,
+            reasons: m.reasons.clone(),
+            moved_events,
+            moved_findings,
+        });
     }
 
-    /// Points events, dismissed findings and suggestions at `new` instead of `old`.
-    fn remap(&mut self, old: &str, new: &str) {
+    fn record_merge(&mut self, record: MergeRecord) {
+        self.merges.push(record);
+        let excess = self.merges.len().saturating_sub(MAX_MERGES);
+        self.merges.drain(..excess);
+    }
+
+    /// Points events, dismissed findings and suggestions at `new` instead of
+    /// `old`, and says which events and findings moved.
+    fn remap(&mut self, old: &str, new: &str) -> (Vec<(DateTime<Utc>, String)>, Vec<String>) {
+        let mut moved_events = Vec::new();
         for e in &mut self.events {
             if e.device_id.as_deref() == Some(old) {
                 e.device_id = Some(new.to_string());
+                if moved_events.len() < MAX_MOVED {
+                    moved_events.push((e.at, e.message.clone()));
+                }
             }
         }
         let suffix = format!(":{old}");
+        let mut moved_findings = Vec::new();
         self.ignored_findings = self
             .ignored_findings
             .iter()
-            .map(|f| f.strip_suffix(&suffix).map_or_else(|| f.clone(), |prefix| format!("{prefix}:{new}")))
+            .map(|f| match f.strip_suffix(&suffix) {
+                Some(prefix) => {
+                    let moved = format!("{prefix}:{new}");
+                    if moved_findings.len() < MAX_MOVED {
+                        moved_findings.push(moved.clone());
+                    }
+                    moved
+                }
+                None => f.clone(),
+            })
             .collect();
         if let Some(r) = self.last_report.as_mut() {
             r.devices.retain(|d| d.id != old);
@@ -901,6 +1113,118 @@ impl Inventory {
                 }
             }
         }
+        (moved_events, moved_findings)
+    }
+
+    /// What merging `from` into `keep` would carry over.
+    pub fn merge_preview(&self, keep: &str, from: &str) -> Result<MergePreview> {
+        ensure!(keep != from, "those are the same entry already");
+        let old = self.devices.get(from).context("the earlier device wasn't found")?;
+        let k = self.devices.get(keep).context("device not found")?;
+        let mut tags: Vec<String> = k.tags.iter().chain(&old.tags).cloned().collect();
+        tags.sort();
+        tags.dedup();
+        let mut addresses: Vec<Ipv4Addr> = k.ip_history.iter().chain(&old.ip_history).map(|(ip, _)| *ip).collect();
+        addresses.sort();
+        addresses.dedup();
+        Ok(MergePreview {
+            name: k.custom_name.clone().or_else(|| old.custom_name.clone()).unwrap_or_else(|| k.snapshot.name.clone()),
+            notes: k.notes.is_some() || old.notes.is_some(),
+            tags,
+            trusted: k.trusted || old.trusted,
+            first_seen: k.first_seen.min(old.first_seen),
+            times_seen: k.times_seen + old.times_seen,
+            addresses: addresses.len(),
+        })
+    }
+
+    /// Someone confirmed an automatic recognition: it's the same device, so
+    /// it gets back the trust the earlier entry had.
+    pub fn confirm_merge(&mut self, id: &str) -> Result<String> {
+        let record = self
+            .merges
+            .iter_mut()
+            .rev()
+            .find(|m| m.into == id)
+            .context("there's nothing to confirm for this device")?;
+        record.unconfirmed = false;
+        let was_trusted = record.from.trusted;
+        let k = self.devices.get_mut(id).context("device not found")?;
+        k.trusted |= was_trusted;
+        Ok(k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone()))
+    }
+
+    /// Undoes the latest merge into `id`: the earlier entry comes back as it
+    /// was, this one keeps only what happened since, and the two are
+    /// remembered as different devices. Returns both names.
+    pub fn undo_merge(&mut self, id: &str) -> Result<(String, String)> {
+        let pos = self.merges.iter().rposition(|m| m.into == id).context("there's no merge to undo for this device")?;
+        let record = self.merges.remove(pos);
+        let current = self.devices.get(id).cloned().context("device not found")?;
+        let since = |at: &DateTime<Utc>| *at >= record.at;
+        let mut split = match &record.before {
+            // It was its own entry before: back to how it was, plus what happened since.
+            Some(before) => {
+                let mut k = before.clone();
+                k.times_seen += current.times_seen.saturating_sub(before.times_seen + record.from.times_seen);
+                k.sessions.extend(current.sessions.iter().filter(|s| since(&s.from)).cloned());
+                normalize_sessions(&mut k.sessions);
+                k.ip_history.extend(current.ip_history.iter().filter(|(_, at)| since(at)).cloned());
+                k
+            }
+            // A newcomer NattoWok took for the earlier device: a stranger again.
+            None => KnownDevice {
+                id: id.to_string(),
+                custom_name: None,
+                notes: None,
+                tags: Vec::new(),
+                trusted: false,
+                first_seen: record.at,
+                last_seen: current.last_seen,
+                times_seen: current.times_seen.saturating_sub(record.from.times_seen).max(1),
+                ip_history: current.ip_history.iter().filter(|(_, at)| since(at)).cloned().collect(),
+                sessions: current.sessions.iter().filter(|s| since(&s.from)).cloned().collect(),
+                kind_override: None,
+                snapshot: current.snapshot.clone(),
+            },
+        };
+        split.id = id.to_string();
+        split.last_seen = current.last_seen;
+        split.snapshot = current.snapshot.clone();
+        let label = split.custom_name.clone().unwrap_or_else(|| split.snapshot.name.clone());
+        let from_id = record.from.id.clone();
+        let from_label = record.from.custom_name.clone().unwrap_or_else(|| record.from.snapshot.name.clone());
+        self.devices.insert(id.to_string(), split);
+        // The earlier entry comes back unless something else took its id since.
+        self.devices.entry(from_id.clone()).or_insert_with(|| record.from.clone());
+        for e in &mut self.events {
+            if e.device_id.as_deref() == Some(id)
+                && record.moved_events.iter().any(|(at, m)| *at == e.at && *m == e.message)
+            {
+                e.device_id = Some(from_id.clone());
+            }
+        }
+        let suffix = format!(":{id}");
+        let from_suffix = format!(":{from_id}");
+        self.ignored_findings = self
+            .ignored_findings
+            .iter()
+            .map(|f| {
+                if record.moved_findings.contains(f) {
+                    f.strip_suffix(&suffix).map_or_else(|| f.clone(), |p| format!("{p}{from_suffix}"))
+                } else {
+                    f.clone()
+                }
+            })
+            .collect();
+        self.mark_not_same(id, &from_id);
+        self.push_event(
+            Utc::now(),
+            EventKind::Recognized,
+            Some(id),
+            format!("{label} and {from_label} are separate devices again"),
+        );
+        Ok((label, from_label))
     }
 
     /// People confirmed that `from` (an older entry) is the same device as
@@ -908,23 +1232,24 @@ impl Inventory {
     pub fn merge(&mut self, keep: &str, from: &str) -> Result<String> {
         ensure!(keep != from, "those are the same entry already");
         let old = self.devices.get(from).cloned().context("the earlier device wasn't found")?;
+        let before = self.devices.get(keep).cloned().context("device not found")?;
         let k = self.devices.get_mut(keep).context("device not found")?;
         if k.custom_name.is_none() {
             k.custom_name = old.custom_name.clone();
         }
-        k.notes = match (k.notes.take(), old.notes) {
+        k.notes = match (k.notes.take(), old.notes.clone()) {
             (Some(a), Some(b)) if a != b => Some(format!("{b}\n{a}")),
             (a, b) => a.or(b),
         };
-        k.tags.extend(old.tags);
+        k.tags.extend(old.tags.clone());
         k.tags.sort();
         k.tags.dedup();
         k.trusted |= old.trusted;
         k.first_seen = k.first_seen.min(old.first_seen);
         k.times_seen += old.times_seen;
-        k.sessions.extend(old.sessions);
+        k.sessions.extend(old.sessions.clone());
         normalize_sessions(&mut k.sessions);
-        let mut history = old.ip_history;
+        let mut history = old.ip_history.clone();
         history.append(&mut k.ip_history);
         history.sort_by_key(|(_, at)| *at);
         history.dedup_by_key(|(ip, _)| *ip);
@@ -936,7 +1261,18 @@ impl Inventory {
         self.devices.remove(from);
         self.online.remove(from);
         self.missed.remove(from);
-        self.remap(from, keep);
+        let (moved_events, moved_findings) = self.remap(from, keep);
+        self.record_merge(MergeRecord {
+            at: Utc::now(),
+            into: keep.to_string(),
+            from: old,
+            before: Some(before),
+            automatic: false,
+            unconfirmed: false,
+            reasons: Vec::new(),
+            moved_events,
+            moved_findings,
+        });
         if let Some(d) = self.last_report.as_mut().and_then(|r| r.devices.iter_mut().find(|d| d.id == keep)) {
             d.possible_match = None;
             d.is_new = false;
@@ -1011,6 +1347,7 @@ mod tests {
             exposure: None,
             wifi: None,
             router_guide: None,
+            scope: Default::default(),
         }
     }
 
@@ -1209,29 +1546,110 @@ mod tests {
         d
     }
 
-    #[test]
-    fn recognises_rotated_private_addresses() {
+    /// A phone that says which model it is (Apple devices do over Bonjour).
+    fn iphone(ip: u8, mac: &str, host: &str) -> Device {
+        let mut d = phone(ip, mac, host);
+        d.model = Some("iPhone15,2".into());
+        d
+    }
+
+    /// Kim's phone is seen, named and marked as recognised, then leaves.
+    fn kims_phone_left() -> (Inventory, Device, Device) {
         let mut inv = Inventory::default();
         let other = dev(2, "00:00:00:00:00:02");
-        let old = phone(23, "DA:00:00:00:00:01", "Kims-iPhone");
+        let old = iphone(23, "DA:00:00:00:00:01", "Kims-iPhone");
         inv.apply_scan(&mut report(vec![other.clone(), old.clone()], 0));
         inv.update(
             &old.id,
             DeviceUpdate { custom_name: Some("Kim's phone".into()), trusted: Some(true), ..Default::default() },
         );
-        inv.apply_scan(&mut report(vec![other.clone()], 1)); // phone leaves
+        inv.push_event(Utc::now(), EventKind::IpChanged, Some(&old.id), "Kim's phone moved to 192.168.1.23".into());
+        inv.apply_scan(&mut report(vec![other.clone()], 1));
+        (inv, other, old)
+    }
 
-        let new = phone(23, "DA:00:00:00:00:99", "Kims-iPhone");
+    #[test]
+    fn recognises_rotated_private_addresses_without_carrying_trust() {
+        let (mut inv, other, old) = kims_phone_left();
+        let new = iphone(23, "DA:00:00:00:00:99", "Kims-iPhone");
         let mut r = report(vec![other, new.clone()], 2);
         let ev = inv.apply_scan(&mut r);
-        assert!(ev.iter().any(|e| e.kind == EventKind::Recognized), "{ev:?}");
+        // Not a stranger, but someone is asked to check, and it notifies.
+        assert!(ev.iter().any(|e| e.kind == EventKind::CheckReturning), "{ev:?}");
+        assert!(crate::notify::is_important(EventKind::CheckReturning));
         assert!(!ev.iter().any(|e| e.kind == EventKind::NewDevice));
         let d = r.devices.iter().find(|d| d.id == new.id).unwrap();
         assert_eq!(d.custom_name.as_deref(), Some("Kim's phone"));
-        assert!(d.trusted);
+        assert!(!d.trusted, "a name a device gives itself mustn't make it trusted");
         assert!(!d.is_new);
+        let merged = d.merged.as_ref().expect("merge shown");
+        assert!(merged.automatic && merged.unconfirmed && merged.was_trusted);
         assert!(!inv.devices.contains_key(&old.id));
         assert!(inv.events.iter().all(|e| e.device_id.as_deref() != Some(old.id.as_str())));
+
+        // "Yes, it's Kim's phone": trust comes back.
+        assert_eq!(inv.confirm_merge(&new.id).unwrap(), "Kim's phone");
+        let view = inv.current_view().unwrap();
+        let d = view.devices.iter().find(|d| d.id == new.id).unwrap();
+        assert!(d.trusted);
+        assert!(!d.merged.as_ref().unwrap().unconfirmed);
+    }
+
+    #[test]
+    fn a_name_alone_only_suggests() {
+        let (mut inv, other, old) = kims_phone_left();
+        // Same self-given name, nothing else in common beyond the address.
+        let new = phone(23, "DA:00:00:00:00:99", "Kims-iPhone");
+        let mut r = report(vec![other, new.clone()], 2);
+        let ev = inv.apply_scan(&mut r);
+        assert!(ev.iter().any(|e| e.kind == EventKind::NewDevice), "{ev:?}");
+        let d = r.devices.iter().find(|d| d.id == new.id).unwrap();
+        assert_eq!(d.possible_match.as_ref().map(|m| m.id.as_str()), Some(old.id.as_str()));
+        assert!(d.custom_name.is_none() && !d.trusted);
+        assert!(inv.devices.contains_key(&old.id));
+    }
+
+    #[test]
+    fn a_name_used_by_a_device_online_now_is_not_enough() {
+        let mut inv = Inventory::default();
+        let other = dev(2, "00:00:00:00:00:02");
+        let kim = iphone(23, "DA:00:00:00:00:01", "Kims-iPhone");
+        // Something else on the network calls itself the same.
+        let copycat = iphone(30, "DA:00:00:00:00:30", "Kims-iPhone");
+        inv.apply_scan(&mut report(vec![other.clone(), kim.clone(), copycat.clone()], 0));
+        inv.update(&kim.id, DeviceUpdate { trusted: Some(true), ..Default::default() });
+        inv.apply_scan(&mut report(vec![other.clone(), copycat.clone()], 1));
+        let newcomer = iphone(23, "DA:00:00:00:00:99", "Kims-iPhone");
+        let mut r = report(vec![other, copycat, newcomer.clone()], 2);
+        inv.apply_scan(&mut r);
+        let d = r.devices.iter().find(|d| d.id == newcomer.id).unwrap();
+        assert!(d.merged.is_none() && !d.trusted);
+        assert!(inv.devices.contains_key(&kim.id), "Kim's entry stays put");
+    }
+
+    #[test]
+    fn undoing_a_recognition_splits_them_for_good() {
+        let (mut inv, other, old) = kims_phone_left();
+        let new = iphone(23, "DA:00:00:00:00:99", "Kims-iPhone");
+        inv.apply_scan(&mut report(vec![other.clone(), new.clone()], 2));
+        let (name, earlier) = inv.undo_merge(&new.id).unwrap();
+        assert_eq!(earlier, "Kim's phone");
+        assert_eq!(name, "Kims-iPhone");
+        let kim = &inv.devices[&old.id];
+        assert_eq!(kim.custom_name.as_deref(), Some("Kim's phone"));
+        assert!(kim.trusted);
+        let stranger = &inv.devices[&new.id];
+        assert!(stranger.custom_name.is_none() && !stranger.trusted);
+        assert!(inv.is_not_same(&new.id, &old.id));
+        // Kim's earlier events are Kim's again.
+        assert!(inv.events.iter().any(|e| e.device_id.as_deref() == Some(old.id.as_str())));
+        assert!(inv.merges.is_empty());
+        // And it isn't suggested or merged again on the next scan.
+        let mut r = report(vec![other, new.clone()], 3);
+        inv.apply_scan(&mut r);
+        let d = r.devices.iter().find(|d| d.id == new.id).unwrap();
+        assert!(d.possible_match.is_none() && d.merged.is_none());
+        assert!(inv.undo_merge(&new.id).is_err());
     }
 
     #[test]
@@ -1258,12 +1676,126 @@ mod tests {
         no.mark_not_same(&new.id, &old.id);
         assert!(no.current_view().unwrap().devices[0].possible_match.is_none());
 
+        let preview = inv.merge_preview(&new.id, &old.id).unwrap();
+        assert_eq!(preview.name, "Office printer");
+        assert!(!preview.trusted);
         assert_eq!(inv.merge(&new.id, &old.id).unwrap(), "Office printer");
         let view = inv.current_view().unwrap();
         assert_eq!(view.devices.len(), 1);
         assert_eq!(view.devices[0].custom_name.as_deref(), Some("Office printer"));
         assert!(view.devices[0].possible_match.is_none());
         assert!(!view.devices[0].is_new);
+        assert!(!view.devices[0].merged.as_ref().unwrap().automatic);
+
+        // Changed my mind: both entries come back as they were.
+        inv.undo_merge(&new.id).unwrap();
+        assert_eq!(inv.devices[&old.id].custom_name.as_deref(), Some("Office printer"));
+        assert!(inv.devices[&new.id].custom_name.is_none());
+        assert!(inv.is_not_same(&new.id, &old.id));
+    }
+
+    fn telnet(ip: u8, mac: &str) -> Device {
+        let mut d = dev(ip, mac);
+        d.open_ports.push(OpenPort { port: 23, service: "Telnet".into(), banner: None });
+        d
+    }
+
+    fn count(ev: &[Event], kind: EventKind) -> usize {
+        ev.iter().filter(|e| e.kind == kind).count()
+    }
+
+    #[test]
+    fn a_flickering_issue_is_announced_once() {
+        let mut inv = Inventory::default();
+        let other = dev(2, "00:00:00:00:00:02");
+        let cam = telnet(9, "00:00:00:00:00:09");
+        let mut all = Vec::new();
+        all.extend(inv.apply_scan(&mut report(vec![other.clone()], 0)));
+        all.extend(inv.apply_scan(&mut report(vec![other.clone(), cam.clone()], 1)));
+        // Asleep for a scan, then back with the same issue.
+        all.extend(inv.apply_scan(&mut report(vec![other.clone()], 2)));
+        all.extend(inv.apply_scan(&mut report(vec![other.clone(), cam.clone()], 3)));
+        assert_eq!(count(&all, EventKind::NewFinding), 1, "{all:?}");
+        assert_eq!(count(&all, EventKind::FindingFixed), 0, "it wasn't checked, so it wasn't fixed: {all:?}");
+        // Really closed while the device answered: that's a fix.
+        let ev = inv.apply_scan(&mut report(vec![other, dev(9, "00:00:00:00:00:09")], 4));
+        assert_eq!(count(&ev, EventKind::FindingFixed), 1, "{ev:?}");
+    }
+
+    #[test]
+    fn a_wifi_reading_that_failed_doesnt_fix_or_renew_issues() {
+        let wep =
+            crate::wifi::WifiInfo { ssid: Some("Home".into()), security: Some("WEP".into()), ..Default::default() };
+        let mut inv = Inventory::default();
+        let a = dev(2, "00:00:00:00:00:02");
+        let with_wifi = |minute| {
+            let mut r = report(vec![a.clone()], minute);
+            r.wifi = Some(wep.clone());
+            r
+        };
+        inv.apply_scan(&mut with_wifi(0));
+        let mut all = inv.apply_scan(&mut report(vec![a.clone()], 1)); // Wi-Fi couldn't be read
+        all.extend(inv.apply_scan(&mut with_wifi(2)));
+        assert_eq!(count(&all, EventKind::FindingFixed), 0, "{all:?}");
+        assert_eq!(count(&all, EventKind::NewFinding), 0, "{all:?}");
+    }
+
+    #[test]
+    fn a_scan_without_ports_keeps_them() {
+        let mut inv = Inventory::default();
+        let cam = telnet(9, "00:00:00:00:00:09");
+        inv.apply_scan(&mut report(vec![cam.clone()], 0));
+        let mut r = report(vec![dev(9, "00:00:00:00:00:09")], 1);
+        r.scope.ports = false;
+        let ev = inv.apply_scan(&mut r);
+        assert_eq!(count(&ev, EventKind::FindingFixed), 0, "{ev:?}");
+        assert!(r.devices[0].has_port(23));
+        assert!(inv.devices[&cam.id].snapshot.has_port(23));
+    }
+
+    #[test]
+    fn deep_scan_ports_stay_until_the_next_deep_scan() {
+        let mut inv = Inventory::default();
+        let mut d = dev(9, "00:00:00:00:00:09");
+        d.open_ports.push(OpenPort { port: 2049, service: "NFS".into(), banner: None });
+        inv.apply_scan(&mut report(vec![d.clone()], 0));
+        // A quick scan doesn't look at 2049, so it can't say it closed.
+        let mut r = report(vec![dev(9, "00:00:00:00:00:09")], 1);
+        let ev = inv.apply_scan(&mut r);
+        assert!(r.devices[0].has_port(2049));
+        assert_eq!(count(&ev, EventKind::FindingFixed), 0);
+    }
+
+    #[test]
+    fn without_hardware_addresses_nobody_is_new_or_offline() {
+        let mut inv = Inventory::default();
+        let a = dev(10, "00:00:00:00:00:0A");
+        let b = dev(11, "00:00:00:00:00:0B");
+        inv.apply_scan(&mut report(vec![a.clone(), b.clone()], 0));
+        // The neighbour table couldn't be read: devices come back keyed by IP.
+        let no_mac = |ip: u8| Device::new(Ipv4Addr::new(192, 168, 1, ip), None);
+        for minute in 1..5 {
+            let mut r = report(vec![no_mac(10), no_mac(50)], minute);
+            r.scope.hardware_addresses = false;
+            let ev = inv.apply_scan_with(&mut r, PresencePolicy::with_misses(1));
+            assert_eq!(count(&ev, EventKind::NewDevice), 0, "{ev:?}");
+            assert_eq!(count(&ev, EventKind::WentOffline), 0, "{ev:?}");
+            assert_eq!(r.devices[0].id, a.id, "matched by its last address");
+        }
+        assert_eq!(inv.devices.len(), 2, "the stranger wasn't added");
+    }
+
+    #[test]
+    fn scans_of_another_network_arent_saved() {
+        let dir = std::env::temp_dir().join(format!("nattowok-other-net-{}", std::process::id()));
+        let ws = Workspace::new(dir.clone());
+        let mut r = report(vec![dev(9, "00:00:00:00:00:09")], 0);
+        r.scope.own_network = false;
+        let (_, _, events) = ws.record_scan_with(&mut r, PresencePolicy::default()).unwrap();
+        assert!(events.is_empty());
+        assert!(r.notes.iter().any(|n| n == OTHER_NETWORK_NOTE));
+        assert!(!dir.join("networks").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -49,11 +49,12 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Limitations:** "confirmed offline" needs evidence a LAN scan can't give (router client list, B-062); "network changed" is handled by per-network inventories rather than a state.
 
 ### B-012 Identity and trust separation
-- **Priority:** P1 · **Status:** planned (next) · **Verified:** not yet
+- **Priority:** P1 · **Status:** done (identity history beyond the last 50 merges, and MAC-NAT repeaters, remain) · **Verified:** unit tests (`recognises_rotated_private_addresses_without_carrying_trust`, `a_name_alone_only_suggests`, `a_name_used_by_a_device_online_now_is_not_enough`, `undoing_a_recognition_splits_them_for_good`, merge preview and undo in `suggests_then_merges_or_dismisses`, name-strength tests in `matching.rs`), Playwright (list badge, drawer card, split, undo after a manual merge)
 - **Evidence:** COR-03, COR-14.
 - **Components:** `src/store.rs`, `src/matching.rs`, `src/web/devices.rs`, drawer and review UI.
 - **Acceptance:** automatic recognition never copies `trusted`; a recognised newcomer still raises a notifying event ("Sam's phone came back with a new address; check it's really it"); hostname alone is not enough to auto-match; merge shows a preview of what moves; merge can be undone; a wrongly merged entry can be split; "not the same device" is remembered permanently; identity history is kept.
-- **Limitations:** MAC, IP and hostname are never authentication; the UI says "probably".
+- **Done:** `MergeRecord` keeps the earlier entry, the merged one as it was, and what moved, for the last 50 merges; `undo_merge` restores both and marks them as different; `confirm_merge` restores trust; `merge_preview` (API `GET /api/devices/{id}/merge-preview?other=`); the toast after a merge has Undo; `nattowok merge X --undo/--confirm`.
+- **Limitations:** MAC, IP and hostname are never authentication; the UI says "probably". Undo keeps label edits made after the merge only on the remaining entry. Merges older than a week aren't shown in the drawer (the CLI can still undo the last 50).
 
 ### B-013 Secure phone and remote access
 - **Priority:** P1 · **Status:** done (awaiting commit) · **Verified:** unit tests (`pairing.rs`, `web.rs`), Playwright run of the whole flow (owner makes a view-only code, phone is redirected to /pair, wrong code refused, pairs, sees a read-only dashboard, POST refused with 403, code can't be reused, owner removes it, phone is sent back to /pair)
@@ -91,15 +92,17 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** each job has an id, state (queued/running/done/failed/cancelled), progress and error; a panic marks the job failed instead of "running" forever; scans can be cancelled without recording anything; conflicting jobs (scan vs. speed test) don't run together.
 
 ### B-019 Scan correctness
-- **Priority:** P1 · **Status:** partly
+- **Priority:** P1 · **Status:** done · **Verified:** unit tests listed in [audit.md](audit.md) for COR-01, COR-02, COR-04, COR-05
 - **Evidence:** COR-01, COR-02, COR-04, COR-05.
 - **Acceptance:** a scan of another subnet or without ports isn't recorded as a full scan of the home network; a failed ARP read doesn't change identities; "new security issue" only for issues never seen on that device; ADB and TR-069 ports are in the quick port list; deep-scan ports don't produce false "fixed" events.
-- **Done so far:** out-of-range devices aren't judged offline (B-011).
+- **Done:** `ScanScope` (ports checked, hardware addresses read, own network) on every report; `known_findings` memory; `finding_checked` decides when an absence means fixed; quick ports cover every rule.
+- **Limitations:** `scan::run` still has no seam for injecting probe results, so the scope detection itself (ARP empty, own subnet) is covered by reading, not by a test. A deep-scan port that really closed shows until the next deep scan.
 
 ### B-020 Security regression tests
 - **Priority:** P1 · **Status:** partly · **Verified:** tests listed per item
 - **Done:** private address not "fine"; RTSP not a confirmed camera; unpaired API refused; viewer can't change; revoked session refused; Host header checks; security headers; secrets never echoed; corrupt files quarantined; concurrent writers.
-- **Remaining:** trust transfer (B-012), hostile HTML in device names rendered safely (browser test), unsafe webhook URLs and oversized responses (B-017).
+- **Also done:** trust not transferred by automatic matches (B-012); partial scans don't fix or renew issues (B-019).
+- **Remaining:** hostile HTML in device names rendered safely (browser test), unsafe webhook URLs and oversized responses (B-017).
 
 ### B-021 CI/CD
 - **Priority:** P1 · **Status:** won't do automatically, by the owner's decision

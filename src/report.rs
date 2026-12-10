@@ -326,6 +326,7 @@ mod tests {
             exposure: None,
             wifi: None,
             router_guide: None,
+            scope: Default::default(),
         };
         let out = to_anonymised_json(&report);
         for secret in ["Kim", "Penang", "192.168", "12:34:56", "DA:A1", "wlan0"] {

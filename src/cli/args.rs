@@ -152,11 +152,23 @@ pub(crate) enum Command {
     Forget { device: String },
     /// Say two entries are one device (e.g. a phone that changed its private
     /// address); the older entry's name, notes and history move to the first
+    #[command(
+        after_help = "Examples:\n  nattowok merge 192.168.1.88 \"Sam's phone\"   # they're one device\n  nattowok merge \"Sam's phone\" --undo        # they weren't: split them again\n  nattowok merge \"Sam's phone\" --confirm     # NattoWok recognised it correctly"
+    )]
     Merge {
         /// The device as it is now (name, IP or MAC)
         device: String,
         /// The earlier entry it should take over
-        earlier: String,
+        #[arg(required_unless_present_any = ["undo", "confirm"])]
+        earlier: Option<String>,
+        /// Undo the device's latest merge (including one NattoWok made on its
+        /// own) and remember that the two are different devices
+        #[arg(long, conflicts_with_all = ["earlier", "confirm"])]
+        undo: bool,
+        /// Confirm a device NattoWok recognised on its own, so it gets back
+        /// the "recognised" mark the earlier entry had
+        #[arg(long, conflicts_with = "earlier")]
+        confirm: bool,
     },
     /// Watch devices answer in real time. Unplug something and see which one
     /// stops answering: the easy way to work out what a mystery device is

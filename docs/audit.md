@@ -43,11 +43,11 @@ Status: **fixed** (changed and covered by a test or a browser check),
 
 | ID | P | Finding | Status |
 |---|---|---|---|
-| COR-01 | P1 | Partial scans recorded as full scans | **partly**: devices outside the scanned range are no longer judged offline; `--no-ports` and other-subnet `--target` still recorded normally |
-| COR-02 | P1 | Failed ARP read changes every device's identity | open |
-| COR-03 | P1 | Auto-recognition transfers trust on a hostname match and hides "New device" | open (next) |
-| COR-04 | P1 | "New security issue" re-alerts after a one-scan absence | open |
-| COR-05 | P1 | ADB/TR-069 rules can't fire; deep-scan results cause false "Fixed" | open |
+| COR-01 | P1 | Partial scans recorded as full scans | **fixed**: each report carries its scope; devices outside the range aren't judged offline; a scan without ports keeps the known ports and claims no fixes; a `--target` outside this computer's subnet isn't saved (tests `a_scan_without_ports_keeps_them`, `scans_of_another_network_arent_saved`, `devices_outside_the_scanned_range_are_not_offline`) |
+| COR-02 | P1 | Failed ARP read changes every device's identity | **fixed**: without hardware addresses, devices are matched to known ones by their last IP, nobody is added or marked offline, and the report says so (test `without_hardware_addresses_nobody_is_new_or_offline`). No test seam for `scan::run` itself yet |
+| COR-03 | P1 | Auto-recognition transfers trust on a hostname match and hides "New device" | **fixed**: trust is never carried over automatically; a trusted device's return raises a notifying "check a returning device" event; automatic matches need a name *and* a corroborating sign, and no online device with the same name; confirm or undo from the drawer or `merge --confirm/--undo` (tests in `store.rs`, `matching.rs`) |
+| COR-04 | P1 | "New security issue" re-alerts after a one-scan absence | **fixed**: issues are remembered for 30 days (`known_findings`, seeded from the last scan on upgrade); "fixed" only when what the issue is about was checked: the device answered, ports were scanned, UPnP or Wi-Fi was read (tests `a_flickering_issue_is_announced_once`, `a_wifi_reading_that_failed_doesnt_fix_or_renew_issues`) |
+| COR-05 | P1 | ADB/TR-069 rules can't fire; deep-scan results cause false "Fixed" | **fixed**: 5555 and 7547 are in the quick scan, a test checks every rule's port is; ports only a deep scan checks stay until the next deep scan (tests `every_port_a_rule_checks_is_in_the_quick_scan`, `deep_scan_ports_stay_until_the_next_deep_scan`) |
 | COR-06 | P1 | Silent reset to defaults then overwrite; non-atomic writes | **fixed**: all data files go through `src/files.rs` (atomic, private, quarantine on corruption, errors surfaced) |
 | COR-07 | P2 | One missed scan means offline | **fixed**: offline after N missed scans (default 2, +2 for phones and private-address devices), degraded scans mark nobody offline, presence states (tests `one_missed_scan_is_not_offline`, `a_scan_that_misses_most_devices_marks_nobody_offline`, `devices_outside_the_scanned_range_are_not_offline`) |
 | COR-08 | P2 | Stale ARP entries count as online | open |
@@ -56,7 +56,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | COR-11 | P2 | Job panics leave "running"; no cancellation | open |
 | COR-12 | P2 | Health score ignores coverage; dismissing raises it | open |
 | COR-13 | P2 | KEV matching without version evidence | open |
-| COR-14 | P2 | False merges and identity swaps | open |
+| COR-14 | P2 | False merges and identity swaps | **partly**: names built from the address (`PC-192-168-1-23`) don't count, factory names with a model number (`Galaxy-A54-5G`) count little, and any merge can be undone; MAC-NAT repeaters still open |
 | COR-15 | P2 | "Opened port" flapping | open |
 | COR-16 | P2 | Outage left open when monitoring stops | open |
 | COR-17 | P2 | "DNS slow" when only a secondary server fails | open |

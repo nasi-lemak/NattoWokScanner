@@ -11,7 +11,7 @@ use crate::store::{Event, EventKind};
 
 /// Events worth interrupting someone for.
 pub fn is_important(kind: EventKind) -> bool {
-    matches!(kind, EventKind::NewDevice | EventKind::NewFinding | EventKind::NewOpenPort)
+    matches!(kind, EventKind::NewDevice | EventKind::NewFinding | EventKind::NewOpenPort | EventKind::CheckReturning)
 }
 
 /// One notification per important event, or a single summary when there
@@ -21,6 +21,7 @@ pub fn summarize(events: &[Event]) -> Vec<(String, String)> {
     let title = |e: &Event| match e.kind {
         EventKind::NewDevice => "New device on your network",
         EventKind::NewFinding => "New security issue",
+        EventKind::CheckReturning => "Check a returning device",
         _ => "Something changed on your network",
     };
     if important.len() <= 3 {

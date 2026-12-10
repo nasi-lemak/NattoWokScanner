@@ -296,6 +296,16 @@ pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
     devices.sort_by_key(|d| d.ip);
 
     progress("Done", 1.0);
+    // The first address of the range tells whether it's this computer's own
+    // subnet (a --target elsewhere isn't).
+    let own_subnet = format!("{}/{}", info.ip, info.prefix);
+    let own_network = targets.first().is_none_or(|first| crate::store::in_range(*first, &own_subnet));
+    let others_answered = devices.iter().any(|d| !d.is_self && !d.is_gateway);
+    let scope = crate::model::ScanScope {
+        ports: opts.ports,
+        hardware_addresses: !(arp.is_empty() && others_answered && own_network),
+        own_network,
+    };
     Ok(ScanReport {
         started_at,
         finished_at: Utc::now(),
@@ -307,6 +317,7 @@ pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
         exposure,
         wifi,
         router_guide: None,
+        scope,
     })
 }
 

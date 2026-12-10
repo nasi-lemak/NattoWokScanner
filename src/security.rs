@@ -380,6 +380,20 @@ pub fn health_score<'a>(findings: impl Iterator<Item = &'a Finding>) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_port_a_rule_checks_is_in_the_quick_scan() {
+        // Otherwise the rule can only fire after a deep scan.
+        let mut d = crate::model::Device::new("192.168.1.9".parse().unwrap(), None);
+        d.open_ports =
+            (1..=u16::MAX).map(|port| crate::model::OpenPort { port, service: String::new(), banner: None }).collect();
+        for f in super::device_findings(&d) {
+            if let Some(port) = f.id.strip_prefix("port-").and_then(|r| r.split(':').next()) {
+                let port: u16 = port.parse().unwrap();
+                assert!(crate::probe::QUICK_PORTS.contains(&port), "port {port} ({}) isn't in QUICK_PORTS", f.title);
+            }
+        }
+    }
+
     use super::*;
     use crate::model::OpenPort;
     use std::net::Ipv4Addr;

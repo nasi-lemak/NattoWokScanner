@@ -23,7 +23,7 @@
   }
   if (!nameInput.value) {
     const ua = navigator.userAgent;
-    nameInput.value = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android phone" : "Browser";
+    nameInput.value = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? t("Android phone") : t("Browser");
   }
   (fromLink ? nameInput : codeInput).focus();
 
