@@ -70,6 +70,50 @@ async fn script(Path(name): Path<String>) -> Response {
 }
 const STYLE: &str = include_str!("../web/style.css");
 const ICON: &str = include_str!("../web/icon.svg");
+/// PNG icons for "Add to Home Screen" and installed-app launchers.
+const PNG_ICONS: &[(&str, &[u8])] = &[
+    ("icon-192.png", include_bytes!("../web/icon-192.png")),
+    ("icon-512.png", include_bytes!("../web/icon-512.png")),
+    ("icon-maskable-512.png", include_bytes!("../web/icon-maskable-512.png")),
+    ("apple-touch-icon.png", include_bytes!("../web/apple-touch-icon.png")),
+];
+
+async fn png_icon(Path(name): Path<String>) -> Response {
+    match PNG_ICONS.iter().find(|(n, _)| *n == name) {
+        Some((_, body)) => {
+            ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "max-age=86400")], *body).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Lets phones and desktop browsers add the dashboard to the home screen or
+/// app list. The start address carries the key when the listener needs one,
+/// so the icon keeps working; the key is only given to someone who has it.
+async fn manifest(Extension(page): Extension<PageAccess>, Query(q): Query<KeyQuery>) -> Response {
+    if page.require_key && q.key.as_deref() != Some(page.token.as_str()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let start = if page.require_key { format!("/?key={}", page.token) } else { "/".to_string() };
+    let body = json!({
+        "name": "NattoWok Scanner",
+        "short_name": "NattoWok",
+        "description": "See every device on your network and what needs attention.",
+        "start_url": start,
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#f6f3ec",
+        "theme_color": "#2f6f4f",
+        "icons": [
+            { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+            { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+            { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+            { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+        ],
+    });
+    ([(header::CONTENT_TYPE, "application/manifest+json"), (header::CACHE_CONTROL, "no-store")], body.to_string())
+        .into_response()
+}
 
 #[derive(Serialize, Clone, Default)]
 pub struct Job {
@@ -146,6 +190,11 @@ pub struct AppState {
     shutdown: tokio::sync::Notify,
     /// After stopping, start the background service in our place.
     handover: std::sync::atomic::AtomicBool,
+    /// A check for a new version is running.
+    update_checking: std::sync::atomic::AtomicBool,
+    /// When the last automatic check was tried, so a failing one waits an hour.
+    #[cfg_attr(not(feature = "tls"), allow(dead_code))]
+    update_attempt: Mutex<Option<DateTime<Utc>>>,
     token: String,
     remote: bool,
 }
@@ -308,7 +357,11 @@ async fn index(Extension(page): Extension<PageAccess>, Query(q): Query<KeyQuery>
         )
             .into_response();
     }
-    let page = INDEX.replace("__NATTOWOK_TOKEN__", &page.token).replace("__VERSION__", env!("CARGO_PKG_VERSION"));
+    let key = if page.require_key { format!("?key={}", page.token) } else { String::new() };
+    let page = INDEX
+        .replace("__NATTOWOK_TOKEN__", &page.token)
+        .replace("__MANIFEST_KEY__", &key)
+        .replace("__VERSION__", env!("CARGO_PKG_VERSION"));
     ([(header::CACHE_CONTROL, "no-store")], Html(page)).into_response()
 }
 
@@ -332,6 +385,7 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "plan_up_mbps": settings.plan_up_mbps,
         "speed_tests_per_day": settings.speed_tests_per_day,
         "speed_tests_here": settings.speed_test_network.as_deref() == Some(cur.key.as_str()),
+        "update_check": settings.update_check,
         "alerts": settings.alerts.iter().map(|a| a.describe()).collect::<Vec<_>>(),
     });
     Json(json!({
@@ -359,6 +413,11 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
             "service_mode": state.service_mode,
         },
         "lists": { "vendors": crate::oui::source(), "flaws": crate::flaws::source(), "can_update": cfg!(feature = "tls") },
+        "update": {
+            "status": crate::updates::load(state.workspace.root()),
+            "checking": state.update_checking.load(std::sync::atomic::Ordering::Relaxed),
+            "can_check": cfg!(feature = "tls"),
+        },
         "coverage": coverage_view(&state, &cur.key),
         "plan": plan_view(&state, &cur.key, &settings),
     }))
@@ -395,6 +454,9 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/js/{name}", get(script))
         .route("/style.css", get(|| async { asset("text/css; charset=utf-8", STYLE) }))
         .route("/icon.svg", get(|| async { asset("image/svg+xml", ICON) }))
+        .route("/icons/{name}", get(png_icon))
+        .route("/apple-touch-icon.png", get(|| png_icon(Path("apple-touch-icon.png".into()))))
+        .route("/manifest.webmanifest", get(manifest))
         .route("/api/state", get(state_json))
         .route("/api/scan", post(start_scan))
         .route("/api/doctor", post(start_doctor))
@@ -402,6 +464,7 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/room-check", post(start_room_check))
         .route("/api/service", post(background_service))
         .route("/api/update-lists", post(update_lists))
+        .route("/api/update-check", post(check_update_now))
         .route("/api/outages", get(outages))
         .route("/api/coverage", post(measure_coverage))
         .route("/api/coverage/{room}", axum::routing::delete(remove_coverage))
@@ -470,6 +533,8 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         bg_installed: std::sync::atomic::AtomicBool::new(crate::service::installed()),
         shutdown: tokio::sync::Notify::new(),
         handover: std::sync::atomic::AtomicBool::new(false),
+        update_checking: std::sync::atomic::AtomicBool::new(false),
+        update_attempt: Mutex::new(None),
         token: token.clone(),
         remote,
     });
@@ -564,6 +629,8 @@ mod tests {
             bg_installed: std::sync::atomic::AtomicBool::new(false),
             shutdown: tokio::sync::Notify::new(),
             handover: std::sync::atomic::AtomicBool::new(false),
+            update_checking: std::sync::atomic::AtomicBool::new(false),
+            update_attempt: Mutex::new(None),
             scan: Arc::default(),
             doctor: Arc::default(),
             diagnosis: Mutex::new(None),
@@ -664,6 +731,17 @@ mod tests {
             code(app().oneshot(get("/api/state", "192.168.1.10:7878", Some("phonekey"))).await.unwrap()),
             StatusCode::OK
         );
+        // The home-screen manifest only hands its keyed start address to
+        // someone who already has the key.
+        assert_eq!(
+            code(app().oneshot(get("/manifest.webmanifest", "192.168.1.10:7878", None)).await.unwrap()),
+            StatusCode::UNAUTHORIZED
+        );
+        let resp = app().oneshot(get("/manifest.webmanifest?key=phonekey", "192.168.1.10:7878", None)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(manifest["start_url"], "/?key=phonekey");
         // Turning it off applies immediately.
         state.settings.lock().unwrap().value.phone_access = false;
         assert_eq!(

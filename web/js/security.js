@@ -34,8 +34,8 @@ function exposurePanel(report) {
   const exp = report.exposure;
   if (!exp) {
     return `<div class="panel"><h3>Open to the internet</h3>
-      <p>Your router didn't share a list of open ports. Usually that means automatic port opening (UPnP) is off, which is good.
-      Ports forwarded by hand in the router's settings can't be seen from inside your network by any scanner; check the router's "Port forwarding" page for those.</p></div>`;
+      <p>Your router didn't share a list of open ports. Usually that means automatic port opening (UPnP) is off, which is good.</p>
+      <p>Ports forwarded by hand in the router's settings can't be seen from inside your network by any scanner; check the router's "Port forwarding" page for those.</p></div>`;
   }
   const mappings = exp.mappings.filter((m) => m.enabled);
   const byIp = (ip) => report.devices.find((d) => d.ip === ip && d.online);

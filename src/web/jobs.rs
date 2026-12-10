@@ -76,6 +76,17 @@ pub(super) async fn auto_scan_loop(state: Shared) {
         // Picks up `nattowok phone` and address changes.
         sync_phone(&state).await;
         let settings = settings(&state).clone();
+        #[cfg(feature = "tls")]
+        if settings.update_check
+            && crate::updates::due(crate::updates::load(state.workspace.root()).as_ref(), Utc::now())
+        {
+            let now = Utc::now();
+            let mut attempt = state.update_attempt.lock().unwrap();
+            if attempt.is_none_or(|at| now - at >= chrono::Duration::hours(1)) {
+                *attempt = Some(now);
+                tokio::spawn(run_update_check(state.clone(), settings.notifications));
+            }
+        }
         if settings.auto_scan_minutes == 0 {
             continue;
         }
@@ -222,6 +233,53 @@ pub(super) async fn update_lists(State(state): State<Shared>) -> ApiResult<Json<
     {
         let _ = state;
         Err(ApiError(StatusCode::NOT_IMPLEMENTED, "this build of NattoWok can't download updates".into()))
+    }
+}
+
+/// Checks for a new version once at a time; tells the person once per
+/// version, with a desktop notification if they have those on.
+#[cfg(feature = "tls")]
+async fn run_update_check(state: Shared, notify_desktop: bool) -> anyhow::Result<crate::updates::Status> {
+    use std::sync::atomic::Ordering;
+    if state.update_checking.swap(true, Ordering::SeqCst) {
+        anyhow::bail!("already checking");
+    }
+    let root = state.workspace.root().to_path_buf();
+    let result = crate::updates::check(&root).await;
+    if let Ok(status) = &result
+        && status.newer
+        && status.notified != status.latest
+    {
+        if notify_desktop {
+            let _ = notify::send(
+                "A new version of NattoWok is out",
+                &format!(
+                    "Version {} is ready to download. Open NattoWok to see what's new.",
+                    status.latest.as_deref().unwrap_or("")
+                ),
+            )
+            .await;
+        }
+        let mut seen = status.clone();
+        seen.notified = status.latest.clone();
+        let _ = crate::updates::save(&root, &seen);
+    }
+    state.update_checking.store(false, Ordering::SeqCst);
+    result
+}
+
+/// "Check now" in the dashboard.
+pub(super) async fn check_update_now(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+    #[cfg(feature = "tls")]
+    {
+        let notify_desktop = settings(&state).notifications;
+        let status = run_update_check(state, notify_desktop).await?;
+        Ok(Json(json!(status)))
+    }
+    #[cfg(not(feature = "tls"))]
+    {
+        let _ = state;
+        Err(ApiError(StatusCode::NOT_IMPLEMENTED, "this build of NattoWok can't check online".into()))
     }
 }
 

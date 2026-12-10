@@ -40,7 +40,7 @@ function renderReview() {
   const d = state.data.report.devices.find((x) => x.id === review.queue[review.i]);
   if (!d) return nextReview();
   const n = review.queue.length;
-  const clues = (d.evidence || []).slice(0, 2).map((e) => esc(e.detail)).join(" · ");
+  const clues = (d.evidence || []).slice(0, 2).map((e) => `<span>${esc(e.detail)}</span>`).join(" · ");
   dlg.innerHTML = `
     <div class="review-head"><span class="hint">Device ${review.i + 1} of ${n}</span>
       <button class="btn ghost icon-only" id="rv-close" aria-label="Close review">✕</button></div>
@@ -50,8 +50,8 @@ function renderReview() {
       <div style="min-width:0;flex:1">
         <label class="hint" for="rv-name">Name it something you'll recognise</label>
         <input class="name-input" id="rv-name" value="${esc(name(d))}">
-        <p class="rv-meta">${esc([d.model, d.vendor || (d.private_mac ? "private Wi-Fi address" : null), d.ip].filter(Boolean).join(" · "))}</p>
-        ${clues ? `<p class="hint">Why we think so: ${clues}</p>` : `<p class="hint">It didn't reveal much about itself.</p>`}
+        <p class="rv-meta">${esc([d.model, d.vendor || (d.private_mac ? t("private Wi-Fi address") : null), d.ip].filter(Boolean).join(" · "))}</p>
+        ${clues ? `<p class="hint"><span>Why we think so:</span> ${clues}</p>` : `<p class="hint">It didn't reveal much about itself.</p>`}
         <label class="rv-kind">Type <select id="rv-kind">${kindOptions(d)}</select></label>
       </div>
     </div>

@@ -46,7 +46,7 @@ function renderRoom(d) {
       <ul class="reasons">${check.hotspots.map((h) => `<li><strong>${esc(h.ssid)}</strong>${h.signal_percent != null ? ` <span class="hint">signal ${h.signal_percent}%</span>` : ""}</li>`).join("")}</ul>
       <p class="hint">Cameras broadcast one while being set up, or to stream without the host's Wi-Fi. A stronger signal means it's closer: walk around and check again.</p>
     </div>` : "";
-  const fineList = fine.length ? `<details class="room-fine"><summary>Fine (${fine.length})</summary><ul>${fine.map((x) => `<li><strong translate="no">${esc(x.name)}</strong> <span class="hint">${esc(x.reasons.join(" · "))}</span></li>`).join("")}</ul></details>` : "";
+  const fineList = fine.length ? `<details class="room-fine"><summary>Fine (${fine.length})</summary><ul>${fine.map((x) => `<li><strong translate="no">${esc(x.name)}</strong> <span class="hint">${x.reasons.map((r) => `<span>${esc(r)}</span>`).join(" · ")}</span></li>`).join("")}</ul></details>` : "";
   el.innerHTML = `${intro}${error}
     <div class="verdict ${tone}"><h2>${esc(check.headline)}</h2><p>${sub}</p></div>
     ${isolated}${gone}

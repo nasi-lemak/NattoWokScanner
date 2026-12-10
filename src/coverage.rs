@@ -193,7 +193,8 @@ fn names(spots: &[&Spot]) -> String {
     match n.len() {
         0 => String::new(),
         1 => n[0].to_string(),
-        _ => format!("{} and {}", n[..n.len() - 1].join(", "), n[n.len() - 1]),
+        // A comma rather than "and", so the sentence translates in the dashboard.
+        _ => n.join(", "),
     }
 }
 
