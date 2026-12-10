@@ -196,6 +196,10 @@ pub struct AppState {
     handover: std::sync::atomic::AtomicBool,
     /// A check for a new version is running.
     update_checking: std::sync::atomic::AtomicBool,
+    /// A deep port check or a list download is running; one at a time.
+    deep_scanning: std::sync::atomic::AtomicBool,
+    #[cfg_attr(not(feature = "tls"), allow(dead_code))]
+    lists_updating: std::sync::atomic::AtomicBool,
     /// When the last automatic check was tried, so a failing one waits an hour.
     #[cfg_attr(not(feature = "tls"), allow(dead_code))]
     update_attempt: Mutex<Option<DateTime<Utc>>>,
@@ -368,6 +372,25 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 fn client_ip(req: &Request) -> Option<std::net::IpAddr> {
     req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
+}
+
+/// Holds a "one at a time" flag until dropped, so a failure or panic
+/// can't leave it set.
+struct OneAtATime<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl<'a> OneAtATime<'a> {
+    fn start(flag: &'a std::sync::atomic::AtomicBool, what: &str) -> ApiResult<Self> {
+        if flag.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err(ApiError(StatusCode::CONFLICT, format!("{what} is already running")));
+        }
+        Ok(OneAtATime(flag))
+    }
+}
+
+impl Drop for OneAtATime<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// Constant-time comparison for tokens.
@@ -668,6 +691,8 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         shutdown: tokio::sync::Notify::new(),
         handover: std::sync::atomic::AtomicBool::new(false),
         update_checking: std::sync::atomic::AtomicBool::new(false),
+        deep_scanning: std::sync::atomic::AtomicBool::new(false),
+        lists_updating: std::sync::atomic::AtomicBool::new(false),
         update_attempt: Mutex::new(None),
         token: token.clone(),
         remote,
@@ -770,6 +795,21 @@ fn open_browser(url: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_job_at_a_time_and_the_flag_clears_on_failure() {
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        let Ok(first) = OneAtATime::start(&flag, "A port check") else { panic!("didn't start") };
+        let Err(second) = OneAtATime::start(&flag, "A port check") else { panic!("ran twice at once") };
+        assert_eq!(second.0, StatusCode::CONFLICT);
+        drop(first);
+        let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _g = OneAtATime::start(&flag, "A port check");
+            panic!("job failed");
+        }));
+        assert!(again.is_err());
+        assert!(OneAtATime::start(&flag, "A port check").is_ok());
+    }
     use axum::body::Body;
     use axum::http::Request as HttpRequest;
     use tower::ServiceExt;
@@ -790,6 +830,8 @@ mod tests {
             shutdown: tokio::sync::Notify::new(),
             handover: std::sync::atomic::AtomicBool::new(false),
             update_checking: std::sync::atomic::AtomicBool::new(false),
+            deep_scanning: std::sync::atomic::AtomicBool::new(false),
+            lists_updating: std::sync::atomic::AtomicBool::new(false),
             update_attempt: Mutex::new(None),
             scan: Arc::default(),
             doctor: Arc::default(),

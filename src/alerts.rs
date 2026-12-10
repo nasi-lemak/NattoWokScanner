@@ -107,11 +107,39 @@ impl AlertTarget {
                 "a Discord webhook address starts with https://discord.com/api/webhooks/"
             ),
             AlertTarget::Webhook { url } => {
-                anyhow::ensure!(url_ok(url), "the webhook address must start with http:// or https://")
+                anyhow::ensure!(url_ok(url), "the webhook address must start with http:// or https://");
+                check_address(url)?;
             }
+        }
+        if let AlertTarget::Ntfy { url } = self {
+            check_address(url)?;
         }
         Ok(())
     }
+}
+
+/// An http(s) address with a host, and nothing that could split or bend
+/// the request it's turned into: no spaces or control characters, no
+/// user name or password, no fragment.
+fn check_address(url: &str) -> Result<()> {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let authority = rest.split(['/', '?']).next().unwrap_or("");
+    anyhow::ensure!(
+        !url.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "the address can't contain spaces or line breaks"
+    );
+    anyhow::ensure!(
+        !authority.contains('@'),
+        "put the user name or password somewhere else; the address can't contain one"
+    );
+    anyhow::ensure!(!url.contains('#'), "the address can't contain a # part");
+    let host =
+        authority.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map_or(authority, |(h, _)| h);
+    anyhow::ensure!(
+        !host.is_empty(),
+        "the address needs a host name, e.g. http://homeassistant.local:8123/api/webhook/…"
+    );
+    Ok(())
 }
 
 /// A hard-to-guess ntfy topic: anyone who knows a topic name can read it.
@@ -175,8 +203,11 @@ async fn post(url: &str, json: &str) -> Result<()> {
         #[cfg(not(feature = "tls"))]
         bail!("this build can only send alerts to http:// addresses")
     };
+    // Only the status: what a server says back isn't shown, so an alert
+    // address can't be used to read pages from other machines.
+    let _ = text;
     if !(200..300).contains(&status) {
-        bail!("the service answered {status}: {}", text.chars().take(200).collect::<String>());
+        bail!("the service answered with HTTP status {status}");
     }
     Ok(())
 }
@@ -213,6 +244,26 @@ mod tests {
         tg.validate().unwrap();
         assert!(!tg.describe().contains("ABC"));
         assert!(random_ntfy_url().starts_with("https://ntfy.sh/nattowok-"));
+    }
+
+    #[test]
+    fn webhook_addresses_must_be_plain() {
+        let hook = |u: &str| AlertTarget::Webhook { url: u.into() }.validate();
+        hook("http://homeassistant.local:8123/api/webhook/abc").unwrap();
+        // Home Assistant on this same machine is a normal setup.
+        hook("http://127.0.0.1:8123/api/webhook/abc").unwrap();
+        for bad in [
+            "http://user:pw@example.com/x",
+            "http://example.com/x y",
+            "http://example.com/x\r\nHost: other",
+            "http://example.com/x#frag",
+            "http:///x",
+            "http://:80/x",
+            "ftp://example.com/x",
+        ] {
+            assert!(hook(bad).is_err(), "{bad}");
+        }
+        assert!(AlertTarget::Ntfy { url: "https://ntfy.sh/top ic".into() }.validate().is_err());
     }
 
     #[test]

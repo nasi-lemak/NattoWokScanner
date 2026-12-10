@@ -294,6 +294,16 @@ pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
         devices.push(d);
     }
     devices.sort_by_key(|d| d.ip);
+    for d in &mut devices {
+        d.sanitize();
+    }
+    let mut wifi = wifi;
+    if let Some(w) = &mut wifi {
+        crate::untrusted::clean_opt(&mut w.ssid, crate::untrusted::NAME);
+        for n in &mut w.neighbors {
+            crate::untrusted::clean_opt(&mut n.ssid, crate::untrusted::NAME);
+        }
+    }
 
     progress("Done", 1.0);
     // The first address of the range tells whether it's this computer's own

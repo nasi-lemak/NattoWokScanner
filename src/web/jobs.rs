@@ -221,6 +221,7 @@ pub(super) async fn background_service(
 pub(super) async fn update_lists(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
     #[cfg(feature = "tls")]
     {
+        let _running = OneAtATime::start(&state.lists_updating, "A list update")?;
         let root = state.workspace.root();
         let (vendors, flaws) = tokio::join!(crate::oui::download(root), crate::flaws::download(root));
         let show = |r: anyhow::Result<String>| match r {

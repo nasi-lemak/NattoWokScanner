@@ -52,6 +52,16 @@ async fn request(
     headers: &[(&str, &str)],
     body: &str,
 ) -> Result<Response> {
+    // Nothing may end a line early and smuggle in headers or a second request.
+    let bad = |s: &str| s.chars().any(|c| c.is_control());
+    anyhow::ensure!(
+        !bad(method) && !bad(host) && !bad(path) && !path.contains(' ') && path.starts_with('/'),
+        "refusing a malformed request to {}",
+        host.chars().filter(|c| !c.is_control()).collect::<String>()
+    );
+    for (k, v) in headers {
+        anyhow::ensure!(!bad(k) && !bad(v) && !k.contains(':'), "refusing a malformed request header");
+    }
     let mut stream = TcpStream::connect(addr).await?;
     let mut request = format!(
         "{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: NattoWokScanner/{}\r\nAccept: */*\r\nConnection: close\r\n",
@@ -142,6 +152,24 @@ pub fn xml_text(doc: &str, tag: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn refuses_requests_that_could_smuggle_lines() {
+        // Nothing listens on port 9 of the test address; a malformed request
+        // must be refused before any connection is tried.
+        let addr: SocketAddr = "192.0.2.1:9".parse().unwrap();
+        for (host, path, header) in [
+            ("a\r\nX: y", "/", ("A", "b")),
+            ("a", "/x HTTP/1.1\r\nX: y", ("A", "b")),
+            ("a", "/x y", ("A", "b")),
+            ("a", "x", ("A", "b")),
+            ("a", "/", ("A", "b\r\nEvil: 1")),
+            ("a", "/", ("A: c", "b")),
+        ] {
+            let e = request(addr, "GET", host, path, &[header], "").await.unwrap_err();
+            assert!(e.to_string().starts_with("refusing a malformed request"), "{e}");
+        }
+    }
 
     #[test]
     fn parses_response_and_title() {

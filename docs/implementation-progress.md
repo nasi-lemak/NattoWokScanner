@@ -4,6 +4,22 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Hostile device data, notifications, webhooks, one job at a time
+
+**Backlog:** B-017 (partly), B-018 (partly) · **Findings:** SEC-02, SEC-06, SEC-07, SEC-12 (partly)
+
+Changed:
+- `src/untrusted.rs` (new): one cleaner for text that came off the network: whitespace collapsed, control characters and invisible formatting characters (zero-width, bidi overrides) removed, length capped.
+- `Device::sanitize` runs on every device at the end of a scan (names, model, vendor, evidence, ports and banners, advertised services, UPnP fields); Wi-Fi network names and room-check hotspot names are cleaned too.
+- `src/notify.rs`: `notify-send -- title body` with `&`, `<`, `>` escaped, killed after 15 seconds.
+- `src/alerts.rs`: webhook and ntfy addresses can't contain spaces, control characters, a user name or password, or a fragment, and need a host; a failed test shows the HTTP status only.
+- `src/http.rs`: requests with control characters in the method, host, path or headers are refused before connecting.
+- `src/web.rs`: deep port checks and list downloads run one at a time; a second request gets 409.
+
+Checked:
+- New tests: escape codes and disguises removed, length caps, request smuggling refused, webhook address rules, one-at-a-time guard clears after a panic.
+- `scripts/check.sh`: all pass, 156 tests.
+
 ## Identity vs. trust; partial scans; translations
 
 **Backlog:** B-012, B-019, B-043 (partly) · **Findings:** COR-01, COR-02, COR-03, COR-04, COR-05, COR-14 (partly)

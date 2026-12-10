@@ -272,7 +272,8 @@ pub async fn banner(ip: Ipv4Addr, port: u16) -> Option<String> {
 
 pub async fn describe_ports(ip: Ipv4Addr, open: &[u16]) -> Vec<OpenPort> {
     futures_join_all(open.iter().map(|&port| async move {
-        OpenPort { port, service: service_name(port).to_string(), banner: banner(ip, port).await }
+        let banner = banner(ip, port).await.map(|b| crate::untrusted::clean(&b, crate::untrusted::TEXT));
+        OpenPort { port, service: service_name(port).to_string(), banner: banner.filter(|b| !b.is_empty()) }
     }))
     .await
 }

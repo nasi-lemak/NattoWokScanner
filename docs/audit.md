@@ -25,17 +25,17 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | ID | P | Finding | Status |
 |---|---|---|---|
 | SEC-01 | P1 | Phone key and `--listen` token give full admin access over plain HTTP | **fixed**: one-time pairing codes, per-device sessions, view-only role, owner-only paths (`src/pairing.rs`, guard in `src/web.rs`; test `phones_must_pair_and_get_only_what_their_role_allows`). Still plain HTTP on the LAN: warned in the UI and README |
-| SEC-02 | P2 | Webhook URL is an SSRF primitive; CRLF injection in the plain-HTTP client | open |
+| SEC-02 | P2 | Webhook URL is an SSRF primitive; CRLF injection in the plain-HTTP client | fixed: alert settings are owner-only; addresses with spaces, control characters, user info or fragments are refused; the test reports only the HTTP status, never the reply; the plain-HTTP client refuses control characters in method, host, path and headers. LAN and loopback targets stay allowed on purpose (Home Assistant on the same machine), see security-model.md |
 | SEC-03 | P2 | No browser security headers | **fixed**: CSP, `frame-ancestors 'none'`, XFO, nosniff, no-referrer, COOP/CORP, Permissions-Policy, `no-store` on `/api` (test `security_headers_are_set`) |
 | SEC-04 | P2 | Data files and folder world-readable | **fixed** on Unix: new files `0600`, folders `0700`, existing ones tightened at start (`files::tighten`). Windows relies on the per-user profile ACL |
 | SEC-05 | P2 | Concurrent read-modify-write loses updates; corrupt files reset silently | **fixed**: unique temp files, cross-process lock around every read-modify-write, corrupt files quarantined (tests `lock_serializes_writers`, `corrupt_files_are_set_aside_not_overwritten`) |
-| SEC-06 | P2 | Device strings reach the terminal and `notify-send` unsanitised | open |
-| SEC-07 | P3 | No length caps on device-advertised strings | open |
+| SEC-06 | P2 | Device strings reach the terminal and `notify-send` unsanitised | fixed: `src/untrusted.rs` strips control and invisible formatting characters from every device string at intake (`Device::sanitize`, Wi-Fi names, room hotspots, banners); `notify-send` gets `--`, escaped markup and a 15 s timeout |
+| SEC-07 | P3 | No length caps on device-advertised strings | fixed: names capped at 128 characters, descriptions and banners at 200, at most 64 advertised services per device |
 | SEC-08 | P3 | Token comparisons not constant-time | **fixed** for the page token, session secrets, CSRF tokens and pairing codes |
 | SEC-09 | P3 | Keys printed to logs and kept in URLs | **fixed**: no long-lived key exists any more; only one-time, 10-minute pairing codes are printed; sessions live in an `HttpOnly` cookie |
 | SEC-10 | P3 | Alert descriptions leak URL userinfo | **fixed** (`alerts::strip_userinfo`) |
 | SEC-11 | P3 | CSV formula guard incomplete; Markdown export passes HTML through | open |
-| SEC-12 | P3 | No single-flight on expensive actions; list refresh leaks memory | open |
+| SEC-12 | P3 | No single-flight on expensive actions; list refresh leaks memory | partly: deep port checks and list downloads run one at a time (409 otherwise; the flag clears even on panic); list leak pending |
 | SEC-13 | P3 | List downloads: redirects, no rollback protection, string version compare | open |
 | SEC-14 | P3 | Auth keyed on `/api/` prefix (default allow); lenient Host parse | **partly**: paired devices now pass a default-deny guard (only a short public list is open); local access still keyed on the token for `/api/` |
 

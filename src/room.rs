@@ -494,7 +494,10 @@ pub fn from_report(report: &ScanReport) -> RoomCheck {
                 .iter()
                 .filter_map(|n| {
                     let ssid = n.ssid.as_deref()?;
-                    camera_ssid(ssid).then(|| Hotspot { ssid: ssid.to_string(), signal_percent: n.signal_percent })
+                    camera_ssid(ssid).then(|| Hotspot {
+                        ssid: crate::untrusted::clean(ssid, crate::untrusted::NAME),
+                        signal_percent: n.signal_percent,
+                    })
                 })
                 .collect()
         })

@@ -366,6 +366,41 @@ impl Device {
         }
     }
 
+    /// Cleans every string the device (or anything pretending to be it)
+    /// sent, before it's kept or shown. See [`crate::untrusted`].
+    pub fn sanitize(&mut self) {
+        use crate::untrusted::{NAME, TEXT, clean_in_place, clean_opt};
+        clean_in_place(&mut self.name, NAME);
+        clean_opt(&mut self.hostname, NAME);
+        clean_opt(&mut self.netbios_name, NAME);
+        clean_opt(&mut self.model, NAME);
+        clean_opt(&mut self.vendor, NAME);
+        for e in &mut self.evidence {
+            clean_in_place(&mut e.detail, TEXT);
+        }
+        for p in &mut self.open_ports {
+            clean_in_place(&mut p.service, NAME);
+            clean_opt(&mut p.banner, TEXT);
+        }
+        // A device can announce any number of services; a few dozen is plenty.
+        self.advertised.truncate(64);
+        for a in &mut self.advertised {
+            clean_in_place(&mut a.service, NAME);
+            clean_in_place(&mut a.description, TEXT);
+            clean_opt(&mut a.instance, NAME);
+        }
+        if let Some(u) = &mut self.upnp {
+            clean_opt(&mut u.friendly_name, NAME);
+            clean_opt(&mut u.manufacturer, NAME);
+            clean_opt(&mut u.model, NAME);
+            clean_opt(&mut u.device_type, NAME);
+            clean_opt(&mut u.server, TEXT);
+        }
+        if self.name.is_empty() {
+            self.name = self.ip.to_string();
+        }
+    }
+
     /// The name people should see: their own label first.
     pub fn display_name(&self) -> &str {
         self.custom_name.as_deref().unwrap_or(&self.name)

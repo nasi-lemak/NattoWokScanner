@@ -44,6 +44,7 @@ pub(super) async fn wake_device(
 }
 
 pub(super) async fn deep_scan(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<Json<Vec<OpenPort>>> {
+    let _running = OneAtATime::start(&state.deep_scanning, "A port check")?;
     let ip = {
         let cur = current(&state);
         cur.inv.devices.get(&id).ok_or_else(|| not_found("device"))?.snapshot.ip
