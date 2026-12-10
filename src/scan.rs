@@ -22,11 +22,13 @@ pub struct ScanOptions {
     /// Check each device for common open ports.
     pub ports: bool,
     pub timeout: Duration,
+    /// Use the made-up demo network instead of scanning (see `crate::demo`).
+    pub demo: bool,
 }
 
 impl Default for ScanOptions {
     fn default() -> Self {
-        ScanOptions { interface: None, target: None, ports: true, timeout: Duration::from_millis(900) }
+        ScanOptions { interface: None, target: None, ports: true, timeout: Duration::from_millis(900), demo: false }
     }
 }
 
@@ -69,6 +71,9 @@ fn short_hostname(name: &str) -> String {
 }
 
 pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
+    if opts.demo {
+        return Ok(crate::demo::scan(progress).await);
+    }
     let started_at = Utc::now();
     progress("Reading network settings", 0.01);
     let info = netinfo::detect(opts.interface.as_deref(), opts.target.as_deref())?;

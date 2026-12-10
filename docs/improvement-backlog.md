@@ -114,7 +114,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 ## Phase 2: core experience
 
 ### B-030 Scan seam for tests and demo mode
-- **Priority:** P2 · **Status:** not started
+- **Priority:** P2 · **Status:** done (`ScanOptions::demo`, `src/demo.rs`, `nattowok demo`); a timing benchmark on it is still to do (B-002)
 - **Acceptance:** scan results can come from a fixture (`--demo`), clearly labelled "Demo data" everywhere, so the whole app can be explored and browser-tested without a real network.
 
 ### B-031 Overview page

@@ -4,6 +4,20 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Demo mode
+
+**Backlog:** B-030
+
+Changed:
+- `src/demo.rs`: a scripted, made-up home network on documentation addresses (192.0.2.0/24, 203.0.113.0/24). The raw answers are fixed; identification, presence, identity and security rules are the real ones. Scan 1: the household (an old camera with Telnet and a forwarded port, a NAS, a printer, phones, a TV, a console); scan 2: Kim's phone misses a scan and an unknown smart plug joins; scan 3: Kim's phone is back.
+- `ScanOptions::demo` is the seam: `scan::run` returns the next scripted report, with a visible progress run.
+- `nattowok demo`: a fresh temporary data folder seeded with three scans an hour apart and the household's devices marked as theirs; deleted on exit; localhost only.
+- While serving demo data the server refuses anything that would use the real network or send something (doctor, speed test, room check, coverage, alerts, notifications, phone access, background service, list and update downloads, wake, port check, "why"), with "Not available with demo data". The page shows a "Demo data" bar.
+
+Checked:
+- Test `the_script_is_the_same_every_time_and_tells_its_story`.
+- Playwright: demo bar shown; 10 devices, 3 to review; the camera's Telnet is the top finding; the new plug is in What changed; Sam's phone in Who's home; blocked actions answer 403 with the reason; a demo scan shows progress and records; desktop and phone screenshots; no page errors; the temporary folder is gone after Ctrl+C.
+
 ## Dashboard: reconnects, keyboard, modal drawer, careful wording
 
 **Backlog:** B-032, B-033, B-034, B-036 (each partly) · **Findings:** UX-01, UX-03, UX-04, UX-05, UX-09 (partly)

@@ -3,6 +3,7 @@
 
 pub mod alerts;
 pub mod coverage;
+pub mod demo;
 pub mod dns;
 pub mod doctor;
 #[cfg(feature = "tls")]

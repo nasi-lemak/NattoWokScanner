@@ -39,6 +39,7 @@ fn scan_options(cli_interface: &Option<String>, args: &ScanArgs) -> ScanOptions 
         target: args.target.clone(),
         ports: !args.no_ports,
         timeout: Duration::from_millis(args.timeout_ms.clamp(100, 10_000)),
+        demo: false,
     }
 }
 
@@ -82,6 +83,24 @@ async fn run(cli: Cli) -> Result<()> {
                 data_dir,
             })
             .await
+        }
+        Command::Demo { listen, no_open } => {
+            // A fresh folder each time, so demo data never mixes with real data.
+            let dir = std::env::temp_dir().join(format!("nattowok-demo-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            nattowok::demo::seed(&Workspace::new(dir.clone()))?;
+            println!("Demo data: a made-up network. Nothing is scanned, and it's deleted when you stop.");
+            let result = web::serve(web::ServeOptions {
+                listen,
+                open_browser: !no_open,
+                scan_on_start: false,
+                service_mode: false,
+                scan_opts: ScanOptions { demo: true, ..Default::default() },
+                data_dir: dir.clone(),
+            })
+            .await;
+            let _ = std::fs::remove_dir_all(&dir);
+            result
         }
         Command::Scan { scan: args, json, no_save } => {
             let mut report = scan::run(&scan_options(&cli.interface, &args), terminal_progress()).await?;

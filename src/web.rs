@@ -211,6 +211,9 @@ pub struct AppState {
     update_attempt: Mutex<Option<DateTime<Utc>>>,
     token: String,
     remote: bool,
+    /// Serving the made-up demo network: nothing that touches the real
+    /// network or sends anything is allowed.
+    demo: bool,
 }
 
 type Shared = Arc<AppState>;
@@ -404,8 +407,34 @@ fn same_token(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// What the demo can't do: anything that would check the real network or
+/// internet, send something, or change this computer.
+fn demo_blocked(method: &axum::http::Method, path: &str) -> bool {
+    if method == axum::http::Method::GET {
+        return false;
+    }
+    const BLOCKED: &[&str] = &[
+        "/api/doctor",
+        "/api/speedtest",
+        "/api/room-check",
+        "/api/service",
+        "/api/update-lists",
+        "/api/update-check",
+        "/api/coverage",
+        "/api/alerts",
+        "/api/notify-test",
+        "/api/phone",
+    ];
+    BLOCKED.iter().any(|p| path == *p || path.starts_with(&format!("{p}/")))
+        || (path.starts_with("/api/devices/") && ["/wake", "/deep-scan", "/why"].iter().any(|end| path.ends_with(end)))
+}
+
 async fn guard(State((state, access)): State<(Shared, Access)>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
+    if state.demo && demo_blocked(req.method(), &path) {
+        return ApiError(StatusCode::FORBIDDEN, "Not available with demo data: this is a made-up network.".into())
+            .into_response();
+    }
     let api = path.starts_with("/api/");
     let page = match &access {
         Access::Local => {
@@ -574,6 +603,7 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         },
         "coverage": coverage_view(&state, &cur.key),
         "plan": plan_view(&state, &cur.key, &settings),
+        "demo": state.demo,
     }))
 }
 
@@ -752,6 +782,9 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
     let (key, inventory) = workspace.load_current(opts.scan_opts.interface.as_deref())?;
     let settings = SettingsCell::new(workspace.root());
     let current = Current::new(&workspace, key, inventory.clone());
+    let demo = opts.scan_opts.demo;
+    // Demo data is only ever served to this computer.
+    anyhow::ensure!(!demo || opts.listen.ip().is_loopback(), "the demo can only be opened on this computer");
     let remote = !opts.listen.ip().is_loopback();
     let token = random_token();
     let has_report = inventory.last_report.is_some();
@@ -780,6 +813,7 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         update_attempt: Mutex::new(None),
         token: token.clone(),
         remote,
+        demo,
     });
     let listener = match tokio::net::TcpListener::bind(opts.listen).await {
         Ok(l) => l,
@@ -838,9 +872,11 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         println!("Paired phones on your network can open: http://{}/", phone.addr);
     }
     tokio::spawn(auto_scan_loop(state.clone()));
-    spawn_outage_monitor(state.clone());
-    #[cfg(feature = "tls")]
-    tokio::spawn(speed_schedule_loop(state.clone()));
+    if !demo {
+        spawn_outage_monitor(state.clone());
+        #[cfg(feature = "tls")]
+        tokio::spawn(speed_schedule_loop(state.clone()));
+    }
     let stop = state.clone();
     let access = if remote { Access::Paired { host: None, phone: false } } else { Access::Local };
     axum::serve(listener, router(state.clone(), access).into_make_service_with_connect_info::<SocketAddr>())
@@ -965,6 +1001,7 @@ mod tests {
             scan_opts: ScanOptions::default(),
             token: "secret".into(),
             remote: false,
+            demo: false,
         })
     }
 

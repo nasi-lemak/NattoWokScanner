@@ -6,6 +6,8 @@
 function render() {
   const d = state.data;
   const report = d.report;
+  $("#demo-bar").hidden = !d.demo;
+  document.body.classList.toggle("demo", !!d.demo);
   renderHeader(d);
   renderStats(report);
   renderDevices(report);

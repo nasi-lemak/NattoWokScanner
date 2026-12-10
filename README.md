@@ -86,7 +86,13 @@ sudo apt install ./dist/nattowok_*_amd64.deb
 
 ```sh
 nattowok            # opens the dashboard at http://localhost:7878 and runs a first scan
+nattowok demo       # try it on a made-up network: nothing is scanned or kept
 ```
+
+The demo uses documentation-only addresses (192.0.2.x), says "Demo data" on
+every page, and turns off everything that would touch the real network or
+send something (the internet doctor, speed tests, room check, alerts, phone
+access). Its data lives in a temporary folder that's deleted when you stop it.
 
 Everything is also available from the terminal:
 
@@ -237,6 +243,7 @@ To change or add a translation, edit `web/i18n/strings.py` (the dashboard's own 
 ```sh
 scripts/check.sh                    # formatting, lints and tests: run before pushing
 cargo run -- scan                   # run from source
+cargo run -- demo --no-open         # the dashboard on fixed demo data, for UI work and browser tests
 ```
 
 There's no hosted CI; `scripts/check.sh` is the check.

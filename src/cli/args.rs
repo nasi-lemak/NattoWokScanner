@@ -34,6 +34,15 @@ pub(crate) enum Command {
         #[arg(long, hide = true)]
         service: bool,
     },
+    /// Try the dashboard on a made-up network (demo data; nothing is scanned or kept)
+    Demo {
+        /// Address to serve on
+        #[arg(long, default_value = "127.0.0.1:7879")]
+        listen: SocketAddr,
+        /// Don't open a browser
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Scan the network and show what's on it
     Scan {
         #[command(flatten)]
