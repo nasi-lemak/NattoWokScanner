@@ -9,6 +9,7 @@ function render() {
   $("#demo-bar").hidden = !d.demo;
   document.body.classList.toggle("demo", !!d.demo);
   renderHeader(d);
+  renderOverview(d);
   renderStats(report);
   renderDevices(report);
   renderSecurity(report);

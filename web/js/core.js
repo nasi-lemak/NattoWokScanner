@@ -16,7 +16,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 const state = {
   data: null,
-  tab: "devices",
+  tab: "overview",
   filter: "all",
   sort: "group",
   query: "",

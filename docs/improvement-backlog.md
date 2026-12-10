@@ -118,7 +118,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** scan results can come from a fixture (`--demo`), clearly labelled "Demo data" everywhere, so the whole app can be explored and browser-tested without a real network.
 
 ### B-031 Overview page
-- **Priority:** P2 · **Status:** not started
+- **Priority:** P2 · **Status:** done (`web/js/overview.js`, the first tab)
 - **Acceptance:** answers: is the network working, is the internet working, what's connected, what changed, what needs attention, what to do next; every figure shows its age.
 
 ### B-032 Dashboard reliability: polling, focus, freshness

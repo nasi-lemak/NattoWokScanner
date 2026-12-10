@@ -4,6 +4,19 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Overview tab
+
+**Backlog:** B-031
+
+Changed:
+- A new first tab, Overview (`web/js/overview.js`). It opens with the one thing to do next, in this order: scan if there's no result; the internet is down (outage log); a new untrusted device joined; the first high-severity warning; devices to review; results older than 6 hours; medium warnings; otherwise "Nothing needs you right now" with the next automatic scan.
+- Four tiles: network (did the router answer the last scan), internet (outage log first, then the last Internet check, else "Not checked yet"), devices online by group, health score. Each says how old it is and opens the tab it summarises.
+- "Needs attention" and "What changed this week" (last 7 days, 4 newest, each opening its device).
+- On phones the tiles sit two per row and the bottom bar has six tabs ("Home" for Overview); on the narrowest screens labels shrink and long ones end in "…" (the full name is still the button's accessible name).
+
+Checked:
+- Playwright on the demo: Overview is the default tab; desktop shows "Fix first: Garden camera has Telnet open (port 23)"; each tile and the next-step button open the right tab or filter; the review button starts the review. iPhone 13 in English, Malay and Tamil, and iPhone SE in Tamil, Indonesian and Chinese: no horizontal scroll, no page errors. `scripts/check.sh` passes.
+
 ## Every result says how old it is
 
 **Backlog:** B-032 (partly) · **Findings:** UX-02

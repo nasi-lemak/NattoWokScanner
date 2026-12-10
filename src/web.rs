@@ -55,6 +55,7 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("core.js", include_str!("../web/js/core.js")),
     ("devices.js", include_str!("../web/js/devices.js")),
     ("review.js", include_str!("../web/js/review.js")),
+    ("overview.js", include_str!("../web/js/overview.js")),
     ("security.js", include_str!("../web/js/security.js")),
     ("internet.js", include_str!("../web/js/internet.js")),
     ("room.js", include_str!("../web/js/room.js")),

@@ -140,6 +140,28 @@ a.btn { display: inline-block; text-decoration: none; color: var(--text); }
 .progress-bar { flex: 0 0 220px; height: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 3px; overflow: hidden; }
 #progress-fill { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
 #progress-stop { margin-left: auto; }
+/* Overview */
+.ov-next { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px 20px; border-radius: var(--radius); border: 1px solid var(--border); border-left: 6px solid var(--info); background: var(--surface); margin-bottom: 16px; }
+.ov-next > div:first-child { flex: 1 1 260px; min-width: 0; }
+.ov-next h2 { margin: 0 0 4px; font-size: 20px; }
+.ov-next p { margin: 0; color: var(--muted); }
+.ov-next.good { border-left-color: var(--good); }
+.ov-next.warn { border-left-color: var(--warn); }
+.ov-next.bad { border-left-color: var(--bad); }
+.ov-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ov-tile { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; cursor: pointer; box-shadow: var(--shadow); }
+.ov-tile:hover { border-color: var(--accent); }
+.ov-tile .label { color: var(--muted); font-size: 13px; }
+.ov-tile .value { font-size: 22px; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ov-tile .sub { color: var(--muted); font-size: 12px; }
+.ov-tile.good .value { color: var(--good-text); }
+.ov-tile.warn .value { color: var(--warn-text); }
+.ov-tile.bad .value { color: var(--bad-text); }
+.ov-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.ov-cols .panel { margin: 0; }
+.ov-list, .ov-events { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.ov-events li { display: flex; gap: 10px; align-items: baseline; }
+.ov-events .time { color: var(--muted); font-size: 12px; white-space: nowrap; min-width: 72px; }
 .as-of { margin: 0 0 8px; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .as-of.stale { padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn-text); font-size: 14px; }
 .role-viewer [data-scan-now] { display: none; }
@@ -546,6 +568,10 @@ textarea { min-height: 70px; resize: vertical; }
 /* Short labels and tab icons appear on phones only. */
 .tab-icon, .tab-short, .stat .short { display: none; }
 
+@media (max-width: 360px) {
+  /* Six tabs on the narrowest phones: smaller labels so neighbours don't touch. */
+  body .tabs button { font-size: 10px; letter-spacing: -.01em; }
+}
 @media (max-width: 640px) {
   /* Tabs become a bottom bar, within thumb reach, with every section visible. */
   .tabs {
@@ -560,7 +586,7 @@ textarea { min-height: 70px; resize: vertical; }
   .tabs button[aria-selected="true"] { border-top-color: var(--accent); color: var(--accent); }
   .tab-icon { display: block; width: 22px; height: 22px; }
   .tab-long { display: none; }
-  .tab-short { display: inline; }
+  .tab-short { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tabs .count { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 15px; }
   body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   /* Header menus span the screen under the header instead of hanging off
@@ -581,6 +607,13 @@ textarea { min-height: 70px; resize: vertical; }
   .stat .short { display: inline; }
   .stat .value { font-size: 20px; }
   .stat .value small { font-size: 11px !important; }
+  /* Overview: two tiles per row, the long breakdown hidden. */
+  .ov-next { padding: 14px 14px 14px 16px; }
+  .ov-next h2 { font-size: 18px; }
+  .ov-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ov-tile { padding: 10px 12px; }
+  .ov-tile .value { font-size: 18px; }
+  .ov-tile[data-key="connected"] .sub { display: none; }
 }
 
 /* Text for screen readers only. */

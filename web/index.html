@@ -117,7 +117,8 @@
 
 <nav aria-label="Sections">
 <div class="tabs" role="tablist" aria-label="Sections">
-  <button role="tab" id="tabbtn-devices" aria-controls="tab-devices" data-tab="devices" aria-selected="true" tabindex="0"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="tab-long">Devices</span><span class="tab-short">Devices</span> <span class="count" id="tab-devices-count"></span></button>
+  <button role="tab" id="tabbtn-overview" aria-controls="tab-overview" data-tab="overview" aria-selected="true" tabindex="0"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span class="tab-long">Overview</span><span class="tab-short">Home</span></button>
+  <button role="tab" id="tabbtn-devices" aria-controls="tab-devices" data-tab="devices" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="tab-long">Devices</span><span class="tab-short">Devices</span> <span class="count" id="tab-devices-count"></span></button>
   <button role="tab" id="tabbtn-security" aria-controls="tab-security" data-tab="security" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span class="tab-long">Security</span><span class="tab-short">Security</span> <span class="count" id="tab-security-count"></span></button>
   <button role="tab" id="tabbtn-doctor" aria-controls="tab-doctor" data-tab="doctor" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="tab-long">Internet</span><span class="tab-short">Internet</span> </button>
   <button role="tab" id="tabbtn-timeline" aria-controls="tab-timeline" data-tab="timeline" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="tab-long">What changed</span><span class="tab-short">Changes</span> <span class="count" id="tab-timeline-count"></span></button>
@@ -127,7 +128,8 @@
 
 <main>
   <div id="update-banner" class="banner update-banner" role="status" hidden></div>
-  <section id="tab-devices" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-devices">
+  <section id="tab-overview" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-overview"><h2 class="sr-only">Overview</h2><div id="tab-overview-body"></div></section>
+  <section id="tab-devices" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-devices" hidden>
     <h2 class="sr-only">Devices</h2>
     <div class="stats" id="stats"></div>
     <div class="notes" id="notes"></div>
@@ -181,6 +183,7 @@
 <script src="/js/core.js"></script>
 <script src="/js/devices.js"></script>
 <script src="/js/review.js"></script>
+<script src="/js/overview.js"></script>
 <script src="/js/security.js"></script>
 <script src="/js/internet.js"></script>
 <script src="/js/room.js"></script>
