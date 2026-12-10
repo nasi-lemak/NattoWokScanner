@@ -37,7 +37,7 @@ function renderDrawer(d) {
     ["UPnP name", d.upnp?.friendly_name],
     ["Response time", d.latency_ms != null ? `${d.latency_ms} ms` : null],
     ["First seen", when(d.first_seen)],
-    ["Last seen", d.online ? "Now" : `${when(d.last_seen)} (${ago(d.last_seen)})`],
+    ["Last seen", d.online ? "Now" : `${when(d.last_seen)} (${t(ago(d.last_seen))})`],
   ].filter(([, v]) => v);
   const issues = deviceFindings(d);
   const exposed = mappingsFor(d);
@@ -80,12 +80,12 @@ function renderDrawer(d) {
     <div class="section">
       <h3>Open services</h3>
       ${(d.open_ports || []).length
-        ? `<ul class="ports">${d.open_ports.map((p) => `<li><span class="mono">${p.port}</span><span>${esc(p.service)}</span><span></span>${p.banner ? `<span class="banner-text">${esc(p.banner)}</span>` : ""}</li>`).join("")}</ul>`
+        ? `<ul class="ports">${d.open_ports.map((p) => `<li><span class="mono">${p.port}</span><span>${esc(p.service)}</span><span></span>${p.banner ? `<span class="banner-text" translate="no">${esc(p.banner)}</span>` : ""}</li>`).join("")}</ul>`
         : `<p style="font-size:14px;color:var(--muted)">None of the common ports are open.</p>`}
       ${links.length ? `<div class="actions" style="margin-top:8px">${links.join("")}</div>` : ""}
     </div>
 
-    ${(d.advertised || []).length ? `<div class="section"><h3>Announces itself as</h3><ul class="ports">${d.advertised.map((a) => `<li><span class="mono">${a.port ?? ""}</span><span>${esc(a.description)}</span><span></span>${a.instance ? `<span class="banner-text">${esc(a.instance)}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
+    ${(d.advertised || []).length ? `<div class="section"><h3>Announces itself as</h3><ul class="ports">${d.advertised.map((a) => `<li><span class="mono">${a.port ?? ""}</span><span>${esc(a.description)}</span><span></span>${a.instance ? `<span class="banner-text" translate="no">${esc(a.instance)}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
 
     <div class="section">
       <h3>Your notes</h3>

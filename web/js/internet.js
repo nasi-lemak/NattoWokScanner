@@ -79,9 +79,10 @@ function planSection(d) {
 const OUTAGE_CLASS = { provider: "out-provider", dns: "out-provider", router: "out-home", local: "out-home", router_or_provider: "out-unclear" };
 
 function fmtSecs(s) {
-  if (s < 60) return `${s} s`;
+  if (s < 60) return t("{n} s", { n: s });
   const m = Math.round(s / 60);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  if (m < 60) return t("{n} min", { n: m });
+  return m % 60 ? t("{h} h {m} min", { h: Math.floor(m / 60), m: m % 60 }) : t("{h} h", { h: m / 60 });
 }
 
 function outageChart(o) {
@@ -178,8 +179,12 @@ function coveragePanel(d) {
   const rows = c.spots.map((s) => {
     const q = s.quality || "unknown";
     const cls = { weak: "bad", fair: "warn", good: "good", excellent: "good" }[q] || "";
-    const details = [s.band, s.router_ms != null ? `router ${s.router_ms} ms${s.loss_pct ? `, ${s.loss_pct}% lost` : ""}` : "", s.bssid ? `access point …${s.bssid.slice(-5)}` : ""].filter(Boolean).join(" · ");
-    const tip = `${s.room}: ${s.reading} (${q})${details ? ` · ${details}` : ""}${s.previous_reading ? ` · before: ${s.previous_reading}` : ""} · measured ${ago(s.at)}`;
+    const details = [
+      s.band,
+      s.router_ms != null ? t("router {ms} ms", { ms: s.router_ms }) + (s.loss_pct ? `, ${t("{n}% lost", { n: s.loss_pct })}` : "") : "",
+      s.bssid ? t("access point …{id}", { id: s.bssid.slice(-5) }) : "",
+    ].filter(Boolean).join(" · ");
+    const tip = `${s.room}: ${s.reading} (${t(q)})${details ? ` · ${details}` : ""}${s.previous_reading ? ` · ${t("before: {r}", { r: s.previous_reading })}` : ""} · ${t("measured {t_ago}", { t_ago: ago(s.at) })}`;
     return `<div class="cov-row">
       <span class="cov-room" translate="no">${esc(s.room)}</span>
       <div class="cov-track" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, s.strength ?? 0)}%"></div></div>

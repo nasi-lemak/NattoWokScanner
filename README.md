@@ -198,9 +198,9 @@ Data lives in your OS data folder (`~/.local/share/nattowok`, `~/Library/Applica
 
 The dashboard is available in English, Bahasa Melayu, 简体中文, Bahasa Indonesia and தமிழ். It follows your browser's language, and you can change it in the bell menu. Dates and times follow the chosen language.
 
-The dashboard's own text (tabs, buttons, headings, help text, messages, the room-check advice) is translated. The explanations NattoWok writes about your network (security warnings, Internet doctor results, router steps) are still in English. The translations were written by an AI and would benefit from a native speaker's review.
+Everything on the dashboard is translated, including the explanations NattoWok writes about your network: security warnings and the steps to fix them, Internet doctor results, room-check and "why can't I print" results, and the reasons behind each device guess. A few things stay in English on purpose: names of devices, makers and models, menu names in router firmware (so they match what the router shows), and the descriptions in CISA's flaw catalog. The terminal commands, desktop notifications and exported reports are in English. The translations were written by an AI and would benefit from a native speaker's review.
 
-To change or add a translation, edit `web/i18n/strings.py` (one row per English text) and run `python3 web/i18n/build.py`, which checks the rows and writes `web/js/lang-*.js`. The page translates text as it's shown, so render code doesn't change; anything marked `translate="no"` (device names, addresses, notes) is left alone. A new language needs a column in `strings.py` and an entry in `NAMES` in `build.py`.
+To change or add a translation, edit `web/i18n/strings.py` (the dashboard's own text) or `web/i18n/explanations.py` (text NattoWok writes), one row per English text, and run `python3 web/i18n/build.py`, which checks the rows and writes `web/js/lang-*.js`; `node web/i18n/check.js` checks that every row is reachable. The page translates text as it's shown, so render code doesn't change; anything marked `translate="no"` (device names, addresses, notes) is left alone. When you reword an English sentence in the Rust code, update its row in `explanations.py` too, or it shows in English. A new language needs a column in both tables and an entry in `NAMES` in `build.py`.
 
 ## Privacy and safety
 

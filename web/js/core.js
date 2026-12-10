@@ -113,7 +113,11 @@ function icon(kind) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[kind] || ICONS.unknown}</svg>`;
 }
 
+// Names NattoWok makes up when a device gives none; shown translated.
+const MADE_UP_NAMES = ["Private device", "Your router", "This computer"];
+
 function name(d) {
+  if (!d.custom_name && MADE_UP_NAMES.includes(d.name)) return t(d.name);
   return d.custom_name || d.name;
 }
 
