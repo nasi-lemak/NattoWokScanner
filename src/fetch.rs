@@ -134,9 +134,35 @@ async fn request(
     parse_response(&raw)
 }
 
-/// Downloads `url` (following up to 3 redirects), refusing bodies over `max_bytes`.
+/// The site a host belongs to, roughly its registrable domain: the last two
+/// labels ("www.cisa.gov" -> "cisa.gov"), or the last three under a
+/// country's second-level domain ("www.example.co.uk" -> "example.co.uk").
+/// Deliberately simple and strict rather than a full public-suffix list: it
+/// is only used to keep list downloads on the site they started from.
+fn site(host: &str) -> String {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let labels: Vec<&str> = host.split('.').collect();
+    // IP addresses and bracketed IPv6 have no parent domain.
+    if host.starts_with('[') || host.parse::<std::net::IpAddr>().is_ok() || labels.len() <= 2 {
+        return host;
+    }
+    let n = labels.len();
+    let country_second_level =
+        labels[n - 1].len() == 2 && ["co", "com", "org", "gov", "ac", "net", "edu"].contains(&labels[n - 2]);
+    let keep = if country_second_level { 3 } else { 2 };
+    labels[n - keep..].join(".")
+}
+
+/// Whether two hosts belong to the same site (see `site`).
+fn same_site(a: &str, b: &str) -> bool {
+    site(a) == site(b)
+}
+
+/// Downloads `url` (following up to 3 redirects within the same site),
+/// refusing bodies over `max_bytes`.
 pub async fn get(url: &str, max_bytes: usize) -> Result<Vec<u8>> {
     let tls = connector()?;
+    let (original_host, _, _) = split_url(url)?;
     let mut url = url.to_string();
     for _ in 0..4 {
         let Response { status, headers, body } = request(&tls, "GET", &url, &[], &[], max_bytes).await?;
@@ -148,6 +174,13 @@ pub async fn get(url: &str, max_bytes: usize) -> Result<Vec<u8>> {
                 url = location.context("redirect without a location")?;
                 if url.starts_with('/') {
                     url = format!("https://{host}{url}");
+                }
+                // A list is only as trustworthy as the site it comes from.
+                let Ok((next, _, _)) = split_url(&url) else {
+                    bail!("{host} redirected to a link that isn't https; not following it");
+                };
+                if !same_site(&original_host, &next) {
+                    bail!("{host} redirected to another site ({next}); not following it");
                 }
             }
             other => bail!("{} answered {other}", split_url(&url)?.0),
@@ -186,6 +219,25 @@ mod tests {
         );
         assert_eq!(split_url("https://h:8443").unwrap(), ("h".into(), 8443, "/".into()));
         assert!(split_url("http://plain.example/").is_err());
+    }
+
+    #[test]
+    fn redirects_stay_on_the_same_site() {
+        assert!(same_site("www.cisa.gov", "cisa.gov"));
+        assert!(same_site("www.cisa.gov", "files.cisa.gov"));
+        assert!(same_site("standards-oui.ieee.org", "regauth.standards.ieee.org"));
+        assert!(same_site("WWW.Example.co.uk", "example.co.uk."));
+        assert!(same_site("a.example.com", "b.example.com"));
+        assert!(!same_site("www.cisa.gov", "cisa.gov.evil.example"));
+        assert!(!same_site("www.cisa.gov", "evil.gov"));
+        assert!(!same_site("standards-oui.ieee.org", "ieee.org.evil.net"));
+        assert!(!same_site("www.example.co.uk", "other.co.uk"));
+        assert!(!same_site("www.example.co.uk", "co.uk"));
+        assert!(!same_site("1.2.3.4", "5.6.3.4"));
+        assert!(!same_site("[::1]", "[::2]"));
+        assert_eq!(site("www.cisa.gov"), "cisa.gov");
+        assert_eq!(site("a.b.example.com.au"), "example.com.au");
+        assert_eq!(site("localhost"), "localhost");
     }
 
     #[test]

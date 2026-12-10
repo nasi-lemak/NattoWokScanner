@@ -34,9 +34,9 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | SEC-08 | P3 | Token comparisons not constant-time | **fixed** for the page token, session secrets, CSRF tokens and pairing codes |
 | SEC-09 | P3 | Keys printed to logs and kept in URLs | **fixed**: no long-lived key exists any more; only one-time, 10-minute pairing codes are printed; sessions live in an `HttpOnly` cookie |
 | SEC-10 | P3 | Alert descriptions leak URL userinfo | **fixed** (`alerts::strip_userinfo`) |
-| SEC-11 | P3 | CSV formula guard incomplete; Markdown export passes HTML through | open |
-| SEC-12 | P3 | No single-flight on expensive actions; list refresh leaks memory | partly: deep port checks and list downloads run one at a time (409 otherwise; the flag clears even on panic); list leak pending |
-| SEC-13 | P3 | List downloads: redirects, no rollback protection, string version compare | open |
+| SEC-11 | P3 | CSV formula guard incomplete; Markdown export passes HTML through | **fixed**: leading tab/CR and space-then-formula are neutralised and CR forces quoting; the Markdown report escapes links, images, HTML and formatting in every device-supplied value (tests `escapes_csv`, `escapes_markdown`) |
+| SEC-12 | P3 | No single-flight on expensive actions; list refresh leaks memory | **fixed**: list reloads no longer leak memory (vendor and flaw tables are held in an `Arc` and freed when replaced, `src/oui.rs`, `src/flaws.rs`); deep port checks and list downloads run one at a time (409 otherwise; the flag clears even on panic); scans, room checks, speed tests and the doctor were already one at a time |
+| SEC-13 | P3 | List downloads: redirects, no rollback protection, string version compare | **fixed**: redirects are followed only to https on the same site; a flaw catalog older than the one in use is refused, versions compared as numbers; a newer built-in vendor table wins over an older download (tests `redirects_stay_on_the_same_site`, `parses_catalog_versions`, `older_downloads_are_refused`, `newer_built_in_table_wins_over_an_old_download`) |
 | SEC-14 | P3 | Auth keyed on `/api/` prefix (default allow); lenient Host parse | **partly**: paired devices now pass a default-deny guard (only a short public list is open); local access still keyed on the token for `/api/` |
 
 ## Engine

@@ -4,12 +4,11 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
-use std::time::SystemTime;
+use std::sync::{Arc, OnceLock, RwLock};
+use std::time::{Duration, SystemTime};
 
-use flate2::Compression;
 use flate2::read::GzDecoder;
-use flate2::write::GzEncoder;
+use flate2::{Compression, GzBuilder};
 
 static OUI_GZ: &[u8] = include_bytes!("../data/oui.tsv.gz");
 static OVERRIDE_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -21,6 +20,19 @@ pub const UPDATED_FILE: &str = "oui.tsv.gz";
 /// the first lookup.
 pub fn init(data_dir: &Path) {
     let _ = OVERRIDE_DIR.set(data_dir.to_path_buf());
+}
+
+/// When the built-in table was made, for tables from before `encode_table`
+/// recorded it: the day `data/oui.tsv.gz` was generated and added to the
+/// project (its gzip header has no date). Rebuilt tables carry their own.
+const BUILT_IN_MADE: &str = "2026-10-10";
+
+/// When a gzipped list was made, if its header says (bytes 4-7, Unix time;
+/// 0 means not recorded).
+fn made(gz: &[u8]) -> Option<SystemTime> {
+    let header: [u8; 8] = gz.get(..8)?.try_into().ok()?;
+    let secs = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+    (header[..2] == [0x1f, 0x8b] && secs != 0).then(|| SystemTime::UNIX_EPOCH + Duration::from_secs(u64::from(secs)))
 }
 
 fn decode(gz: &[u8]) -> Option<HashMap<u32, String>> {
@@ -39,9 +51,9 @@ fn decode(gz: &[u8]) -> Option<HashMap<u32, String>> {
 type Table = (HashMap<u32, String>, String);
 
 /// The loaded table, and the modification time of the downloaded file it
-/// came from. Replaced (and the old copy kept, as updates are rare) when the
-/// file changes, so a running dashboard picks up `update-vendors`.
-static TABLE: RwLock<Option<(&'static Table, Option<SystemTime>)>> = RwLock::new(None);
+/// came from. Replaced when the file changes, so a running dashboard picks
+/// up `update-vendors`; lookups hold an `Arc`, so the old table is freed.
+static TABLE: RwLock<Option<(Arc<Table>, Option<SystemTime>)>> = RwLock::new(None);
 
 fn downloaded_mtime() -> Option<SystemTime> {
     let dir = OVERRIDE_DIR.get()?;
@@ -49,43 +61,60 @@ fn downloaded_mtime() -> Option<SystemTime> {
 }
 
 /// The vendor table and where it came from.
-fn loaded() -> &'static Table {
-    if let Some((t, _)) = *TABLE.read().unwrap() {
-        return t;
+fn loaded() -> Arc<Table> {
+    if let Some((t, _)) = &*TABLE.read().unwrap() {
+        return Arc::clone(t);
     }
     let mut w = TABLE.write().unwrap();
-    if let Some((t, _)) = *w {
-        return t;
+    if let Some((t, _)) = &*w {
+        return Arc::clone(t);
     }
-    let t: &'static Table = Box::leak(Box::new(load_table()));
-    *w = Some((t, downloaded_mtime()));
+    let t = Arc::new(load_table());
+    *w = Some((Arc::clone(&t), downloaded_mtime()));
     t
 }
 
 /// Re-reads the list if a newer download has been saved since it was loaded.
 pub fn refresh() {
     let now = downloaded_mtime();
-    let stale = TABLE.read().unwrap().is_some_and(|(_, loaded)| loaded != now);
+    let stale = TABLE.read().unwrap().as_ref().is_some_and(|(_, loaded)| *loaded != now);
     if stale {
-        let t: &'static Table = Box::leak(Box::new(load_table()));
+        let t = Arc::new(load_table());
         *TABLE.write().unwrap() = Some((t, now));
     }
 }
 
+/// Whether to use a downloaded table rather than the built-in one: not when
+/// the built-in table is newer (NattoWok was upgraded since the download), or
+/// when it isn't known when the download was made.
+fn prefer_download(downloaded: Option<SystemTime>, built_in: SystemTime) -> bool {
+    downloaded.is_some_and(|d| d >= built_in)
+}
+
+fn built_in_made(header: Option<SystemTime>) -> SystemTime {
+    header.unwrap_or_else(|| {
+        let day = chrono::NaiveDate::parse_from_str(BUILT_IN_MADE, "%Y-%m-%d").expect("valid date");
+        day.and_time(chrono::NaiveTime::MIN).and_utc().into()
+    })
+}
+
 fn load_table() -> Table {
-    {
-        if let Some(dir) = OVERRIDE_DIR.get() {
-            let path = dir.join(UPDATED_FILE);
-            if let Some(table) = std::fs::read(&path).ok().and_then(|gz| decode(&gz)) {
-                let when = std::fs::metadata(&path)
-                    .and_then(|m| m.modified())
+    if let Some(dir) = OVERRIDE_DIR.get() {
+        let path = dir.join(UPDATED_FILE);
+        if let Ok(gz) = std::fs::read(&path) {
+            // Downloads from before the date was recorded: the file's own time.
+            let when = made(&gz).or_else(|| std::fs::metadata(&path).and_then(|m| m.modified()).ok());
+            if prefer_download(when, built_in_made(made(OUI_GZ)))
+                && let Some(table) = decode(&gz)
+            {
+                let day = when
                     .map(|t| chrono::DateTime::<chrono::Utc>::from(t).format("%Y-%m-%d").to_string())
                     .unwrap_or_default();
-                return (table, format!("downloaded {when}"));
+                return (table, format!("downloaded {day}"));
             }
         }
-        (decode(OUI_GZ).unwrap_or_default(), "built in".to_string())
     }
+    (decode(OUI_GZ).unwrap_or_default(), "built in".to_string())
 }
 
 /// Downloads the IEEE registry into the data folder and starts using it.
@@ -106,13 +135,10 @@ pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
     Ok(format!("{} manufacturers (was: {before})", rows.len()))
 }
 
-fn table() -> &'static HashMap<u32, String> {
-    &loaded().0
-}
-
 /// "built in, 40316 vendors" / "downloaded 2026-10-11, 40400 vendors".
 pub fn source() -> String {
-    let (t, origin) = loaded();
+    let table = loaded();
+    let (t, origin) = &*table;
     format!("{origin}, {} vendors", t.len())
 }
 
@@ -205,9 +231,11 @@ pub fn parse_ieee_csv(text: &str) -> Vec<(String, String)> {
     rows
 }
 
-/// The compact gzipped form the table is stored in.
+/// The compact gzipped form the table is stored in. The gzip header records
+/// when it was made, so a download can be compared with the built-in table.
 pub fn encode_table(rows: &[(String, String)]) -> std::io::Result<Vec<u8>> {
-    let mut out = GzEncoder::new(Vec::new(), Compression::best());
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mut out = GzBuilder::new().mtime(u32::try_from(now).unwrap_or(0)).write(Vec::new(), Compression::best());
     for (prefix, name) in rows {
         writeln!(out, "{prefix}\t{name}")?;
     }
@@ -263,13 +291,13 @@ pub fn is_multicast(mac: &str) -> bool {
 }
 
 /// Vendor that registered this MAC's prefix, if it is a globally unique one.
-pub fn vendor(mac: &str) -> Option<&'static str> {
+pub fn vendor(mac: &str) -> Option<String> {
     let o = octets(mac)?;
     if o[0] & 0x03 != 0 {
         return None;
     }
     let key = (u32::from(o[0]) << 16) | (u32::from(o[1]) << 8) | u32::from(o[2]);
-    table().get(&key).map(String::as_str)
+    loaded().0.get(&key).cloned()
 }
 
 #[cfg(test)]
@@ -290,8 +318,8 @@ mod tests {
 
     #[test]
     fn looks_up_vendors() {
-        assert_eq!(vendor("B8:27:EB:12:34:56"), Some("Raspberry Pi Foundation"));
-        assert_eq!(vendor("00:0c:29:aa:bb:cc"), Some("VMware"));
+        assert_eq!(vendor("B8:27:EB:12:34:56").as_deref(), Some("Raspberry Pi Foundation"));
+        assert_eq!(vendor("00:0c:29:aa:bb:cc").as_deref(), Some("VMware"));
         assert_eq!(vendor("DA:A1:19:00:00:01"), None, "randomized MACs have no vendor");
     }
 
@@ -303,8 +331,32 @@ mod tests {
                    MA-L,XYZ123,Broken,nowhere\n";
         let rows = parse_ieee_csv(csv);
         assert_eq!(rows, vec![("286FB9".into(), "Nokia Shanghai Bell".into()), ("ACBC32".into(), "Apple".into())]);
-        let table = decode(&encode_table(&rows).unwrap()).unwrap();
+        let gz = encode_table(&rows).unwrap();
+        let table = decode(&gz).unwrap();
         assert_eq!(table.get(&0xACBC32).map(String::as_str), Some("Apple"));
+        let age = SystemTime::now().duration_since(made(&gz).expect("tables record when they were made")).unwrap();
+        assert!(age < Duration::from_secs(60));
+    }
+
+    #[test]
+    fn newer_built_in_table_wins_over_an_old_download() {
+        let day = |d: &str| -> SystemTime {
+            chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap().and_time(chrono::NaiveTime::MIN).and_utc().into()
+        };
+        let built_in = day("2026-10-10");
+        assert!(prefer_download(Some(day("2026-11-01")), built_in));
+        assert!(prefer_download(Some(built_in), built_in));
+        assert!(!prefer_download(Some(day("2026-03-01")), built_in), "downloaded before an upgrade");
+        assert!(!prefer_download(None, built_in), "unknown age");
+
+        // A table without a date in it falls back to the recorded one.
+        let header = made(OUI_GZ);
+        assert_eq!(built_in_made(header), header.unwrap_or(day(BUILT_IN_MADE)));
+        assert_eq!(built_in_made(None), day(BUILT_IN_MADE));
+        assert_eq!(built_in_made(Some(day("2027-01-02"))), day("2027-01-02"));
+        assert_eq!(made(b"not gzip"), None);
+        assert_eq!(made(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0]), None, "0 means no date");
+        assert_eq!(made(&[0x1f, 0x8b, 8, 0, 0x80, 0x58, 0x44, 0x6a]), Some(day("2026-07-01")));
     }
 
     #[test]

@@ -12,7 +12,7 @@
 //! A copy is built in; `nattowok update-flaws` downloads the current list.
 
 use std::path::{Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
@@ -156,48 +156,82 @@ pub fn init(data_dir: &Path) {
 }
 
 /// The loaded list and the modification time of the downloaded file it came
-/// from; replaced when the file changes (see `oui::refresh`).
-static CATALOG: RwLock<Option<(&'static Catalog, Option<SystemTime>)>> = RwLock::new(None);
+/// from; replaced when the file changes (see `oui::refresh`). Callers hold an
+/// `Arc`, so an old list is freed once nobody uses it.
+static CATALOG: RwLock<Option<(Arc<Catalog>, Option<SystemTime>)>> = RwLock::new(None);
 
 fn downloaded_mtime() -> Option<SystemTime> {
     let dir = OVERRIDE_DIR.get()?;
     std::fs::metadata(dir.join(UPDATED_FILE)).and_then(|m| m.modified()).ok()
 }
 
-pub fn catalog() -> &'static Catalog {
-    if let Some((c, _)) = *CATALOG.read().unwrap() {
-        return c;
+pub fn catalog() -> Arc<Catalog> {
+    if let Some((c, _)) = &*CATALOG.read().unwrap() {
+        return Arc::clone(c);
     }
     let mut w = CATALOG.write().unwrap();
-    if let Some((c, _)) = *w {
-        return c;
+    if let Some((c, _)) = &*w {
+        return Arc::clone(c);
     }
-    let c: &'static Catalog = Box::leak(Box::new(load_catalog()));
-    *w = Some((c, downloaded_mtime()));
+    let c = Arc::new(load_catalog(OVERRIDE_DIR.get().map(PathBuf::as_path)));
+    *w = Some((Arc::clone(&c), downloaded_mtime()));
     c
 }
 
 /// Re-reads the list if a newer download has been saved since it was loaded.
 pub fn refresh() {
     let now = downloaded_mtime();
-    let stale = CATALOG.read().unwrap().is_some_and(|(_, loaded)| loaded != now);
+    let stale = CATALOG.read().unwrap().as_ref().is_some_and(|(_, loaded)| *loaded != now);
     if stale {
-        let c: &'static Catalog = Box::leak(Box::new(load_catalog()));
+        let c = Arc::new(load_catalog(OVERRIDE_DIR.get().map(PathBuf::as_path)));
         *CATALOG.write().unwrap() = Some((c, now));
     }
 }
 
-fn load_catalog() -> Catalog {
-    {
-        let built_in: Catalog = serde_json::from_str(BUILT_IN).unwrap_or_default();
-        let downloaded = OVERRIDE_DIR
-            .get()
-            .and_then(|d| std::fs::read_to_string(d.join(UPDATED_FILE)).ok())
-            .and_then(|t| serde_json::from_str::<Catalog>(&t).ok());
-        match downloaded {
-            Some(d) if d.version >= built_in.version => d,
-            _ => built_in,
-        }
+/// A catalog version ("2026.11.20", CISA's dates) as numbers, so that
+/// "2026.11.20" is newer than "2026.9.30". None if it isn't one.
+fn parse_version(version: &str) -> Option<Vec<u64>> {
+    let parts: Option<Vec<u64>> = version.trim().split(['.', '-']).map(|p| p.parse().ok()).collect();
+    parts.filter(|p| !p.is_empty())
+}
+
+/// Whether catalog version `a` is older than `b`. Missing parts count as 0.
+/// None if either isn't a version.
+fn is_older(a: &str, b: &str) -> Option<bool> {
+    let (mut a, mut b) = (parse_version(a)?, parse_version(b)?);
+    let len = a.len().max(b.len());
+    a.resize(len, 0);
+    b.resize(len, 0);
+    Some(a < b)
+}
+
+/// Which list to use: a download unless it's older than the built-in one
+/// (after an upgrade) or its version can't be read.
+fn choose(built_in: Catalog, downloaded: Option<Catalog>) -> Catalog {
+    match downloaded {
+        Some(d) if is_older(&d.version, &built_in.version) == Some(false) => d,
+        _ => built_in,
+    }
+}
+
+fn load_catalog(dir: Option<&Path>) -> Catalog {
+    let built_in: Catalog = serde_json::from_str(BUILT_IN).unwrap_or_default();
+    let downloaded = dir
+        .and_then(|d| std::fs::read_to_string(d.join(UPDATED_FILE)).ok())
+        .and_then(|t| serde_json::from_str::<Catalog>(&t).ok());
+    choose(built_in, downloaded)
+}
+
+/// Refuses a downloaded catalog older than the one in use: older lists can
+/// leave out flaws that attackers have started using since.
+#[cfg(any(feature = "tls", test))]
+fn check_not_older(downloaded: &str, current: &str) -> Result<()> {
+    match is_older(downloaded, current) {
+        Some(false) => Ok(()),
+        Some(true) => anyhow::bail!(
+            "the downloaded list (catalog {downloaded}) is older than the one in use (catalog {current}); keeping the current list"
+        ),
+        None => anyhow::bail!("the downloaded list has no catalog date NattoWok understands; keeping the current list"),
     }
 }
 
@@ -214,6 +248,8 @@ pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
         "the download looks incomplete ({} entries); keeping the current list",
         catalog.flaws.len()
     );
+    // Nor may an older one (a stale mirror, or someone replaying an old copy).
+    check_not_older(&catalog.version, &load_catalog(Some(data_dir)).version)?;
     crate::files::write_json(&data_dir.join(UPDATED_FILE), &catalog)?;
     refresh();
     Ok(format!(
@@ -276,7 +312,7 @@ fn cves(list: &[&Flaw]) -> String {
 }
 
 pub fn findings(d: &Device) -> Vec<Finding> {
-    findings_with(d, catalog())
+    findings_with(d, &catalog())
 }
 
 pub fn findings_with(d: &Device, catalog: &Catalog) -> Vec<Finding> {
@@ -454,5 +490,46 @@ mod tests {
     fn built_in_list_loads() {
         let c: Catalog = serde_json::from_str(BUILT_IN).unwrap();
         assert!(c.flaws.len() > 50, "built-in list looks empty");
+        assert!(parse_version(&c.version).is_some_and(|v| v.len() == 3), "{} isn't YYYY.MM.DD", c.version);
+    }
+
+    #[test]
+    fn parses_catalog_versions() {
+        assert_eq!(parse_version("2026.11.20"), Some(vec![2026, 11, 20]));
+        assert_eq!(parse_version("2026-09-30"), Some(vec![2026, 9, 30]));
+        assert_eq!(parse_version(""), None);
+        assert_eq!(parse_version("2026.11.x"), None);
+        assert_eq!(parse_version("latest"), None);
+        // Compared as numbers, not text: "2026.9.30" < "2026.11.20".
+        assert_eq!(is_older("2026.9.30", "2026.11.20"), Some(true));
+        assert_eq!(is_older("2026.11.20", "2026.9.30"), Some(false));
+        assert_eq!(is_older("2026.11.20", "2026.11.20"), Some(false));
+        assert_eq!(is_older("2027.1", "2026.12.31"), Some(false));
+        assert_eq!(is_older("2026.11", "2026.11.1"), Some(true));
+        assert_eq!(is_older("junk", "2026.11.20"), None);
+    }
+
+    #[test]
+    fn older_downloads_are_refused() {
+        let err = check_not_older("2026.10.01", "2026.11.20").unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "the downloaded list (catalog 2026.10.01) is older than the one in use (catalog 2026.11.20); keeping the current list"
+        );
+        assert!(check_not_older("2026.11.20", "2026.11.20").is_ok(), "the same catalog again is fine");
+        assert!(check_not_older("2026.12.01", "2026.11.20").is_ok());
+        assert!(check_not_older("2026.12.1", "2026.9.30").is_ok());
+        assert!(check_not_older("soon", "2026.11.20").is_err());
+
+        // A download older than the built-in list (e.g. after an upgrade) isn't used.
+        let built_in = Catalog { version: "2026.11.20".into(), flaws: vec![] };
+        let old = Catalog { version: "2026.9.30".into(), ..Default::default() };
+        let new = Catalog { version: "2026.12.01".into(), ..Default::default() };
+        assert_eq!(choose(built_in.clone(), Some(old)).version, "2026.11.20");
+        assert_eq!(choose(built_in.clone(), Some(new)).version, "2026.12.01");
+        assert_eq!(choose(built_in.clone(), Some(built_in.clone())).version, "2026.11.20");
+        let junk = Catalog { version: "junk".into(), ..Default::default() };
+        assert_eq!(choose(built_in.clone(), Some(junk)).version, "2026.11.20");
+        assert_eq!(choose(built_in, None).version, "2026.11.20");
     }
 }

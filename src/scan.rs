@@ -256,7 +256,7 @@ pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
         d.is_gateway = Some(ip) == info.gateway;
         if let Some(mac) = &mac {
             d.private_mac = oui::is_locally_administered(mac);
-            d.vendor = oui::vendor(mac).map(str::to_string);
+            d.vendor = oui::vendor(mac);
         }
         let mh = mdns_hosts.get(&ip);
         d.hostname = mdns_names

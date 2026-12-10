@@ -11,9 +11,12 @@ use crate::identify::is_device_word;
 use crate::model::{Device, ScanReport, Severity};
 
 fn csv_field(s: &str) -> String {
-    // Leading =, +, - or @ would be run as a formula by spreadsheet apps.
-    let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
-    if s.contains([',', '"', '\n']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
+    // Spreadsheet apps run a value starting with =, +, - or @ as a formula,
+    // some after skipping leading spaces, and a leading tab or carriage
+    // return can start one too. A leading ' makes them show it as text.
+    let formula = s.trim_start().starts_with(['=', '+', '-', '@']) || s.starts_with(['\t', '\r']);
+    let s = if formula { format!("'{s}") } else { s.to_string() };
+    if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s }
 }
 
 pub fn to_csv(report: &ScanReport) -> String {
@@ -43,8 +46,32 @@ pub fn to_csv(report: &ScanReport) -> String {
     out
 }
 
+/// Text for the Markdown report, shown literally: names that devices choose
+/// can't add links, images, HTML or formatting, or break a table row.
 fn md(s: &str) -> String {
-    s.replace('|', "\\|").replace('\n', " ")
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\n' | '\r' => out.push(' '),
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '(' | ')' | '#' | '!' | '|' => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    // Every value goes mid-line (in a table cell or after bold text), where a
+    // list marker means nothing, except notes, which follow "- ": there a
+    // leading "-", "+" or "1." would start a nested list. Escaping those is
+    // cheap and keeps hyphens and dots inside words ("Wi-Fi", "v1.2") as is.
+    let ends_marker = |rest: &str| rest.is_empty() || rest.starts_with([' ', '\t']);
+    let digits = out.len() - out.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if out.starts_with(['-', '+']) && ends_marker(&out[1..]) {
+        out.insert(0, '\\');
+    } else if digits > 0 && out[digits..].starts_with('.') && ends_marker(&out[digits + 1..]) {
+        out.insert(digits, '\\');
+    }
+    out
 }
 
 pub fn to_markdown(report: &ScanReport) -> String {
@@ -54,11 +81,12 @@ pub fn to_markdown(report: &ScanReport) -> String {
     let _ = writeln!(
         out,
         "Scanned {} on {} by NattoWok Scanner.\n",
-        n.scan_range,
+        md(&n.scan_range),
         report.finished_at.format("%Y-%m-%d %H:%M UTC")
     );
     let _ = writeln!(out, "- **Health score:** {}/100", report.health_score);
-    let _ = writeln!(out, "- **This computer:** {} on {}", n.ip, n.interface_label.as_deref().unwrap_or(&n.interface));
+    let _ =
+        writeln!(out, "- **This computer:** {} on {}", n.ip, md(n.interface_label.as_deref().unwrap_or(&n.interface)));
     if let Some(gw) = n.gateway {
         let _ = writeln!(out, "- **Router:** {gw}");
     }
@@ -91,7 +119,7 @@ pub fn to_markdown(report: &ScanReport) -> String {
         let _ = writeln!(out, "## Open to the internet\n");
         if let Some(ip) = &exp.external_ip {
             let shared = if exp.shared_address { " (shared by the provider: carrier-grade NAT)" } else { "" };
-            let _ = writeln!(out, "Public address: {ip}{shared}\n");
+            let _ = writeln!(out, "Public address: {}{shared}\n", md(ip));
         }
         if mappings.is_empty() {
             let _ = writeln!(out, "The router forwards no ports.\n");
@@ -107,7 +135,7 @@ pub fn to_markdown(report: &ScanReport) -> String {
                     out,
                     "| {} {} | {} | {} |",
                     m.external_port,
-                    m.protocol,
+                    md(&m.protocol),
                     md(&to),
                     md(m.description.as_deref().unwrap_or(""))
                 );
@@ -349,5 +377,26 @@ mod tests {
         assert_eq!(csv_field("a,b"), "\"a,b\"");
         assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
         assert_eq!(csv_field("=HYPERLINK(1)"), "'=HYPERLINK(1)");
+        assert_eq!(csv_field("\t=1+1"), "'\t=1+1");
+        assert_eq!(csv_field(" =1"), "' =1");
+        assert_eq!(csv_field("a\rb"), "\"a\rb\"");
+        assert_eq!(csv_field("\rx"), "\"'\rx\"");
+        assert_eq!(csv_field("Kim's TV"), "Kim's TV");
+    }
+
+    #[test]
+    fn escapes_markdown() {
+        assert_eq!(md("<b>x</b>"), "\\<b\\>x\\</b\\>");
+        assert_eq!(md("[a](http://b)"), "\\[a\\]\\(http://b\\)");
+        assert_eq!(md("![i](x) `c` *e* _u_ #h a|b \\"), "\\!\\[i\\]\\(x\\) \\`c\\` \\*e\\* \\_u\\_ \\#h a\\|b \\\\");
+        assert_eq!(md("one\ntwo\rthree"), "one two three");
+        // Ordinary names stay readable.
+        assert_eq!(md("Kim's Wi-Fi printer v1.2"), "Kim's Wi-Fi printer v1.2");
+        assert_eq!(md("192.168.1.1"), "192.168.1.1");
+        // A leading list marker would nest a list in the notes.
+        assert_eq!(md("- x"), "\\- x");
+        assert_eq!(md("+ x"), "\\+ x");
+        assert_eq!(md("12. x"), "12\\. x");
+        assert_eq!(md("-5 dB"), "-5 dB");
     }
 }
