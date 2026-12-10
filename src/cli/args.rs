@@ -80,6 +80,9 @@ pub(crate) enum Command {
     RoomCheck {
         #[arg(long)]
         json: bool,
+        /// Delete every kept room check instead of running one
+        #[arg(long)]
+        forget: bool,
     },
     /// Test download/upload speed and lag under load (uses Cloudflare's speed test)
     Speed {

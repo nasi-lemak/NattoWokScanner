@@ -286,8 +286,16 @@ pub(super) async fn check_update_now(State(state): State<Shared>) -> ApiResult<J
 pub(super) async fn start_room_check(State(state): State<Shared>) -> ApiResult<StatusCode> {
     begin(&state.room)?;
     tokio::spawn(async move {
-        let result =
-            crate::room::run(&state.scan_opts, progress_into(state.room.clone()), state.workspace.root()).await;
+        let keep_hours = state.settings.lock().unwrap().room_keep_hours;
+        let recent = state.room_check.lock().unwrap().clone();
+        let result = crate::room::run(
+            &state.scan_opts,
+            progress_into(state.room.clone()),
+            state.workspace.root(),
+            keep_hours,
+            recent.as_ref(),
+        )
+        .await;
         let error = match result {
             Ok(check) => {
                 *state.room_check.lock().unwrap() = Some(check);
@@ -298,6 +306,16 @@ pub(super) async fn start_room_check(State(state): State<Shared>) -> ApiResult<S
         finish(&state.room, error);
     });
     Ok(StatusCode::ACCEPTED)
+}
+
+/// Deletes every kept room check, on disk and on screen.
+pub(super) async fn forget_room_checks(State(state): State<Shared>) -> ApiResult<StatusCode> {
+    if state.room.lock().unwrap().running {
+        return Err(ApiError(StatusCode::CONFLICT, "a room check is running".into()));
+    }
+    crate::room::forget(state.workspace.root())?;
+    *state.room_check.lock().unwrap() = None;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(feature = "tls")]

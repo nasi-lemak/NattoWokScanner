@@ -11,6 +11,7 @@ pub(super) struct SettingsUpdate {
     plan_up_mbps: Option<f64>,
     speed_tests_per_day: Option<u8>,
     update_check: Option<bool>,
+    room_keep_hours: Option<u32>,
 }
 
 pub(super) async fn update_settings(
@@ -43,7 +44,20 @@ pub(super) async fn update_settings(
     if let Some(u) = update.update_check {
         s.update_check = u;
     }
+    if let Some(h) = update.room_keep_hours {
+        // At most 30 days: these name the places you stayed.
+        s.room_keep_hours = h.min(30 * 24);
+    }
     s.save(state.workspace.root())?;
+    if update.room_keep_hours.is_some() {
+        // Apply a shorter time straight away.
+        let root = state.workspace.root();
+        if s.room_keep_hours == 0 {
+            crate::room::forget(root)?;
+        } else {
+            crate::room::History::load(root, s.room_keep_hours, chrono::Utc::now()).save(root)?;
+        }
+    }
     // Never echo settings back: they hold alert tokens and the phone key.
     Ok(StatusCode::NO_CONTENT)
 }

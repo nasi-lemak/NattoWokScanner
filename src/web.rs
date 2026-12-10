@@ -386,6 +386,7 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "speed_tests_per_day": settings.speed_tests_per_day,
         "speed_tests_here": settings.speed_test_network.as_deref() == Some(cur.key.as_str()),
         "update_check": settings.update_check,
+        "room_keep_hours": settings.room_keep_hours,
         "alerts": settings.alerts.iter().map(|a| a.describe()).collect::<Vec<_>>(),
     });
     Json(json!({
@@ -461,7 +462,7 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/scan", post(start_scan))
         .route("/api/doctor", post(start_doctor))
         .route("/api/speedtest", post(start_speedtest_route))
-        .route("/api/room-check", post(start_room_check))
+        .route("/api/room-check", post(start_room_check).delete(forget_room_checks))
         .route("/api/service", post(background_service))
         .route("/api/update-lists", post(update_lists))
         .route("/api/update-check", post(check_update_now))
@@ -514,7 +515,7 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
     let remote = !opts.listen.ip().is_loopback();
     let token = random_token();
     let has_report = inventory.last_report.is_some();
-    let last_room_check = crate::room::load_last(workspace.root());
+    let last_room_check = crate::room::load_last(workspace.root(), settings.room_keep_hours);
     let state = Arc::new(AppState {
         workspace,
         current: Mutex::new(current),

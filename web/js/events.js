@@ -31,7 +31,7 @@ function setFilter(filter) {
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later");
+  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later");
   if (!e.target.closest(".menu")) {
     $("#export-menu").hidden = true;
     $("#settings-menu").hidden = true;
@@ -78,6 +78,11 @@ document.addEventListener("click", async (e) => {
     if (t.id === "doctor-btn") await api("/api/doctor", { method: "POST" });
     if (t.id === "speed-btn") await api("/api/speedtest", { method: "POST" });
     if (t.id === "room-btn") await api("/api/room-check", { method: "POST" });
+    if (t.id === "room-forget") {
+      if (!confirm(window.t("Delete every kept room check? This can't be undone."))) return;
+      await api("/api/room-check", { method: "DELETE" });
+      toast("Room checks deleted");
+    }
     if (t.dataset.outageLog) {
       await api("/api/settings", { method: "PATCH", body: JSON.stringify({ outage_log: t.dataset.outageLog === "on" }) });
       toast(t.dataset.outageLog === "on" ? "Outage log on: checking once a minute" : "Outage log paused");
@@ -97,6 +102,11 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("change", (e) => {
+  if (e.target.id === "room-keep") {
+    const hours = Number(e.target.value);
+    saveSettings({ room_keep_hours: hours }).then(() =>
+      toast(hours ? "Room checks will be deleted automatically" : "Room checks won't be kept"));
+  }
   if (e.target.id === "plan-schedule") {
     const n = Number(e.target.value);
     e.target.blur();

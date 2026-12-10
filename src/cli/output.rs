@@ -213,26 +213,29 @@ pub(crate) fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
         paint.dim(&format!("({seen} other device{} seen)", if seen == 1 { "" } else { "s" }))
     );
     let headline = &check.headline;
-    let headline = if room::count(check, Verdict::Likely) > 0 {
+    let look = check.devices.iter().any(|d| d.verdict.needs_a_look());
+    let headline = if room::alarming(check) > 0 {
         paint.red(headline)
-    } else if room::count(check, Verdict::Unsure) > 0 || !check.hotspots.is_empty() || check.isolated {
+    } else if look || !check.hotspots.is_empty() || check.assessment != room::Assessment::Assessed {
         paint.yellow(headline)
     } else {
-        paint.green(headline)
+        paint.bold(headline)
     };
-    println!("  {}\n", paint.bold(&headline));
-    if check.isolated {
-        println!(
-            "  {} No other devices are visible. Either nothing else is switched on, or the network hides devices\n    from each other (common on hotel and guest Wi-Fi), and then a camera wouldn't show up either.\n    Do the checks below.\n",
-            paint.yellow("!")
-        );
+    println!("  {}", paint.bold(&headline));
+    println!("  {}\n", paint.dim(room::CAVEAT));
+    for limit in &check.limits {
+        println!("  {} {limit}", paint.yellow("!"));
     }
-    let section = |title: &str, verdict: Verdict, mark: String| {
+    if !check.limits.is_empty() {
+        println!();
+    }
+    let section = |verdict: Verdict, mark: String| {
         let list: Vec<_> = check.devices.iter().filter(|d| d.verdict == verdict).collect();
         if list.is_empty() {
             return;
         }
-        println!("  {}", paint.bold(title));
+        println!("  {}", paint.bold(verdict.label()));
+        println!("  {}", paint.dim(verdict.advice()));
         for d in list {
             let vendor = d.vendor.as_deref().map(|v| format!("  {v}")).unwrap_or_default();
             println!("  {mark} {} {}{}", d.name, paint.dim(&format!("({})", d.ip)), paint.dim(&vendor));
@@ -242,8 +245,10 @@ pub(crate) fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
         }
         println!();
     };
-    section("Likely cameras", Verdict::Likely, paint.red("✗"));
-    section("Find these and have a look", Verdict::Unsure, paint.yellow("!"));
+    section(Verdict::Camera, paint.red("✗"));
+    section(Verdict::Probable, paint.red("✗"));
+    section(Verdict::Possible, paint.yellow("!"));
+    section(Verdict::Unidentified, paint.yellow("?"));
     if !check.hotspots.is_empty() {
         println!("  {}", paint.bold("Wi-Fi networks named like a camera's own hotspot"));
         for h in &check.hotspots {
@@ -251,7 +256,9 @@ pub(crate) fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
             println!("  {} {}{}", paint.yellow("!"), h.ssid, paint.dim(&signal));
         }
         println!("      • Cameras broadcast one while being set up, or to stream without the host's Wi-Fi.");
-        println!("        A stronger signal means it's closer: walk around and run the check again.\n");
+        println!(
+            "        A stronger signal usually means it's closer, but walls change it a lot: walk around and check again.\n"
+        );
     }
     if !check.gone.is_empty() {
         println!("  {}", paint.bold("Gone since the last check (what you unplugged?)"));
@@ -260,10 +267,14 @@ pub(crate) fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
         }
         println!();
     }
-    let fine: Vec<&str> =
-        check.devices.iter().filter(|d| d.verdict == Verdict::Fine).map(|d| d.name.as_str()).collect();
-    if !fine.is_empty() {
-        println!("  {} {}\n", paint.green(&format!("Fine ({}):", fine.len())), fine.join(", "));
+    let quiet: Vec<&str> =
+        check.devices.iter().filter(|d| d.verdict == Verdict::NoIndicators).map(|d| d.name.as_str()).collect();
+    if !quiet.is_empty() {
+        println!(
+            "  {} {}\n",
+            paint.bold(&format!("{} ({}):", Verdict::NoIndicators.label(), quiet.len())),
+            quiet.join(", ")
+        );
     }
     for n in &check.notes {
         println!("  {}", paint.dim(n));

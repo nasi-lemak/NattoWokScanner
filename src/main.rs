@@ -425,9 +425,15 @@ async fn run(cli: Cli) -> Result<()> {
             print_coverage(&paint, &survey);
             Ok(())
         }
-        Command::RoomCheck { json } => {
+        Command::RoomCheck { json, forget } => {
+            if forget {
+                room::forget(&data_dir)?;
+                println!("Deleted every kept room check.");
+                return Ok(());
+            }
             let opts = ScanOptions { interface: cli.interface.clone(), ..Default::default() };
-            let check = room::run(&opts, terminal_progress(), &data_dir).await?;
+            let keep_hours = nattowok::settings::Settings::load(&data_dir).room_keep_hours;
+            let check = room::run(&opts, terminal_progress(), &data_dir, keep_hours, None).await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&check)?);
             } else {

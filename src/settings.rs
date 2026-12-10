@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     /// Scan automatically this often while the dashboard (or background
@@ -35,6 +35,31 @@ pub struct Settings {
     pub phone_key: Option<String>,
     /// Ask GitHub once a day whether a newer NattoWok is out.
     pub update_check: bool,
+    /// How long room checks are kept, in hours. They name the places you
+    /// stayed, so they're deleted automatically; 0 keeps none on disk.
+    pub room_keep_hours: u32,
+}
+
+/// Room checks are kept for three days unless changed.
+pub const ROOM_KEEP_HOURS: u32 = 72;
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            auto_scan_minutes: 0,
+            notifications: false,
+            alerts: Vec::new(),
+            outage_log: false,
+            plan_down_mbps: None,
+            plan_up_mbps: None,
+            speed_tests_per_day: 0,
+            speed_test_network: None,
+            phone_access: false,
+            phone_key: None,
+            update_check: false,
+            room_keep_hours: ROOM_KEEP_HOURS,
+        }
+    }
 }
 
 impl Settings {
