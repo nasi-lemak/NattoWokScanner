@@ -156,6 +156,17 @@ pub async fn get(url: &str, max_bytes: usize) -> Result<Vec<u8>> {
     bail!("too many redirects")
 }
 
+/// Where `url` redirects to, without following it; none if it doesn't.
+pub async fn redirect_location(url: &str) -> Result<Option<String>> {
+    let tls = connector()?;
+    let Response { status, headers, .. } = request(&tls, "GET", url, &[], &[], 4 * 1024 * 1024).await?;
+    match status {
+        301 | 302 | 303 | 307 | 308 => Ok(headers.into_iter().find(|(k, _)| k == "location").map(|(_, v)| v)),
+        200 | 404 => Ok(None),
+        other => bail!("{} answered {other}", split_url(url)?.0),
+    }
+}
+
 /// Sends a JSON body with POST; returns the status and response body.
 pub async fn post_json(url: &str, json: &str) -> Result<(u16, String)> {
     let tls = connector()?;

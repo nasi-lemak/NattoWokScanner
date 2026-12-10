@@ -218,6 +218,13 @@ pub(crate) enum Command {
     /// Download the latest list of security flaws attackers are using
     /// (CISA's Known Exploited Vulnerabilities), for router and camera warnings
     UpdateFlaws,
+    /// See whether a newer NattoWok is out (asks GitHub; nothing about your
+    /// network is sent). `--daily on` lets the dashboard check once a day
+    CheckUpdate {
+        /// Turn the daily check in the dashboard and background service on or off
+        #[arg(long, value_parser = ["on", "off"])]
+        daily: Option<String>,
+    },
     /// Show this computer's network settings
     Info {
         #[arg(long)]

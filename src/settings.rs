@@ -33,6 +33,8 @@ pub struct Settings {
     pub phone_access: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phone_key: Option<String>,
+    /// Ask GitHub once a day whether a newer NattoWok is out.
+    pub update_check: bool,
 }
 
 impl Settings {

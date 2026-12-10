@@ -76,6 +76,13 @@
         <p class="hint">Only the alert text is sent, to the service you pick.</p>
         <h4>Lists NattoWok uses</h4>
         <div id="set-lists" class="set-block"></div>
+        <h4>NattoWok version</h4>
+        <div id="set-version" class="set-block"></div>
+        <div id="update-controls" class="set-block">
+          <label class="switch"><input type="checkbox" id="set-update"> Check once a day for a new version</label>
+          <button class="btn small" id="update-check">Check now</button>
+          <p class="hint">Asks GitHub which version is newest. Nothing about your network is sent.</p>
+        </div>
         <div id="app-section" hidden>
           <h4>Use it like an app</h4>
           <div id="set-app" class="set-block"></div>
@@ -102,6 +109,7 @@
 </nav>
 
 <main>
+  <div id="update-banner" class="banner update-banner" role="status" hidden></div>
   <section id="tab-devices" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-devices">
     <h2 class="sr-only">Devices</h2>
     <div class="stats" id="stats"></div>

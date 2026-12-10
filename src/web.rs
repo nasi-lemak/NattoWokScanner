@@ -190,6 +190,11 @@ pub struct AppState {
     shutdown: tokio::sync::Notify,
     /// After stopping, start the background service in our place.
     handover: std::sync::atomic::AtomicBool,
+    /// A check for a new version is running.
+    update_checking: std::sync::atomic::AtomicBool,
+    /// When the last automatic check was tried, so a failing one waits an hour.
+    #[cfg_attr(not(feature = "tls"), allow(dead_code))]
+    update_attempt: Mutex<Option<DateTime<Utc>>>,
     token: String,
     remote: bool,
 }
@@ -380,6 +385,7 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "plan_up_mbps": settings.plan_up_mbps,
         "speed_tests_per_day": settings.speed_tests_per_day,
         "speed_tests_here": settings.speed_test_network.as_deref() == Some(cur.key.as_str()),
+        "update_check": settings.update_check,
         "alerts": settings.alerts.iter().map(|a| a.describe()).collect::<Vec<_>>(),
     });
     Json(json!({
@@ -407,6 +413,11 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
             "service_mode": state.service_mode,
         },
         "lists": { "vendors": crate::oui::source(), "flaws": crate::flaws::source(), "can_update": cfg!(feature = "tls") },
+        "update": {
+            "status": crate::updates::load(state.workspace.root()),
+            "checking": state.update_checking.load(std::sync::atomic::Ordering::Relaxed),
+            "can_check": cfg!(feature = "tls"),
+        },
         "coverage": coverage_view(&state, &cur.key),
         "plan": plan_view(&state, &cur.key, &settings),
     }))
@@ -453,6 +464,7 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/room-check", post(start_room_check))
         .route("/api/service", post(background_service))
         .route("/api/update-lists", post(update_lists))
+        .route("/api/update-check", post(check_update_now))
         .route("/api/outages", get(outages))
         .route("/api/coverage", post(measure_coverage))
         .route("/api/coverage/{room}", axum::routing::delete(remove_coverage))
@@ -521,6 +533,8 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         bg_installed: std::sync::atomic::AtomicBool::new(crate::service::installed()),
         shutdown: tokio::sync::Notify::new(),
         handover: std::sync::atomic::AtomicBool::new(false),
+        update_checking: std::sync::atomic::AtomicBool::new(false),
+        update_attempt: Mutex::new(None),
         token: token.clone(),
         remote,
     });
@@ -615,6 +629,8 @@ mod tests {
             bg_installed: std::sync::atomic::AtomicBool::new(false),
             shutdown: tokio::sync::Notify::new(),
             handover: std::sync::atomic::AtomicBool::new(false),
+            update_checking: std::sync::atomic::AtomicBool::new(false),
+            update_attempt: Mutex::new(None),
             scan: Arc::default(),
             doctor: Arc::default(),
             diagnosis: Mutex::new(None),

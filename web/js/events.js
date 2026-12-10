@@ -31,7 +31,7 @@ function setFilter(filter) {
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists");
+  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later");
   if (!e.target.closest(".menu")) {
     $("#export-menu").hidden = true;
     $("#settings-menu").hidden = true;
@@ -43,6 +43,12 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.internetSection) return selectInternetSection(t.dataset.internetSection);
   if (t.dataset.background) return setBackground(t.dataset.background);
   if (t.id === "update-lists") return updateLists();
+  if (t.id === "update-check") return checkUpdateNow();
+  if (t.id === "update-later") {
+    try { localStorage.setItem("nattowok-update-later", $("#update-banner").dataset.version); } catch (_) { /* storage blocked */ }
+    $("#update-banner").hidden = true;
+    return;
+  }
   if (t.dataset.gotoInternet) {
     $("#settings-menu").hidden = true;
     selectTab("doctor");
@@ -197,6 +203,8 @@ async function saveSettings(patch) {
 $("#set-auto").onchange = (e) => saveSettings({ auto_scan_minutes: Number(e.target.value) }).then(() =>
   toast(Number(e.target.value) ? "Automatic scans on" : "Automatic scans off"));
 $("#set-notify").onchange = (e) => saveSettings({ notifications: e.target.checked });
+$("#set-update").onchange = (e) => saveSettings({ update_check: e.target.checked }).then(() =>
+  toast(e.target.checked ? "NattoWok will check for a new version once a day" : "Daily version checks off"));
 // Each language is listed in its own name, so anyone can find theirs.
 $("#set-lang").innerHTML = Object.entries(I18N.languages)
   .map(([code, label]) => `<option value="${esc(code)}" ${code === I18N.lang ? "selected" : ""}>${esc(label)}</option>`).join("");

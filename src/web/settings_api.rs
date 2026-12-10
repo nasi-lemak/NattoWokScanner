@@ -10,6 +10,7 @@ pub(super) struct SettingsUpdate {
     plan_down_mbps: Option<f64>,
     plan_up_mbps: Option<f64>,
     speed_tests_per_day: Option<u8>,
+    update_check: Option<bool>,
 }
 
 pub(super) async fn update_settings(
@@ -38,6 +39,9 @@ pub(super) async fn update_settings(
     if let Some(n) = update.speed_tests_per_day {
         s.speed_tests_per_day = n.min(4);
         s.speed_test_network = (n > 0).then_some(key);
+    }
+    if let Some(u) = update.update_check {
+        s.update_check = u;
     }
     s.save(state.workspace.root())?;
     // Never echo settings back: they hold alert tokens and the phone key.

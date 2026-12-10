@@ -118,6 +118,7 @@ nattowok networks                   # the networks NattoWok remembers
 nattowok info                       # this computer's network settings
 nattowok update-vendors             # fetch the latest manufacturer list from the IEEE
 nattowok update-flaws               # fetch CISA's latest list of actively exploited flaws
+nattowok check-update               # is a newer NattoWok out? (--daily on: the dashboard checks once a day)
 ```
 
 Devices can be referred to by name, IP or MAC.
@@ -203,7 +204,7 @@ To change or add a translation, edit `web/i18n/strings.py` (one row per English 
 
 ## Privacy and safety
 
-- **Local only.** Phone alerts, if you set them up, send their text to the service you chose. Apart from that, only five features talk to the internet, and only when you run or turn them on: the Internet doctor (a few TCP connects and DNS queries to Cloudflare, Google and Quad9, plus Google's standard connectivity check), the outage log (the same kind of check, once a minute), the speed test (Cloudflare's public speed-test service, also on a schedule if you turn that on) `update-vendors` (downloads the IEEE's public registry) and `update-flaws` (downloads CISA's public list). Checking devices against the flaw list happens on your computer. Nothing about your network is sent anywhere, and results stay on your computer.
+- **Local only.** Phone alerts, if you set them up, send their text to the service you chose. Apart from that, only six features talk to the internet, and only when you run or turn them on: the Internet doctor (a few TCP connects and DNS queries to Cloudflare, Google and Quad9, plus Google's standard connectivity check), the outage log (the same kind of check, once a minute), the speed test (Cloudflare's public speed-test service, also on a schedule if you turn that on) `update-vendors` (downloads the IEEE's public registry) `update-flaws` (downloads CISA's public list) and the new-version check (asks GitHub where the latest release is; off until you turn it on in the bell menu or run `nattowok check-update`). Checking devices against the flaw list happens on your computer. Nothing about your network is sent anywhere, and results stay on your computer.
 - **The dashboard listens on localhost by default.** Every API call needs a random per-run token embedded in the page, which other websites can't read. Requests whose `Host` isn't localhost are refused, which blocks DNS-rebinding attacks. `--listen 0.0.0.0:7878` exposes it on purpose; access then requires a key printed in the terminal.
 - **Phone access is off until you turn it on.** It then listens on this computer's local-network address too, answering only requests addressed to that address and carrying the phone link's own random key (separate from the desktop one). "Make a new link" or `nattowok phone --new-link` replaces the key; turning it off closes that listener. The connection is plain HTTP inside your network, so only use it on networks you trust.
 - **Polite scanning.** NattoWok only connects. It never logs in, never tries passwords, never opens a camera's video, and only follows UPnP description URLs that point back at the device that announced them.

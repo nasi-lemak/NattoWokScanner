@@ -22,6 +22,7 @@ function render() {
 }
 
 function renderSettings(d) {
+  renderUpdate(d);
   const s = d.settings || {};
   const menu = $("#settings-menu");
   if (!menu.contains(document.activeElement)) {
@@ -89,6 +90,52 @@ async function setBackground(action) {
     toast(`Couldn't change that: ${e.message}`);
   }
   state.bgBusy = false;
+  await refresh();
+}
+
+// ---------- new versions ----------
+function dismissedUpdate() {
+  try { return localStorage.getItem("nattowok-update-later"); } catch (_) { return null; }
+}
+
+function renderUpdate(d) {
+  const u = d.update || {};
+  const st = u.status;
+  const s = d.settings || {};
+  if (!$("#settings-menu").contains(document.activeElement)) $("#set-update").checked = !!s.update_check;
+  $("#update-controls").hidden = !u.can_check;
+  const btn = $("#update-check");
+  btn.disabled = !!(u.checking || state.updateBusy);
+  btn.textContent = btn.disabled ? "Checking…" : "Check now";
+  let line;
+  if (!st) line = "Not checked yet.";
+  else if (st.newer) line = `<a href="${esc(st.url)}" target="_blank" rel="noopener">Version ${esc(st.latest)} is out: download it</a>`;
+  else if (st.latest) line = "You have the latest version.";
+  else line = "No newer version yet.";
+  $("#set-version").innerHTML = `<p class="hint">You have version ${esc(d.version)}.</p>
+    <p class="hint">${line}</p>
+    ${st ? `<p class="hint">Last checked ${esc(ago(st.checked_at))}.</p>` : ""}`;
+  const banner = $("#update-banner");
+  const show = st?.newer && dismissedUpdate() !== st.latest;
+  banner.hidden = !show;
+  if (show && banner.dataset.version !== st.latest) {
+    banner.dataset.version = st.latest;
+    banner.innerHTML = `<span>NattoWok ${esc(st.latest)} is out. You have ${esc(d.version)}.</span>
+      <span class="actions"><a class="btn small primary" href="${esc(st.url)}" target="_blank" rel="noopener">See what's new and download</a>
+      <button class="btn small ghost" id="update-later">Not now</button></span>`;
+  }
+}
+
+async function checkUpdateNow() {
+  state.updateBusy = true;
+  renderUpdate(state.data);
+  try {
+    const st = await api("/api/update-check", { method: "POST" });
+    toast(st.newer ? t("NattoWok {v} is out.", { v: st.latest }) : "You have the latest version.");
+  } catch (e) {
+    toast(`Couldn't check: ${e.message}`);
+  }
+  state.updateBusy = false;
   await refresh();
 }
 

@@ -907,6 +907,29 @@ async fn run(cli: Cli) -> Result<()> {
             println!("{}", paint.dim("A dashboard or background service that's running picks it up within a minute."));
             Ok(())
         }
+        Command::CheckUpdate { daily } => {
+            if let Some(d) = daily {
+                let mut s = nattowok::settings::Settings::load(&data_dir);
+                s.update_check = d == "on";
+                s.save(&data_dir)?;
+                println!(
+                    "{}",
+                    if s.update_check {
+                        "The dashboard and background service will check for a new version once a day."
+                    } else {
+                        "Daily checks for a new version are off."
+                    }
+                );
+            }
+            #[cfg(feature = "tls")]
+            {
+                let status = nattowok::updates::check(&data_dir).await?;
+                println!("{}", nattowok::updates::describe(&status));
+            }
+            #[cfg(not(feature = "tls"))]
+            println!("This build of NattoWok can't check online. See {}", nattowok::updates::RELEASES);
+            Ok(())
+        }
         Command::Info { json } => {
             let info = netinfo::detect(cli.interface.as_deref(), None)?;
             if json {

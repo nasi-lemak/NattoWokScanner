@@ -35,6 +35,7 @@ pub mod settings;
 pub mod speedtest;
 pub mod ssdp;
 pub mod store;
+pub mod updates;
 pub mod upnp;
 pub mod web;
 pub mod wifi;
