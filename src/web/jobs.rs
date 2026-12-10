@@ -5,14 +5,14 @@ use super::*;
 /// Starts a scan in the background. Automatic scans notify about changes
 /// (when enabled); someone pressing "Scan" is already looking.
 pub(super) fn spawn_scan(state: Shared, automatic: bool) -> ApiResult<()> {
-    begin(&state.scan)?;
-    tokio::spawn(async move {
+    let job = state.scan.clone();
+    start_job(&job, move |run| async move {
         let result = scan::run(&state.scan_opts, progress_into(state.scan.clone())).await;
         let mut events = Vec::new();
         let error = match result {
             Ok(mut report) => match state.workspace.record_scan_with(&mut report, settings(&state).presence_policy()) {
                 Ok((key, inv, changes)) => {
-                    *state.current.lock().unwrap() = Current::new(&state.workspace, key, inv);
+                    *state.current.locked() = Current::new(&state.workspace, key, inv);
                     events = changes;
                     None
                 }
@@ -20,7 +20,7 @@ pub(super) fn spawn_scan(state: Shared, automatic: bool) -> ApiResult<()> {
             },
             Err(e) => Some(format!("{e:#}")),
         };
-        finish(&state.scan, error);
+        run.done(error);
         if automatic {
             let settings = settings(&state).clone();
             if settings.notifications {
@@ -28,7 +28,7 @@ pub(super) fn spawn_scan(state: Shared, automatic: bool) -> ApiResult<()> {
             }
             alerts::send_all(&settings.alerts, &events).await;
         }
-    });
+    })?;
     Ok(())
 }
 
@@ -38,7 +38,7 @@ pub(super) fn next_scan_due(state: &AppState, cur: &Current, settings: &Settings
         return None;
     }
     let last_scan = cur.inv.last_report.as_ref().map(|r| r.finished_at);
-    let last_attempt = state.scan.lock().unwrap().finished_at;
+    let last_attempt = state.scan.locked().finished_at;
     let last = last_scan.max(last_attempt)?;
     Some(last + chrono::Duration::minutes(i64::from(settings.auto_scan_minutes)))
 }
@@ -56,7 +56,7 @@ pub(super) fn live_key(state: &AppState) -> Option<String> {
 /// devices, coverage, outages and speed results are those of where it is.
 pub(super) fn follow_network(state: &AppState) {
     let Some(key) = live_key(state) else { return };
-    let mut cur = state.current.lock().unwrap();
+    let mut cur = state.current.locked();
     if cur.key != key {
         // If it can't be read, keep showing the previous network rather than
         // an empty list.
@@ -83,7 +83,7 @@ pub(super) async fn auto_scan_loop(state: Shared) {
             && crate::updates::due(crate::updates::load(state.workspace.root()).as_ref(), Utc::now())
         {
             let now = Utc::now();
-            let mut attempt = state.update_attempt.lock().unwrap();
+            let mut attempt = state.update_attempt.locked();
             if attempt.is_none_or(|at| now - at >= chrono::Duration::hours(1)) {
                 *attempt = Some(now);
                 tokio::spawn(run_update_check(state.clone(), settings.notifications));
@@ -108,18 +108,18 @@ pub(super) async fn start_scan(State(state): State<Shared>) -> ApiResult<StatusC
 }
 
 pub(super) async fn start_doctor(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    begin(&state.doctor)?;
-    tokio::spawn(async move {
+    let job = state.doctor.clone();
+    start_job(&job, move |run| async move {
         let result = doctor::run(state.scan_opts.interface.as_deref(), progress_into(state.doctor.clone())).await;
         let error = match result {
             Ok(d) => {
-                *state.diagnosis.lock().unwrap() = Some(d);
+                *state.diagnosis.locked() = Some(d);
                 None
             }
             Err(e) => Some(format!("{e:#}")),
         };
-        finish(&state.doctor, error);
-    });
+        run.done(error);
+    })?;
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -133,7 +133,7 @@ pub(super) fn spawn_outage_monitor(state: Shared) {
         root,
         interface,
         move || settings(&s1).outage_log,
-        move |live| *s2.outage_live.lock().unwrap() = live,
+        move |live| *s2.outage_live.locked() = live,
         move |update| {
             let crate::outages::Update::Ended { outage, .. } = update else { return };
             // Short blips aren't worth interrupting anyone for; they're in the log.
@@ -285,10 +285,10 @@ pub(super) async fn check_update_now(State(state): State<Shared>) -> ApiResult<J
 }
 
 pub(super) async fn start_room_check(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    begin(&state.room)?;
-    tokio::spawn(async move {
-        let keep_hours = state.settings.lock().unwrap().room_keep_hours;
-        let recent = state.room_check.lock().unwrap().clone();
+    let job = state.room.clone();
+    start_job(&job, move |run| async move {
+        let keep_hours = state.settings.locked().room_keep_hours;
+        let recent = state.room_check.locked().clone();
         let result = crate::room::run(
             &state.scan_opts,
             progress_into(state.room.clone()),
@@ -299,23 +299,23 @@ pub(super) async fn start_room_check(State(state): State<Shared>) -> ApiResult<S
         .await;
         let error = match result {
             Ok(check) => {
-                *state.room_check.lock().unwrap() = Some(check);
+                *state.room_check.locked() = Some(check);
                 None
             }
             Err(e) => Some(format!("{e:#}")),
         };
-        finish(&state.room, error);
-    });
+        run.done(error);
+    })?;
     Ok(StatusCode::ACCEPTED)
 }
 
 /// Deletes every kept room check, on disk and on screen.
 pub(super) async fn forget_room_checks(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    if state.room.lock().unwrap().running {
+    if state.room.locked().running {
         return Err(ApiError(StatusCode::CONFLICT, "a room check is running".into()));
     }
     crate::room::forget(state.workspace.root())?;
-    *state.room_check.lock().unwrap() = None;
+    *state.room_check.locked() = None;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -331,8 +331,8 @@ pub(super) fn speed_history(_: &AppState) -> Vec<()> {
 
 #[cfg(feature = "tls")]
 pub(super) fn spawn_speedtest(state: Shared, scheduled: bool) -> ApiResult<()> {
-    begin(&state.speed)?;
-    tokio::spawn(async move {
+    let job = state.speed.clone();
+    start_job(&job, move |run| async move {
         let result = speedtest::run(&speedtest::SpeedOptions::default(), progress_into(state.speed.clone())).await;
         let error = match result {
             Ok(mut r) => {
@@ -344,8 +344,8 @@ pub(super) fn spawn_speedtest(state: Shared, scheduled: bool) -> ApiResult<()> {
             Err(_) if scheduled => None,
             Err(e) => Some(format!("Speed test failed: {e:#}")),
         };
-        finish(&state.speed, error);
-    });
+        run.done(error);
+    })?;
     Ok(())
 }
 
@@ -380,7 +380,7 @@ pub(super) async fn speed_schedule_loop(state: Shared) {
         // Checked against the router actually in use now, never a remembered
         // network, so a phone hotspot is never tested.
         let Some(key) = live_key(&state) else { continue };
-        if s.speed_test_network.as_deref() != Some(key.as_str()) || state.outage_live.lock().unwrap().down.is_some() {
+        if s.speed_test_network.as_deref() != Some(key.as_str()) || state.outage_live.locked().down.is_some() {
             continue;
         }
         let now = Utc::now();

@@ -52,8 +52,8 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | COR-07 | P2 | One missed scan means offline | **fixed**: offline after N missed scans (default 2, +2 for phones and private-address devices), degraded scans mark nobody offline, presence states (tests `one_missed_scan_is_not_offline`, `a_scan_that_misses_most_devices_marks_nobody_offline`, `devices_outside_the_scanned_range_are_not_offline`) |
 | COR-08 | P2 | Stale ARP entries count as online | open |
 | COR-09 | P2 | Lost updates between CLI, dashboard and scanner | **fixed** (see SEC-05) |
-| COR-10 | P2 | Corrupt inventory stops the dashboard; `watch` dies on save error | **partly**: corrupt files are set aside and the dashboard starts with a notice; `watch` still exits on a save error |
-| COR-11 | P2 | Job panics leave "running"; no cancellation | open |
+| COR-10 | P2 | Corrupt inventory stops the dashboard; `watch` dies on save error | fixed: corrupt files are set aside and the dashboard starts with a notice; `watch` reports a save error and carries on |
+| COR-11 | P2 | Job panics leave "running"; no cancellation | fixed: every job ends through a guard, so a panic ends it as failed; a panic under a lock no longer poisons the dashboard (locks recover); scans, room checks, speed tests and the doctor can be stopped (`POST /api/jobs/{name}/stop`, Stop button); a stopped scan saves nothing |
 | COR-12 | P2 | Health score ignores coverage; dismissing raises it | open |
 | COR-13 | P2 | KEV matching without version evidence | open |
 | COR-14 | P2 | False merges and identity swaps | **partly**: names built from the address (`PC-192-168-1-23`) don't count, factory names with a model number (`Galaxy-A54-5G`) count little, and any merge can be undone; MAC-NAT repeaters still open |
@@ -65,7 +65,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | COR-20 | P2 | Heavy `/api/state` poll; no retention | open |
 | COR-21 | P2 | mDNS reflectors absorb other devices' names | open (suspected) |
 | COR-22 | P3 | CLI JSON purity and exit codes | open |
-| COR-23 | P3 | Ctrl+C ignored during scans in `watch`/`live` | open |
+| COR-23 | P3 | Ctrl+C ignored during scans in `watch`/`live` | fixed: both loops listen for Ctrl+C while scanning too; a stopped scan isn't saved |
 | COR-24 | P3 | Port-only findings severity | open |
 | COR-25 | P3 | Flaw model matching boundaries | open |
 | COR-26 | P3 | Outage/Doctor depend on three public resolvers; IPv6 DNS invisible | open |

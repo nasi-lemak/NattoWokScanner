@@ -603,7 +603,10 @@ async fn run(cli: Cli) -> Result<()> {
             );
             let mut last: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
             loop {
-                let results = probe::check_many(targets.clone(), Duration::from_millis(900)).await;
+                let results = tokio::select! {
+                    r = probe::check_many(targets.clone(), Duration::from_millis(900)) => r,
+                    _ = tokio::signal::ctrl_c() => return Ok(()),
+                };
                 let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
                 if last.is_empty() {
                     let silent: Vec<String> =
@@ -646,10 +649,23 @@ async fn run(cli: Cli) -> Result<()> {
             let opts = scan_options(&cli.interface, &args);
             println!("Watching the network every {interval} s. Press Ctrl+C to stop.");
             loop {
-                match scan::run(&opts, scan::no_progress()).await {
+                // Ctrl+C works during a scan too; nothing half-done is saved.
+                let result = tokio::select! {
+                    r = scan::run(&opts, scan::no_progress()) => r,
+                    _ = tokio::signal::ctrl_c() => return Ok(()),
+                };
+                match result {
                     Ok(mut report) => {
                         let policy = nattowok::settings::Settings::load(&data_dir).presence_policy();
-                        let (_, _, events) = workspace.record_scan_with(&mut report, policy)?;
+                        // A full disk or a locked file shouldn't end a watcher
+                        // that's meant to run for days: say so and try next time.
+                        let events = match workspace.record_scan_with(&mut report, policy) {
+                            Ok((_, _, events)) => events,
+                            Err(e) => {
+                                eprintln!("couldn't save this scan, will try again next time: {e:#}");
+                                Vec::new()
+                            }
+                        };
                         let stamp = chrono::Local::now().format("%H:%M:%S");
                         if events.is_empty() {
                             println!(

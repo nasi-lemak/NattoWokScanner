@@ -20,7 +20,7 @@ pub(super) async fn outages(State(state): State<Shared>, Query(q): Query<DaysQue
 
 pub(super) fn outage_view(state: &AppState, key: &str, days: Option<i64>) -> serde_json::Value {
     let summary = outage_summary(state, key, days);
-    let live = state.outage_live.lock().unwrap().clone();
+    let live = state.outage_live.locked().clone();
     let by_cause: Vec<_> = summary
         .by_cause
         .iter()

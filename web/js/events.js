@@ -148,6 +148,12 @@ $("#scan-btn").onclick = async () => {
   try { await api("/api/scan", { method: "POST" }); } catch (e) { toast(e.message); }
   refresh();
 };
+$("#progress-stop").onclick = async (e) => {
+  const job = e.currentTarget.dataset.job;
+  if (!job) return;
+  try { await api(`/api/jobs/${job}/stop`, { method: "POST" }); } catch (err) { toast(err.message); }
+  refresh();
+};
 // ---------- phone access ----------
 
 const ROLE_LABELS = { viewer: "View only", admin: "Can make changes" };

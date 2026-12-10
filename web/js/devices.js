@@ -169,8 +169,10 @@ function renderHeader(d) {
   const btn = $("#scan-btn");
   btn.disabled = scan.running;
   btn.querySelector(".scan-label").textContent = scan.running ? "Scanning…" : "Scan network";
-  const job = scan.running ? scan : d.doctor.running ? d.doctor : d.speed?.running ? d.speed : d.room?.running ? d.room : null;
+  const jobName = scan.running ? "scan" : d.doctor.running ? "doctor" : d.speed?.running ? "speed" : d.room?.running ? "room" : null;
+  const job = jobName && (jobName === "scan" ? scan : d[jobName]);
   $("#progress").hidden = !job;
+  $("#progress-stop").dataset.job = jobName || "";
   if (job) {
     $("#progress-fill").style.width = `${Math.round(job.progress * 100)}%`;
     $("#progress-text").textContent = `${job.phase}…`;

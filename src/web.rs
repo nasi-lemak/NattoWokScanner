@@ -124,6 +124,12 @@ pub struct Job {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<DateTime<Utc>>,
+    /// Stops the task behind a running job.
+    #[serde(skip)]
+    pub abort: Option<tokio::task::AbortHandle>,
+    /// Counts runs, so a finished run can't touch the next one.
+    #[serde(skip)]
+    pub run: u64,
 }
 
 /// The network being shown and its inventory.
@@ -248,7 +254,7 @@ impl std::ops::DerefMut for SettingsCell {
 }
 
 fn settings(state: &AppState) -> MutexGuard<'_, SettingsCell> {
-    let mut s = state.settings.lock().unwrap();
+    let mut s = state.settings.locked();
     let now = settings_mtime(state.workspace.root());
     if now.is_some() && now != s.mtime {
         s.value = Settings::load(state.workspace.root());
@@ -259,7 +265,7 @@ fn settings(state: &AppState) -> MutexGuard<'_, SettingsCell> {
 
 /// The current network's inventory, re-read first if the CLI changed it.
 fn current(state: &AppState) -> MutexGuard<'_, Current> {
-    let mut cur = state.current.lock().unwrap();
+    let mut cur = state.current.locked();
     cur.refresh(&state.workspace);
     cur
 }
@@ -547,13 +553,13 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "networks": state.workspace.networks(&cur.key).len(),
         "report": cur.inv.current_view(),
         "events": events,
-        "scan": *state.scan.lock().unwrap(),
-        "doctor": *state.doctor.lock().unwrap(),
-        "speed": *state.speed.lock().unwrap(),
+        "scan": *state.scan.locked(),
+        "doctor": *state.doctor.locked(),
+        "speed": *state.speed.locked(),
         "speed_history": speed_history(&state),
-        "diagnosis": *state.diagnosis.lock().unwrap(),
-        "room": *state.room.lock().unwrap(),
-        "room_check": *state.room_check.lock().unwrap(),
+        "diagnosis": *state.diagnosis.locked(),
+        "room": *state.room.locked(),
+        "room_check": *state.room_check.locked(),
         "room_guide": crate::room::guide(),
         "outages": outage_view(&state, &cur.key, Some(7)),
         "background": {
@@ -573,27 +579,104 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
 
 fn progress_into(job: Arc<Mutex<Job>>) -> scan::Progress {
     Arc::new(move |phase: &str, p: f32| {
-        let mut j = job.lock().unwrap();
+        let mut j = job.locked();
         j.phase = phase.to_string();
         j.progress = p;
     })
 }
 
-fn begin(job: &Mutex<Job>) -> ApiResult<()> {
-    let mut j = job.lock().unwrap();
-    if j.running {
-        return Err(ApiError(StatusCode::CONFLICT, "already running".into()));
+/// Locks a mutex even if a panic poisoned it: the job state and caches it
+/// guards stay usable, so one failed task can't take the dashboard down.
+trait Locked<T> {
+    fn locked(&self) -> MutexGuard<'_, T>;
+}
+
+impl<T> Locked<T> for Mutex<T> {
+    fn locked(&self) -> MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-    *j = Job { running: true, phase: "Starting".into(), ..Default::default() };
+}
+
+/// Starts `work` as a background job unless one is running already.
+fn start_job<F>(job: &Arc<Mutex<Job>>, work: impl FnOnce(JobRun) -> F) -> ApiResult<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let run = {
+        let mut j = job.locked();
+        if j.running {
+            return Err(ApiError(StatusCode::CONFLICT, "already running".into()));
+        }
+        let run = j.run + 1;
+        *j = Job { running: true, phase: "Starting".into(), run, ..Default::default() };
+        run
+    };
+    let task = tokio::spawn(work(JobRun { job: job.clone(), run, done: false }));
+    let mut j = job.locked();
+    // Unless it has finished already.
+    if j.running && j.run == run {
+        j.abort = Some(task.abort_handle());
+    }
     Ok(())
 }
 
-fn finish(job: &Mutex<Job>, error: Option<String>) {
-    let mut j = job.lock().unwrap();
+/// A running job. Ends the job when dropped, so a task that panics or is
+/// stopped can't leave it "running" for ever.
+struct JobRun {
+    job: Arc<Mutex<Job>>,
+    run: u64,
+    done: bool,
+}
+
+impl JobRun {
+    fn done(mut self, error: Option<String>) {
+        self.done = true;
+        finish(&self.job, self.run, error);
+    }
+}
+
+impl Drop for JobRun {
+    fn drop(&mut self) {
+        if !self.done {
+            let why = if std::thread::panicking() {
+                "This stopped because of an error in NattoWok. Try again; if it keeps happening, please report it."
+            } else {
+                "Stopped. Nothing from this run was saved."
+            };
+            finish(&self.job, self.run, Some(why.into()));
+        }
+    }
+}
+
+fn finish(job: &Mutex<Job>, run: u64, error: Option<String>) {
+    let mut j = job.locked();
+    if j.run != run {
+        return;
+    }
     j.running = false;
     j.progress = 1.0;
     j.error = error;
     j.finished_at = Some(Utc::now());
+    j.abort = None;
+}
+
+/// Stops a running scan, room check, speed test or doctor.
+async fn stop_job(State(state): State<Shared>, Path(name): Path<String>) -> ApiResult<StatusCode> {
+    let job = match name.as_str() {
+        "scan" => &state.scan,
+        "room" => &state.room,
+        "speed" => &state.speed,
+        "doctor" => &state.doctor,
+        _ => return Err(ApiError(StatusCode::NOT_FOUND, "no such job".into())),
+    };
+    let abort = job.locked().abort.clone();
+    match abort {
+        Some(task) => {
+            task.abort();
+            Ok(StatusCode::ACCEPTED)
+        }
+        None => Err(ApiError(StatusCode::CONFLICT, "nothing to stop".into())),
+    }
 }
 
 pub fn router(state: Shared, access: Access) -> Router {
@@ -608,6 +691,7 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/state", get(state_json))
         .route("/api/scan", post(start_scan))
         .route("/api/doctor", post(start_doctor))
+        .route("/api/jobs/{name}/stop", post(stop_job))
         .route("/api/speedtest", post(start_speedtest_route))
         .route("/api/room-check", post(start_room_check).delete(forget_room_checks))
         .route("/api/service", post(background_service))
@@ -750,7 +834,7 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         let _ = spawn_scan(state.clone(), opts.service_mode);
     }
     sync_phone(&state).await;
-    if let Some(phone) = state.phone.lock().unwrap().as_ref() {
+    if let Some(phone) = state.phone.locked().as_ref() {
         println!("Paired phones on your network can open: http://{}/", phone.addr);
     }
     tokio::spawn(auto_scan_loop(state.clone()));
@@ -768,7 +852,7 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         })
         .await?;
     if state.handover.load(std::sync::atomic::Ordering::Relaxed) {
-        if let Some(phone) = state.phone.lock().unwrap().take() {
+        if let Some(phone) = state.phone.locked().take() {
             phone.task.abort();
         }
         match crate::service::start() {
@@ -795,6 +879,44 @@ fn open_browser(url: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_job_that_panics_or_is_stopped_doesnt_stay_running() {
+        let job = Arc::new(Mutex::new(Job::default()));
+        start_job(&job, |run| async move {
+            let _run = run;
+            panic!("boom")
+        })
+        .ok()
+        .unwrap();
+        for _ in 0..100 {
+            if !job.locked().running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let j = job.locked().clone();
+        assert!(!j.running);
+        assert!(j.error.unwrap().contains("error in NattoWok"));
+
+        start_job(&job, |run| async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            run.done(None);
+        })
+        .ok()
+        .unwrap();
+        assert!(start_job(&job, |run| async move { run.done(None) }).is_err(), "only one at a time");
+        job.locked().abort.clone().unwrap().abort();
+        for _ in 0..100 {
+            if !job.locked().running {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let j = job.locked().clone();
+        assert!(!j.running);
+        assert!(j.error.unwrap().starts_with("Stopped."));
+    }
 
     #[test]
     fn one_job_at_a_time_and_the_flag_clears_on_failure() {
@@ -915,7 +1037,7 @@ mod tests {
     async fn phones_must_pair_and_get_only_what_their_role_allows() {
         let dir = format!("nattowok-web-pair-{}", std::process::id());
         let state = test_state_in(&dir);
-        state.settings.lock().unwrap().value.phone_access = true;
+        state.settings.locked().value.phone_access = true;
         let host = "192.168.1.10:7878";
         let app = || router(state.clone(), Access::Paired { host: Some(host.into()), phone: true });
         let send = |req| async { app().oneshot(req).await.unwrap() };
@@ -1006,7 +1128,7 @@ mod tests {
             StatusCode::UNAUTHORIZED
         );
         // Turning phone access off applies immediately, even to the admin phone.
-        state.settings.lock().unwrap().value.phone_access = false;
+        state.settings.locked().value.phone_access = false;
         assert_eq!(
             send(get("/api/state", host, Some(&admin.csrf), Some(&admin_secret))).await.status(),
             StatusCode::FORBIDDEN

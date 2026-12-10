@@ -4,6 +4,19 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Jobs that can't get stuck; long-running commands keep going
+
+**Backlog:** B-018 (partly) · **Findings:** COR-10, COR-11, COR-23
+
+Changed:
+- `src/web.rs`: `start_job` and `JobRun`: every scan, room check, speed test and doctor run ends through a guard, so a panic ends it as failed and a stopped one says "Stopped. Nothing from this run was saved."; run numbers keep a finished run from touching the next. Locks recover from poisoning instead of failing every later request. `POST /api/jobs/{scan|room|speed|doctor}/stop`.
+- Dashboard: a Stop button on the progress bar (hidden for view-only phones).
+- `nattowok watch` reports a save error and carries on; `watch` and `live` stop on Ctrl+C even mid-scan.
+
+Checked:
+- New test: a job that panics and a job that is stopped both end, with the right message, and only one runs at a time.
+- `scripts/check.sh`: all pass, 157 tests, 1247 strings.
+
 ## Hostile device data, notifications, webhooks, one job at a time
 
 **Backlog:** B-017 (partly), B-018 (partly) · **Findings:** SEC-02, SEC-06, SEC-07, SEC-12 (partly)

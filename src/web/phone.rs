@@ -47,11 +47,11 @@ pub(super) async fn sync_phone(state: &Shared) {
         return;
     }
     let target = if wanted { lan_ip(state).ok().map(|ip| SocketAddr::from((ip, port))) } else { None };
-    let running = state.phone.lock().unwrap().as_ref().map(|p| p.addr);
+    let running = state.phone.locked().as_ref().map(|p| p.addr);
     if running == target {
         return;
     }
-    if let Some(old) = state.phone.lock().unwrap().take() {
+    if let Some(old) = state.phone.locked().take() {
         old.task.abort();
     }
     let Some(addr) = target else { return };
@@ -61,7 +61,7 @@ pub(super) async fn sync_phone(state: &Shared) {
             let task = tokio::spawn(async move {
                 let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await;
             });
-            *state.phone.lock().unwrap() = Some(PhoneListener { addr, task });
+            *state.phone.locked() = Some(PhoneListener { addr, task });
         }
         Err(e) => eprintln!("couldn't open phone access on {addr}: {e}"),
     }
@@ -86,7 +86,7 @@ pub(super) async fn phone_status(State(state): State<Shared>) -> Json<serde_json
     let now = Utc::now();
     let mut pairing = Pairing::load(state.workspace.root());
     pairing.prune(now);
-    let running = state.phone.lock().unwrap().is_some() || state.remote;
+    let running = state.phone.locked().is_some() || state.remote;
     Json(json!({
         "enabled": s.phone_access || state.remote,
         "always_on": state.remote,
