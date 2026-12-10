@@ -13,7 +13,7 @@
   <div class="brand">
     <img src="/icon.svg" alt="" width="28" height="28">
     <div>
-      <strong>NattoWok</strong>
+      <h1>NattoWok</h1>
       <span class="net" id="net-label">Your network</span>
     </div>
   </div>
@@ -73,36 +73,39 @@
 </header>
 <div class="progress" id="progress" hidden>
   <div class="progress-bar"><div id="progress-fill"></div></div>
-  <span id="progress-text">Starting…</span>
+  <span id="progress-text" role="status" aria-live="polite">Starting…</span>
 </div>
 
-<nav class="tabs" role="tablist">
-  <button role="tab" data-tab="devices" aria-selected="true">Devices <span class="count" id="tab-devices-count"></span></button>
-  <button role="tab" data-tab="security" aria-selected="false">Security <span class="count" id="tab-security-count"></span></button>
-  <button role="tab" data-tab="doctor" aria-selected="false">Internet</button>
-  <button role="tab" data-tab="timeline" aria-selected="false">What changed <span class="count" id="tab-timeline-count"></span></button>
-  <button role="tab" data-tab="room" aria-selected="false">Room check <span class="count" id="tab-room-count"></span></button>
+<nav aria-label="Sections">
+<div class="tabs" role="tablist" aria-label="Sections">
+  <button role="tab" id="tabbtn-devices" aria-controls="tab-devices" data-tab="devices" aria-selected="true" tabindex="0"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="tab-long">Devices</span><span class="tab-short">Devices</span> <span class="count" id="tab-devices-count"></span></button>
+  <button role="tab" id="tabbtn-security" aria-controls="tab-security" data-tab="security" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span class="tab-long">Security</span><span class="tab-short">Security</span> <span class="count" id="tab-security-count"></span></button>
+  <button role="tab" id="tabbtn-doctor" aria-controls="tab-doctor" data-tab="doctor" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="tab-long">Internet</span><span class="tab-short">Internet</span> </button>
+  <button role="tab" id="tabbtn-timeline" aria-controls="tab-timeline" data-tab="timeline" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="tab-long">What changed</span><span class="tab-short">Changes</span> <span class="count" id="tab-timeline-count"></span></button>
+  <button role="tab" id="tabbtn-room" aria-controls="tab-room" data-tab="room" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="tab-long">Room check</span><span class="tab-short">Room</span> <span class="count" id="tab-room-count"></span></button>
+</div>
 </nav>
 
 <main>
-  <section id="tab-devices" class="tab-panel">
+  <section id="tab-devices" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-devices">
+    <h2 class="sr-only">Devices</h2>
     <div class="stats" id="stats"></div>
     <div class="notes" id="notes"></div>
-    <div class="toolbar">
+    <div class="toolbar" id="device-toolbar">
       <input type="search" id="search" placeholder="Search name, IP, vendor, MAC…  ( / )" aria-label="Search devices">
       <div class="chips" id="filters" role="group" aria-label="Filter devices">
-        <button data-filter="all" class="chip active">All</button>
-        <button data-filter="online" class="chip">Online</button>
-        <button data-filter="new" class="chip">New</button>
-        <button data-filter="unreviewed" class="chip">Not reviewed</button>
-        <button data-filter="issues" class="chip">Has issues</button>
-        <button data-filter="offline" class="chip">Offline</button>
+        <button data-filter="all" class="chip active" aria-pressed="true">All</button>
+        <button data-filter="online" class="chip" aria-pressed="false">Online</button>
+        <button data-filter="new" class="chip" aria-pressed="false">New</button>
+        <button data-filter="unreviewed" class="chip" aria-pressed="false">Not reviewed</button>
+        <button data-filter="issues" class="chip" aria-pressed="false">Has issues</button>
+        <button data-filter="offline" class="chip" aria-pressed="false">Offline</button>
       </div>
       <button class="chip live-chip" id="live-btn" aria-pressed="false" title="Check every device every 2 seconds"><span class="live-dot"></span>Live</button>
       <select id="sort" aria-label="Sort devices">
-        <option value="ip">Sort: address</option>
+        <option value="group">Group by type</option>
         <option value="name">Sort: name</option>
-        <option value="kind">Sort: type</option>
+        <option value="ip">Sort: address</option>
         <option value="seen">Sort: last seen</option>
       </select>
     </div>
@@ -114,13 +117,13 @@
     <div id="device-list" class="device-list"></div>
   </section>
 
-  <section id="tab-security" class="tab-panel" hidden></section>
-  <section id="tab-doctor" class="tab-panel" hidden></section>
-  <section id="tab-timeline" class="tab-panel" hidden></section>
-  <section id="tab-room" class="tab-panel" hidden></section>
+  <section id="tab-security" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-security" hidden><h2 class="sr-only">Security</h2><div id="tab-security-body"></div></section>
+  <section id="tab-doctor" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-doctor" hidden><h2 class="sr-only">Internet</h2><div id="tab-doctor-body"></div></section>
+  <section id="tab-timeline" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-timeline" hidden><h2 class="sr-only">What changed</h2><div id="tab-timeline-body"></div></section>
+  <section id="tab-room" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-room" hidden><h2 class="sr-only">Room check</h2><div id="tab-room-body"></div></section>
 </main>
 
-<aside class="drawer" id="drawer" aria-hidden="true" tabindex="-1">
+<aside class="drawer" id="drawer" aria-hidden="true" aria-label="Device details" tabindex="-1">
   <div class="drawer-inner" id="drawer-body"></div>
 </aside>
 <div class="scrim" id="scrim" hidden></div>

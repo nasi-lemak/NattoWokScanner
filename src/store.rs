@@ -86,6 +86,9 @@ pub enum EventKind {
     NewFinding,
     /// A known device came back under a new hardware address.
     Recognized,
+    /// A security issue from the previous scan is gone (the device is still
+    /// here, so it was fixed rather than switched off).
+    FindingFixed,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -492,6 +495,20 @@ impl Inventory {
         );
         let previously_seen: BTreeSet<String> =
             self.last_report.as_ref().map(|r| r.all_findings().map(|f| f.id.clone()).collect()).unwrap_or_default();
+        let now_seen: BTreeSet<String> = report.all_findings().map(|f| f.id.clone()).collect();
+        let here: BTreeSet<&str> = report.devices.iter().map(|d| d.id.as_str()).collect();
+        let fixed: Vec<(String, Option<String>)> = self
+            .last_report
+            .iter()
+            .flat_map(|r| r.all_findings())
+            .filter(|f| {
+                !f.ignored
+                    && f.severity >= crate::model::Severity::Low
+                    && !now_seen.contains(&f.id)
+                    && f.device_id.as_deref().is_none_or(|id| here.contains(id))
+            })
+            .map(|f| (f.title.clone(), f.device_id.clone()))
+            .collect();
         self.mark_ignored(report);
         report.router_guide = report.devices.iter().find(|d| d.is_gateway).map(crate::routers::guide);
         let new_serious: Vec<(String, Option<String>)> = report
@@ -500,6 +517,9 @@ impl Inventory {
             .map(|f| (f.title.clone(), f.device_id.clone()))
             .collect();
         if !first_scan {
+            for (title, device) in fixed {
+                events.push(self.push_event(at, EventKind::FindingFixed, device.as_deref(), format!("Fixed: {title}")));
+            }
             for (title, device) in new_serious {
                 events.push(self.push_event(
                     at,
@@ -853,6 +873,24 @@ mod tests {
 
         let ev = inv.apply_scan(&mut report(vec![b], 2));
         assert!(ev.iter().any(|e| e.kind == EventKind::Returned));
+    }
+
+    #[test]
+    fn notices_fixed_issues_but_not_devices_switched_off() {
+        let mut inv = Inventory::default();
+        let mut a = dev(10, "00:00:00:00:00:0A");
+        let b = dev(11, "00:00:00:00:00:0B");
+        a.open_ports.push(OpenPort { port: 23, service: "telnet".into(), banner: None });
+        inv.apply_scan(&mut report(vec![a.clone(), b.clone()], 0));
+        // Telnet turned off: fixed.
+        let mut fixed = a.clone();
+        fixed.open_ports.clear();
+        let ev = inv.apply_scan(&mut report(vec![fixed, b.clone()], 1));
+        assert!(ev.iter().any(|e| e.kind == EventKind::FindingFixed && e.message.starts_with("Fixed: ")), "{ev:?}");
+        // Telnet back, then the device is switched off: not a fix.
+        inv.apply_scan(&mut report(vec![a, b.clone()], 2));
+        let ev = inv.apply_scan(&mut report(vec![b], 3));
+        assert!(!ev.iter().any(|e| e.kind == EventKind::FindingFixed), "{ev:?}");
     }
 
     #[test]

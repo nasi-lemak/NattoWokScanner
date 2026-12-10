@@ -8,7 +8,7 @@ const state = {
   data: null,
   tab: "devices",
   filter: "all",
-  sort: "ip",
+  sort: "group",
   query: "",
   openDevice: null,
   pollTimer: null,
@@ -206,7 +206,10 @@ function renderHeader(d) {
   if (net) {
     const via = net.interface_label || net.interface;
     const next = d.next_scan_at ? ` · next scan ${until(d.next_scan_at)}` : "";
-    $("#net-label").textContent = `${net.scan_range} via ${via}${d.report ? ` · scanned ${ago(d.report.finished_at)}` : ""}${next}`;
+    const ssid = d.report.wifi?.ssid;
+    const label = $("#net-label");
+    label.textContent = `${ssid || (net.wireless ? "Wi-Fi network" : "Wired network")} · scanned ${ago(d.report.finished_at)}${next}`;
+    label.title = `${net.scan_range} via ${via}, this computer is ${net.ip}`;
   }
   const scan = d.scan;
   const btn = $("#scan-btn");
@@ -236,10 +239,10 @@ function renderStats(report) {
   const score = report.health_score;
   const scoreClass = score >= 85 ? "good" : score >= 60 ? "warn" : "bad";
   el.innerHTML = `
-    <button class="stat" data-goto-filter="online"><div class="label">Devices online</div><div class="value">${online.length}</div><div class="sub">${report.devices.length - online.length} known but offline</div></button>
-    <button class="stat ${fresh ? "bad" : ""}" data-goto-filter="new"><div class="label">New since last scan</div><div class="value">${fresh}</div><div class="sub">${fresh ? "Check these are yours" : "Nothing new joined"}</div></button>
-    <button class="stat ${unreviewed ? "warn" : "good"}" data-goto-filter="unreviewed"><div class="label">Not reviewed</div><div class="value">${unreviewed}</div><div class="sub">${unreviewed ? "Mark the ones you know" : "All devices reviewed"}</div></button>
-    <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label">Health score</div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${score >= 85 ? "Looking good" : "See Security tab"}</div></button>`;
+    <button class="stat" data-goto-filter="online"><div class="label"><span class="long">Devices online</span><span class="short">Online</span></div><div class="value">${online.length}</div><div class="sub">${report.devices.length - online.length} known but offline</div></button>
+    <button class="stat ${fresh ? "bad" : ""}" data-goto-filter="new"><div class="label"><span class="long">New since last scan</span><span class="short">New</span></div><div class="value">${fresh}</div><div class="sub">${fresh ? "Check these are yours" : "Nothing new joined"}</div></button>
+    <button class="stat ${unreviewed ? "warn" : "good"}" data-goto-filter="unreviewed"><div class="label"><span class="long">Not reviewed</span><span class="short">To review</span></div><div class="value">${unreviewed}</div><div class="sub">${unreviewed ? "Mark the ones you know" : "All devices reviewed"}</div></button>
+    <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label"><span class="long">Health score</span><span class="short">Health</span></div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${score >= 85 ? "Looking good" : "See Security tab"}</div></button>`;
   $("#notes").innerHTML = (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join("");
 
   const tdc = $("#tab-devices-count");
@@ -269,13 +272,41 @@ function ipKey(ip) {
   return ip.split(".").reduce((acc, o) => acc * 256 + Number(o), 0);
 }
 
+// Groups for the default view, in display order.
+const GROUPS = [
+  ["network", "Your network", ["router"]],
+  ["people", "Phones and computers", ["phone", "tablet", "wearable", "computer", "virtual_machine"]],
+  ["media", "TV, audio and games", ["tv", "speaker", "game_console"]],
+  ["home", "Smart home and cameras", ["smart_home", "camera"]],
+  ["office", "Printers, storage and servers", ["printer", "nas", "server"]],
+  ["unknown", "Not identified yet", ["unknown"]],
+];
+
+function groupOf(d) {
+  if (!d.online) return "offline";
+  if (d.is_self || d.is_gateway) return "network";
+  return GROUPS.find(([, , kinds]) => kinds.includes(d.kind))?.[0] || "unknown";
+}
+
+function groupedRows(devices) {
+  const label = Object.fromEntries([...GROUPS.map(([id, l]) => [id, l]), ["offline", "Offline"]]);
+  const order = [...GROUPS.map(([id]) => id), "offline"];
+  const byGroup = new Map(order.map((id) => [id, []]));
+  for (const d of devices) byGroup.get(groupOf(d)).push(d);
+  return order.filter((id) => byGroup.get(id).length).map((id) => {
+    const list = byGroup.get(id).sort((a, b) => (b.is_gateway - a.is_gateway) || name(a).localeCompare(name(b)));
+    return `<section class="device-group" aria-labelledby="group-${id}">
+      <h3 class="group-head" id="group-${id}">${label[id]} <span class="count">${list.length}</span></h3>
+      <div class="device-list">${list.map(deviceRow).join("")}</div></section>`;
+  }).join("");
+}
+
 function sorted(devices) {
   const by = {
     ip: (a, b) => ipKey(a.ip) - ipKey(b.ip),
     name: (a, b) => name(a).localeCompare(name(b)),
-    kind: (a, b) => (KIND_LABELS[a.kind] || "").localeCompare(KIND_LABELS[b.kind] || "") || ipKey(a.ip) - ipKey(b.ip),
     seen: (a, b) => new Date(b.last_seen || 0) - new Date(a.last_seen || 0),
-  }[state.sort];
+  }[state.sort] || ((a, b) => ipKey(a.ip) - ipKey(b.ip));
   // Online devices always come first.
   return [...devices].sort((a, b) => (b.online - a.online) || by(a, b));
 }
@@ -287,12 +318,14 @@ function deviceRow(d) {
   if (d.is_gateway) badges.push('<span class="badge info">Router</span>');
   if (d.is_new) badges.push('<span class="badge new">New</span>');
   if (issues.length) badges.push(`<span class="badge ${worstSeverity(issues)}">${issues.length} issue${issues.length > 1 ? "s" : ""}</span>`);
-  if (d.trusted && !d.is_self) badges.push('<span class="badge trusted" title="You marked this as yours">✓ Trusted</span>');
+  // Trusted is the normal case, so it isn't badged; what still needs a look is.
+  if ((d.tags || []).includes("unrecognised")) badges.push('<span class="badge bad">Not recognised</span>');
+  else if (needsReview(d)) badges.push('<span class="badge to-review" title="Open it to say whether it\'s yours">Not reviewed</span>');
   if (d.possible_match) badges.push(`<span class="badge info">Looks like ${esc(d.possible_match.name)}?</span>`);
   const what = [d.model || KIND_LABELS[d.kind], d.vendor || (d.private_mac ? "Private address" : null)].filter(Boolean);
   const meta = [...new Set(what)].join(" · ");
   const status = state.live.on ? liveCell(d)
-    : d.online ? `<span>${d.latency_ms != null ? `${d.latency_ms} ms` : ""}</span>`
+    : d.online ? ""
     : `<span>seen ${esc(ago(d.last_seen))}</span>`;
   const right = `<span class="mono">${esc(d.ip)}</span>${status}`;
   const live = state.live.status[d.id];
@@ -365,15 +398,26 @@ function renderDevices(report) {
   const list = $("#device-list");
   if (!report) {
     const scanning = state.data.scan.running;
-    list.innerHTML = `<div class="empty">${icon("globe")}<h3>${scanning ? "Scanning your network for the first time…" : "No scan yet"}</h3>
-      <p>${scanning ? "This takes about 15 seconds. NattoWok asks each device who it is; nothing is sent outside your network." : "Press <strong>Scan network</strong> to see everything connected to your network."}</p></div>`;
+    list.innerHTML = `<div class="welcome">
+      <h2>Welcome to NattoWok</h2>
+      <p class="hint">It shows what's on your network, explains each device, and tells you when something needs your attention. Everything stays on this computer.</p>
+      <ol class="welcome-steps">
+        <li class="${scanning ? "now" : ""}"><strong>Find your devices.</strong> ${scanning ? "Happening now: about 15 seconds. NattoWok asks each device what it is." : "Press <strong>Scan network</strong> to start (about 15 seconds)."}</li>
+        <li><strong>Say which are yours.</strong> A quick one-by-one review, so anything new stands out later.</li>
+        <li><strong>Keep watching, if you like.</strong> The bell button turns on automatic scans and alerts for new devices and security problems.</li>
+      </ol>
+    </div>`;
     $("#review-banner").hidden = true;
+    // Nothing to search or filter yet.
+    $("#device-toolbar").hidden = true;
     return;
   }
-  const shown = sorted(report.devices.filter(matches));
-  list.innerHTML = shown.length
-    ? shown.map(deviceRow).join("")
-    : `<div class="empty"><h3>No devices match</h3><p>Try another filter or search.</p></div>`;
+  $("#device-toolbar").hidden = false;
+  const shown = report.devices.filter(matches);
+  list.classList.toggle("grouped", state.sort === "group");
+  list.innerHTML = !shown.length
+    ? `<div class="empty"><h3>No devices match</h3><p>Try another filter or search.</p></div>`
+    : state.sort === "group" ? groupedRows(shown) : sorted(shown).map(deviceRow).join("");
 
   const unreviewed = report.devices.filter(needsReview).length;
   const banner = $("#review-banner");
@@ -567,7 +611,7 @@ function exposurePanel(report) {
 }
 
 function renderSecurity(report) {
-  const el = $("#tab-security");
+  const el = $("#tab-security-body");
   if (!report) {
     el.innerHTML = `<div class="empty"><h3>Run a scan first</h3></div>`;
     return;
@@ -578,18 +622,39 @@ function renderSecurity(report) {
   const ignored = all.filter((f) => f.ignored);
   const score = report.health_score;
   const color = score >= 85 ? "var(--good)" : score >= 60 ? "var(--warn)" : "var(--bad)";
-  const serious = active.filter((f) => f.severity !== "info").length;
+  const first = active.filter((f) => f.severity === "high" || f.severity === "medium");
+  const later = active.filter((f) => f.severity === "low" || f.severity === "info");
+  const month = 30 * 86400000;
+  const fixed = (state.data?.events || []).filter((e) => e.kind === "finding_fixed" && Date.now() - new Date(e.at) < month);
+  const done = fixed.length + ignored.length;
+  const total = done + first.length + later.filter((f) => f.severity !== "info").length;
+  const headline = first.length
+    ? `${first.length} thing${first.length > 1 ? "s" : ""} to fix first`
+    : later.some((f) => f.severity !== "info") ? "Nothing urgent, a few things worth knowing" : "No security problems found";
+  const progress = total && done
+    ? `<div class="sec-progress"><div class="meter" role="img" aria-label="${done} of ${total} handled"><div style="width:${Math.round((100 * done) / total)}%"></div></div><span>${done} of ${total} handled in the last 30 days</span></div>`
+    : "";
+  // Port-forwarding details only belong at the top when something is forwarded.
+  const exposure = report.exposure?.mappings?.some((m) => m.enabled);
   el.innerHTML = `
     <div class="score-hero">
-      <div class="ring" style="--p:${score};--c:${color}"><span>${score}</span></div>
+      <div class="ring" style="--p:${score};--c:${color}" role="img" aria-label="Health score ${score} out of 100"><span aria-hidden="true">${score}</span></div>
       <div>
-        <h2 style="margin:0">${serious ? `${serious} thing${serious > 1 ? "s" : ""} worth fixing` : "No security problems found"}</h2>
-        <p style="margin:4px 0 0;color:var(--muted)">Every warning explains what it means and what to do. If something is intentional, dismiss it and it won't nag you again.</p>
+        <h2 style="margin:0">${headline}</h2>
+        <p style="margin:4px 0 0;color:var(--muted)">Each warning says what it means and what to do. If something is on purpose, dismiss it and it won't count again.</p>
+        ${progress}
       </div>
     </div>
-    ${exposurePanel(report)}
-    ${active.map((f) => findingCard(f, report.devices)).join("") || ""}
-    ${ignored.length ? `<h4 class="day">Dismissed (${ignored.length})</h4>${ignored.map((f) => findingCard(f, report.devices)).join("")}` : ""}`;
+    ${first.length ? `<h3 class="sec-head">Fix these first</h3>${first.map((f) => findingCard(f, report.devices)).join("")}` : ""}
+    ${exposure ? exposurePanel(report) : ""}
+    ${later.length || !exposure ? `<details class="sec-more" ${first.length ? "" : "open"}>
+      <summary><h3 class="sec-head">Also worth knowing <span class="count">${later.length}</span></h3></summary>
+      ${exposure ? "" : exposurePanel(report)}
+      ${later.map((f) => findingCard(f, report.devices)).join("")}
+    </details>` : ""}
+    ${fixed.length ? `<details class="sec-more"><summary><h3 class="sec-head">Fixed recently <span class="count">${fixed.length}</span></h3></summary>
+      <ul class="fixed-list">${fixed.map((e) => `<li><span class="badge good">fixed</span> ${esc(e.message.replace(/^Fixed: /, ""))} <span class="hint">${esc(ago(e.at))}</span></li>`).join("")}</ul></details>` : ""}
+    ${ignored.length ? `<details class="sec-more"><summary><h3 class="sec-head">Dismissed <span class="count">${ignored.length}</span></h3></summary>${ignored.map((f) => findingCard(f, report.devices)).join("")}</details>` : ""}`;
 }
 
 const HOPS = [
@@ -829,14 +894,14 @@ function sectionStatus(id, d) {
 }
 
 function renderDoctor(d) {
-  const el = $("#tab-doctor");
+  const el = $("#tab-doctor-body");
   // Don't wipe what's being typed (room names, plan speeds).
   const a = document.activeElement;
   if (a && el.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
   const current = internetSection();
-  const nav = `<div class="chips subnav" role="tablist" aria-label="Internet tools">${INTERNET_SECTIONS.map(([id, label]) => {
+  const nav = `<div class="chips subnav" role="group" aria-label="Internet tools">${INTERNET_SECTIONS.map(([id, label]) => {
     const status = sectionStatus(id, d);
-    return `<button class="chip ${id === current ? "active" : ""}" role="tab" aria-selected="${id === current}" data-internet-section="${id}">${label}${status ? ` <span class="count">${esc(status)}</span>` : ""}</button>`;
+    return `<button class="chip ${id === current ? "active" : ""}" aria-pressed="${id === current}" data-internet-section="${id}">${label}${status ? ` <span class="count">${esc(status)}</span>` : ""}</button>`;
   }).join("")}</div>`;
   const body = current === "outages" ? outagePanel(d)
     : current === "speed" ? speedPanel(d)
@@ -875,7 +940,7 @@ function diagnoseSection(d) {
       ${routerHelp(c.topic)}
     </div>`).join("");
   const maxMs = Math.max(1, ...diag.dns.map((x) => x.median_ms || 0));
-  const dns = diag.dns.length ? `<h4 class="day">DNS speed comparison</h4><table class="dns-table"><thead><tr><th>Server</th><th>Answer time</th><th style="width:40%"></th></tr></thead><tbody>
+  const dns = diag.dns.length ? `<h3 class="day">DNS speed comparison</h3><table class="dns-table"><thead><tr><th>Server</th><th>Answer time</th><th style="width:40%"><span class="sr-only">Compared with the others</span></th></tr></thead><tbody>
       ${[...diag.dns].sort((a, b) => (a.median_ms ?? 1e9) - (b.median_ms ?? 1e9)).map((x) => `<tr>
         <td>${esc(x.label)} <span class="mono" style="color:var(--muted)">${esc(x.server)}</span> ${x.configured ? '<span class="badge info">in use</span>' : ""}</td>
         <td>${x.median_ms != null ? `${x.median_ms} ms` : "no answer"}${x.failures ? ` <span class="badge warn">${x.failures} failed</span>` : ""}</td>
@@ -900,7 +965,7 @@ function roomDevice(x, cls, label) {
 }
 
 function renderRoom(d) {
-  const el = $("#tab-room");
+  const el = $("#tab-room-body");
   const job = d.room || {};
   const check = d.room_check;
   const guide = d.room_guide || { cant_see: [], checklist: [] };
@@ -916,8 +981,8 @@ function renderRoom(d) {
     </div>`;
   const error = job.error ? `<p class="badge bad">${esc(job.error)}</p>` : "";
   const manual = `<div class="room-guide">
-      <div class="check"><h4>What this can't see</h4><ul>${guide.cant_see.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
-      <div class="check"><h4>Also check by hand</h4><ol>${guide.checklist.map((x) => `<li><strong>${esc(x.title)}.</strong> ${esc(x.text)}</li>`).join("")}</ol></div>
+      <div class="check"><h3>What this can't see</h3><ul>${guide.cant_see.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
+      <div class="check"><h3>Also check by hand</h3><ol>${guide.checklist.map((x) => `<li><strong>${esc(x.title)}.</strong> ${esc(x.text)}</li>`).join("")}</ol></div>
     </div>`;
   if (!check) {
     el.innerHTML = intro + error + manual;
@@ -937,8 +1002,8 @@ function renderRoom(d) {
   el.innerHTML = `${intro}${error}
     <div class="verdict ${tone}"><h2>${esc(check.headline)}</h2><p>${sub}</p></div>
     ${isolated}${gone}
-    ${likely.length ? `<h4 class="day">Likely cameras</h4>${likely.map((x) => roomDevice(x, "high", "likely camera")).join("")}` : ""}
-    ${unsure.length || check.hotspots.length ? `<h4 class="day">Find these and have a look</h4>${unsure.map((x) => roomDevice(x, "medium", "have a look")).join("")}${hotspots}` : ""}
+    ${likely.length ? `<h3 class="day">Likely cameras</h3>${likely.map((x) => roomDevice(x, "high", "likely camera")).join("")}` : ""}
+    ${unsure.length || check.hotspots.length ? `<h3 class="day">Find these and have a look</h3>${unsure.map((x) => roomDevice(x, "medium", "have a look")).join("")}${hotspots}` : ""}
     ${fineList}
     ${(check.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join("")}
     ${manual}`;
@@ -1072,7 +1137,7 @@ function whosHome(report) {
 }
 
 function renderTimeline(events) {
-  const el = $("#tab-timeline");
+  const el = $("#tab-timeline-body");
   const home = whosHome(state.data?.report);
   if (!events.length) {
     el.innerHTML = `${home}<div class="empty"><h3>Nothing yet</h3><p>After your second scan, this shows devices that joined, left, changed address or opened new ports.</p></div>`;
@@ -1103,6 +1168,9 @@ function webLinks(d) {
   });
 }
 
+// Devices people print, cast or play to: connection help goes first for these.
+const CONNECT_KINDS = ["printer", "tv", "speaker", "game_console", "nas"];
+
 // "a printer", "an access point".
 function withArticle(noun) {
   return `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`;
@@ -1127,6 +1195,7 @@ function renderDrawer(d) {
   const exposed = mappingsFor(d);
   const links = webLinks(d);
   $("#drawer-body").innerHTML = `
+    <h2 class="sr-only">${esc(name(d))}</h2>
     <div class="drawer-head">
       <div class="kind-icon">${icon(d.kind)}</div>
       <div style="flex:1;min-width:0">
@@ -1142,10 +1211,10 @@ function renderDrawer(d) {
       <div class="actions"><button class="btn small primary" id="match-yes">Yes, same device</button><button class="btn small" id="match-no">No, it's a different one</button></div>
     </div>` : ""}
     <label class="switch"><input type="checkbox" id="dev-trusted" ${d.trusted ? "checked" : ""}> I recognise this device</label>
-    ${!d.is_self ? whySection(d) : ""}
+    ${!d.is_self && CONNECT_KINDS.includes(d.kind) ? whySection(d) : ""}
 
     <div class="section">
-      <h4>${d.kind === "unknown" ? "What we know about it" : `Why we think it's ${withArticle((KIND_LABELS[d.kind] || "").toLowerCase())}`}</h4>
+      <h3>${d.kind === "unknown" ? "What we know about it" : `Why we think it's ${withArticle((KIND_LABELS[d.kind] || "").split(" /")[0].toLowerCase())}`}</h3>
       ${d.kind === "unknown"
         ? `<p style="font-size:14px">This device didn't reveal much about itself. Try <strong>Check all ports</strong> below, or open its web page if it has one.</p>
           <p style="font-size:14px"><strong>Still a mystery?</strong> Turn on <strong>Live</strong> above the device list, then unplug or switch off things one at a time. When this one stops answering, you've found it. Type a name at the top; it'll be remembered when you plug it back in.</p>`
@@ -1153,38 +1222,39 @@ function renderDrawer(d) {
       <ul class="evidence">${ev.map((e) => `<li><span class="src">${esc(e.source)}</span><span>${esc(e.detail)}</span></li>`).join("")}</ul>
     </div>
 
-    ${exposed.length ? `<div class="section"><h4>Reachable from the internet</h4><ul class="ports">${exposed.map((m) => `<li><span class="mono">${m.external_port}</span><span>${esc(m.protocol)} → port ${m.internal_port}</span><span></span>${m.description ? `<span class="banner-text">Opened by "${esc(m.description)}"</span>` : ""}</li>`).join("")}</ul></div>` : ""}
-    ${issues.length ? `<div class="section"><h4>Security</h4>${issues.map((f) => findingCard(f, [])).join("")}</div>` : ""}
+    ${exposed.length ? `<div class="section"><h3>Reachable from the internet</h3><ul class="ports">${exposed.map((m) => `<li><span class="mono">${m.external_port}</span><span>${esc(m.protocol)} → port ${m.internal_port}</span><span></span>${m.description ? `<span class="banner-text">Opened by "${esc(m.description)}"</span>` : ""}</li>`).join("")}</ul></div>` : ""}
+    ${issues.length ? `<div class="section"><h3>Security</h3>${issues.map((f) => findingCard(f, [])).join("")}</div>` : ""}
 
-    ${!d.is_self ? `<div class="section"><h4>When it's around</h4><p style="font-size:14px;margin:0 0 8px">${esc(presenceSummary(d))}</p>${presenceChart(d)}</div>` : ""}
+    ${!d.is_self ? `<div class="section"><h3>When it's around</h3><p style="font-size:14px;margin:0 0 8px">${esc(presenceSummary(d))}</p>${presenceChart(d)}</div>` : ""}
 
-    <div class="section"><h4>Details</h4><dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
+    <div class="section"><h3>Details</h3><dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>
 
     <div class="section">
-      <h4>Open services</h4>
+      <h3>Open services</h3>
       ${(d.open_ports || []).length
         ? `<ul class="ports">${d.open_ports.map((p) => `<li><span class="mono">${p.port}</span><span>${esc(p.service)}</span><span></span>${p.banner ? `<span class="banner-text">${esc(p.banner)}</span>` : ""}</li>`).join("")}</ul>`
         : `<p style="font-size:14px;color:var(--muted)">None of the common ports are open.</p>`}
       ${links.length ? `<div class="actions" style="margin-top:8px">${links.join("")}</div>` : ""}
     </div>
 
-    ${(d.advertised || []).length ? `<div class="section"><h4>Announces itself as</h4><ul class="ports">${d.advertised.map((a) => `<li><span class="mono">${a.port ?? ""}</span><span>${esc(a.description)}</span><span></span>${a.instance ? `<span class="banner-text">${esc(a.instance)}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
+    ${(d.advertised || []).length ? `<div class="section"><h3>Announces itself as</h3><ul class="ports">${d.advertised.map((a) => `<li><span class="mono">${a.port ?? ""}</span><span>${esc(a.description)}</span><span></span>${a.instance ? `<span class="banner-text">${esc(a.instance)}</span>` : ""}</li>`).join("")}</ul></div>` : ""}
 
     <div class="section">
-      <h4>Your notes</h4>
+      <h3>Your notes</h3>
       <input class="tags-input" id="dev-tags" placeholder="Tags, comma separated (e.g. kids, upstairs)" value="${esc((d.tags || []).join(", "))}">
       <textarea id="dev-notes" placeholder="Anything worth remembering: where it is, who owns it…" style="margin-top:8px">${esc(d.notes || "")}</textarea>
     </div>
 
     <div class="section">
-      <h4>Actions</h4>
+      <h3>Actions</h3>
       <div class="actions">
         <button class="btn small" id="act-copy">Copy IP</button>
         ${d.mac ? `<button class="btn small" id="act-wake" title="Send a Wake-on-LAN packet">Wake up</button>` : ""}
         ${d.online ? `<button class="btn small" id="act-deep">Check all ports</button>` : ""}
         ${!d.is_self ? `<button class="btn small danger" id="act-forget">Forget device</button>` : ""}
       </div>
-    </div>`;
+    </div>
+    ${!d.is_self && !CONNECT_KINDS.includes(d.kind) ? whySection(d) : ""}`;
   wireDrawer(d);
 }
 
@@ -1192,7 +1262,7 @@ function renderDrawer(d) {
 // drawer's periodic re-render doesn't wipe them.
 function whySection(d) {
   const w = state.why?.[d.id];
-  const intro = `<div class="why-head"><div><h4>Can't print, cast or connect to it?</h4>
+  const intro = `<div class="why-head"><div><h3>Can't print, cast or connect to it?</h3>
       <p class="hint">Checks whether it's on, where it went, whether its service answers, and whether phones can find it.</p></div>
       <button class="btn small ${w && !w.running ? "" : "primary"}" id="act-why" ${w?.running ? "disabled" : ""}>${w?.running ? "Checking…" : w ? "Check again" : "Find out why"}</button></div>`;
   if (!w || w.running || !w.help) return `<div class="section why">${intro}${w?.error ? `<p class="badge bad">${esc(w.error)}</p>` : ""}</div>`;
@@ -1297,23 +1367,41 @@ function openDrawer(id) {
 }
 
 function closeDrawer() {
+  const id = state.openDevice;
   state.openDevice = null;
   $("#drawer").classList.remove("open");
   $("#drawer").setAttribute("aria-hidden", "true");
   $("#scrim").hidden = true;
+  // Back to the row it was opened from, so keyboard users keep their place.
+  if (id) $$("[data-device]").find((el) => el.dataset.device === id && el.offsetParent)?.focus();
 }
 
 // ---------- events ----------
 
-function selectTab(tab) {
+function selectTab(tab, focus = false) {
   state.tab = tab;
-  $$(".tabs [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  $$(".tabs [role=tab]").forEach((b) => {
+    const on = b.dataset.tab === tab;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on && focus) b.focus();
+  });
   $$(".tab-panel").forEach((p) => (p.hidden = p.id !== `tab-${tab}`));
 }
 
+// Arrow keys move between tabs, as screen-reader users expect of a tab list.
+$(".tabs").addEventListener("keydown", (e) => {
+  const tabs = $$(".tabs [role=tab]").map((b) => b.dataset.tab);
+  const i = tabs.indexOf(state.tab);
+  const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  selectTab(tabs[(next + tabs.length) % tabs.length], true);
+});
+
 function setFilter(filter) {
   state.filter = filter;
-  $$("#filters .chip").forEach((c) => c.classList.toggle("active", c.dataset.filter === filter));
+  $$("#filters .chip").forEach((c) => { c.classList.toggle("active", c.dataset.filter === filter); c.setAttribute("aria-pressed", String(c.dataset.filter === filter)); });
   if (state.data) renderDevices(state.data.report);
 }
 
