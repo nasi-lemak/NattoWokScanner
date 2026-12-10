@@ -203,6 +203,7 @@ button.stat:hover { border-color: var(--accent); }
 
 .empty { text-align: center; padding: 48px 16px; color: var(--muted); }
 .empty h3 { color: var(--text); margin: 8px 0; }
+.empty svg { width: 48px; height: 48px; }
 
 /* Drawer */
 .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .3); z-index: 30; }

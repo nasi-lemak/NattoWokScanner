@@ -525,7 +525,7 @@ function findingCard(f, devices) {
     <h3><span class="badge ${f.severity}">${esc(f.severity)}</span>${esc(f.title)}</h3>
     <p>${esc(f.explanation)}</p>
     <p class="fix"><strong>What to do:</strong> ${esc(f.fix)}</p>
-    ${routerHelp(f.topic)}
+    ${!dev || dev.is_gateway ? routerHelp(f.topic) : ""}
     <div class="row">
       <span>${dev ? `<a data-device="${esc(dev.id)}">${esc(name(dev))} · ${esc(dev.ip)}</a>` : ""}</span>
       ${f.ignored
@@ -1103,6 +1103,11 @@ function webLinks(d) {
   });
 }
 
+// "a printer", "an access point".
+function withArticle(noun) {
+  return `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`;
+}
+
 function renderDrawer(d) {
   const ev = d.evidence || [];
   const kv = [
@@ -1140,7 +1145,7 @@ function renderDrawer(d) {
     ${!d.is_self ? whySection(d) : ""}
 
     <div class="section">
-      <h4>Why we think it's a ${esc((KIND_LABELS[d.kind] || "").toLowerCase())}</h4>
+      <h4>${d.kind === "unknown" ? "What we know about it" : `Why we think it's ${withArticle((KIND_LABELS[d.kind] || "").toLowerCase())}`}</h4>
       ${d.kind === "unknown"
         ? `<p style="font-size:14px">This device didn't reveal much about itself. Try <strong>Check all ports</strong> below, or open its web page if it has one.</p>
           <p style="font-size:14px"><strong>Still a mystery?</strong> Turn on <strong>Live</strong> above the device list, then unplug or switch off things one at a time. When this one stops answering, you've found it. Type a name at the top; it'll be remembered when you plug it back in.</p>`
