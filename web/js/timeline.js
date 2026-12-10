@@ -132,7 +132,7 @@ function renderTimeline(events) {
   const el = $("#tab-timeline-body");
   const home = whosHome(state.data?.report);
   if (!events.length) {
-    el.innerHTML = `${home}<div class="empty"><h3>Nothing yet</h3><p>After your second scan, this shows devices that joined, left, changed address or opened new ports.</p></div>`;
+    setHTML(el, `${home}<div class="empty"><h3>Nothing yet</h3><p>After your second scan, this shows devices that joined, left, changed address or opened new ports.</p></div>`);
     return;
   }
   let lastDay = "";
@@ -144,7 +144,7 @@ function renderTimeline(events) {
     const msg = e.device_id ? `<button type="button" class="linklike plain" data-device="${esc(e.device_id)}">${esc(e.message)}</button>` : esc(e.message);
     return `${head}<div class="event ${esc(e.kind)}"><span class="time">${esc(time)}</span><span class="ev-dot"></span><span>${msg}</span></div>`;
   }).join("");
-  el.innerHTML = home + html;
+  setHTML(el, home + html);
   const recent = events.filter((e) => ["new_device", "new_finding", "new_open_port", "check_returning"].includes(e.kind) && Date.now() - new Date(e.at) < 86400000).length;
-  $("#tab-timeline-count").textContent = recent || "";
+  setText($("#tab-timeline-count"), recent || "");
 }

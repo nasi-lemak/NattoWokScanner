@@ -55,7 +55,7 @@ function renderRoom(d) {
       <div class="check"><h3>Also check by hand</h3><ol>${guide.checklist.map((x) => `<li><strong>${esc(x.title)}.</strong> ${esc(x.text)}</li>`).join("")}</ol></div>
     </div>`;
   if (!check) {
-    el.innerHTML = intro + error + manual + privacy;
+    setHTML(el, intro + error + manual + privacy);
     return;
   }
   const look = devices.filter((x) => x.verdict !== "no_indicators").length + check.hotspots.length;
@@ -78,12 +78,12 @@ function renderRoom(d) {
   const quietInfo = (guide.verdicts || []).find((v) => v.id === "no_indicators");
   const quiet = by("no_indicators");
   const quietList = quiet.length ? `<details class="room-fine"><summary>${esc(quietInfo?.label || "No camera indicators detected")} (${quiet.length})</summary>${quietInfo ? `<p class="hint">${esc(quietInfo.advice)}</p>` : ""}<ul>${quiet.map((x) => `<li><strong translate="no">${esc(x.name)}</strong> <span class="hint">${x.reasons.map((r) => `<span>${esc(r)}</span>`).join(" · ")}</span></li>`).join("")}</ul></details>` : "";
-  el.innerHTML = `${intro}${error}
+  setHTML(el, `${intro}${error}
     <div class="verdict ${tone}"><h2>${esc(check.headline)}</h2><p>${sub}</p>${caveat}</div>
     ${limits}${gone}
     ${groups}
     ${check.hotspots.length ? `<h3 class="day">Nearby hotspots</h3>${hotspots}` : ""}
     ${quietList}
     ${(check.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join("")}
-    ${manual}${privacy}`;
+    ${manual}${privacy}`);
 }

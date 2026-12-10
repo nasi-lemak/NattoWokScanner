@@ -64,7 +64,7 @@ function exposurePanel(report) {
 function renderSecurity(report) {
   const el = $("#tab-security-body");
   if (!report) {
-    el.innerHTML = `<div class="empty"><h3>Run a scan first</h3></div>`;
+    setHTML(el, `<div class="empty"><h3>Run a scan first</h3></div>`);
     return;
   }
   const all = [...report.findings, ...report.devices.flatMap((d) => d.findings || [])];
@@ -87,7 +87,7 @@ function renderSecurity(report) {
     : "";
   // Port-forwarding details only belong at the top when something is forwarded.
   const exposure = report.exposure?.mappings?.some((m) => m.enabled);
-  el.innerHTML = `
+  setHTML(el, `
     <div class="score-hero">
       <div class="ring" style="--p:${score};--c:${color}" role="img" aria-label="Health score ${score} out of 100"><span aria-hidden="true">${score}</span></div>
       <div>
@@ -105,5 +105,5 @@ function renderSecurity(report) {
     </details>` : ""}
     ${fixed.length ? `<details class="sec-more"><summary><h3 class="sec-head">Fixed recently <span class="count">${fixed.length}</span></h3></summary>
       <ul class="fixed-list">${fixed.map((e) => `<li><span class="badge good">fixed</span> ${esc(e.message.replace(/^Fixed: /, ""))} <span class="hint">${esc(ago(e.at))}</span></li>`).join("")}</ul></details>` : ""}
-    ${ignored.length ? `<details class="sec-more"><summary><h3 class="sec-head">Dismissed <span class="count">${ignored.length}</span></h3></summary>${ignored.map((f) => findingCard(f, report.devices)).join("")}</details>` : ""}`;
+    ${ignored.length ? `<details class="sec-more"><summary><h3 class="sec-head">Dismissed <span class="count">${ignored.length}</span></h3></summary>${ignored.map((f) => findingCard(f, report.devices)).join("")}</details>` : ""}`);
 }

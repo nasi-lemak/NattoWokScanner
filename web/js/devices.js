@@ -37,26 +37,26 @@ function renderSettings(d) {
   }
   $("#settings-dot").hidden = !s.auto_scan_minutes;
   const alerts = s.alerts || [];
-  $("#alert-list").innerHTML = alerts.length
+  setHTML($("#alert-list"), alerts.length
     ? alerts.map((a) => `<li><span translate="no">${esc(a.description)}</span><button class="btn small ghost" data-alert-remove="${esc(a.id)}" aria-label="${esc(t("Remove {name}", { name: a.description }))}">✕</button></li>`).join("")
       + `<li><button class="btn small" id="alert-test">Send a test alert</button></li>`
       + (s.auto_scan_minutes ? "" : `<li class="hint">Alerts come from automatic scans; turn on "Scan automatically" above.</li>`)
-    : `<li class="hint">None yet.</li>`;
+    : `<li class="hint">None yet.</li>`);
   const perDay = s.speed_tests_per_day || 0;
-  $("#bg-list").innerHTML = [
+  setHTML($("#bg-list"), [
     ["outages", "Outage log", s.outage_log ? "on, checking every minute" : "off"],
     ["speed", "Scheduled speed tests", perDay ? `${{ 1: "once", 2: "twice", 4: "4 times" }[perDay] || `${perDay} times`} a day${s.speed_tests_here ? "" : " (on another network)"}` : "off"],
-  ].map(([id, label, value]) => `<li><span>${label}: <strong>${esc(value)}</strong></span><button type="button" class="btn small ghost" data-goto-internet="${id}">Change</button></li>`).join("");
+  ].map(([id, label, value]) => `<li><span>${label}: <strong>${esc(value)}</strong></span><button type="button" class="btn small ghost" data-goto-internet="${id}">Change</button></li>`).join(""));
   const bg = d.background || {};
   const busy = state.bgBusy ? "disabled" : "";
-  $("#set-bg").innerHTML = bg.service_mode || bg.installed
+  setHTML($("#set-bg"), bg.service_mode || bg.installed
     ? `<p class="hint">✓ NattoWok runs in the background: it keeps watching after you close this tab and starts again when you log in.</p>
        <button class="btn small" data-background="uninstall" ${busy}>Stop running in the background</button>`
     : `<p class="hint">Right now NattoWok only watches while it's open. Run it in the background to keep watching after you close it, and after restarts.</p>
-       <button class="btn small primary" data-background="install" ${busy}>${state.bgBusy ? "Setting up…" : "Run in the background"}</button>`;
+       <button class="btn small primary" data-background="install" ${busy}>${state.bgBusy ? "Setting up…" : "Run in the background"}</button>`);
   const lists = d.lists || {};
-  $("#set-lists").innerHTML = `<p class="hint">Device makers: ${esc(lists.vendors || "")}<br>Security flaws: ${esc(lists.flaws || "")}</p>
-    ${lists.can_update ? `<button class="btn small" id="update-lists" ${state.listsBusy ? "disabled" : ""}>${state.listsBusy ? "Downloading…" : "Check for updated lists"}</button>` : ""}`;
+  setHTML($("#set-lists"), `<p class="hint">Device makers: ${esc(lists.vendors || "")}<br>Security flaws: ${esc(lists.flaws || "")}</p>
+    ${lists.can_update ? `<button class="btn small" id="update-lists" ${state.listsBusy ? "disabled" : ""}>${state.listsBusy ? "Downloading…" : "Check for updated lists"}</button>` : ""}`);
 }
 
 // The page goes quiet while the server hands over to the background copy,
@@ -108,23 +108,23 @@ function renderUpdate(d) {
   $("#update-controls").hidden = !u.can_check;
   const btn = $("#update-check");
   btn.disabled = !!(u.checking || state.updateBusy);
-  btn.textContent = btn.disabled ? "Checking…" : "Check now";
+  setText(btn, btn.disabled ? "Checking…" : "Check now");
   let line;
   if (!st) line = "Not checked yet.";
   else if (st.newer) line = `<a href="${esc(st.url)}" target="_blank" rel="noopener">Version ${esc(st.latest)} is out: download it</a>`;
   else if (st.latest) line = "You have the latest version.";
   else line = "No newer version yet.";
-  $("#set-version").innerHTML = `<p class="hint">You have version ${esc(d.version)}.</p>
+  setHTML($("#set-version"), `<p class="hint">You have version ${esc(d.version)}.</p>
     <p class="hint">${line}</p>
-    ${st ? `<p class="hint">Last checked ${esc(ago(st.checked_at))}.</p>` : ""}`;
+    ${st ? `<p class="hint">Last checked ${esc(ago(st.checked_at))}.</p>` : ""}`);
   const banner = $("#update-banner");
   const show = st?.newer && dismissedUpdate() !== st.latest;
   banner.hidden = !show;
   if (show && banner.dataset.version !== st.latest) {
     banner.dataset.version = st.latest;
-    banner.innerHTML = `<span>NattoWok ${esc(st.latest)} is out. You have ${esc(d.version)}.</span>
+    setHTML(banner, `<span>NattoWok ${esc(st.latest)} is out. You have ${esc(d.version)}.</span>
       <span class="actions"><a class="btn small primary" href="${esc(st.url)}" target="_blank" rel="noopener">See what's new and download</a>
-      <button class="btn small ghost" id="update-later">Not now</button></span>`;
+      <button class="btn small ghost" id="update-later">Not now</button></span>`);
   }
 }
 
@@ -164,20 +164,21 @@ function renderHeader(d) {
     const ssid = d.report.wifi?.ssid;
     const label = $("#net-label");
     const where = ssid ? `<span translate="no">${esc(ssid)}</span>` : `<span>${net.wireless ? "Wi-Fi network" : "Wired network"}</span>`;
-    label.innerHTML = `${where} · <span>scanned ${esc(ago(d.report.finished_at))}</span>${next ? ` · <span>${esc(next.replace(/^ · /, ""))}</span>` : ""}`;
-    label.title = `${net.scan_range} via ${via}, this computer is ${net.ip}`;
+    setHTML(label, `${where} · <span>scanned ${esc(ago(d.report.finished_at))}</span>${next ? ` · <span>${esc(next.replace(/^ · /, ""))}</span>` : ""}`);
+    const title = `${net.scan_range} via ${via}, this computer is ${net.ip}`;
+    if (label.title !== shown(title, label)) label.title = title;
   }
   const scan = d.scan;
   const btn = $("#scan-btn");
   btn.disabled = scan.running;
-  btn.querySelector(".scan-label").textContent = scan.running ? "Scanning…" : "Scan network";
+  setText(btn.querySelector(".scan-label"), scan.running ? "Scanning…" : "Scan network");
   const jobName = scan.running ? "scan" : d.doctor.running ? "doctor" : d.speed?.running ? "speed" : d.room?.running ? "room" : null;
   const job = jobName && (jobName === "scan" ? scan : d[jobName]);
   $("#progress").hidden = !job;
   $("#progress-stop").dataset.job = jobName || "";
   if (job) {
     $("#progress-fill").style.width = `${Math.round(job.progress * 100)}%`;
-    $("#progress-text").textContent = `${job.phase}…`;
+    setText($("#progress-text"), `${job.phase}…`);
   }
   if (scan.error && !scan.running && state.lastError !== scan.error) {
     state.lastError = scan.error;
@@ -188,7 +189,7 @@ function renderHeader(d) {
 function renderStats(report) {
   const el = $("#stats");
   if (!report) {
-    el.innerHTML = "";
+    setHTML(el, "");
     return;
   }
   const online = report.devices.filter((x) => x.online);
@@ -198,20 +199,20 @@ function renderStats(report) {
   const scoreClass = score >= 85 ? "good" : score >= 60 ? "warn" : "bad";
   // A high score can still hide a finding or two; only say "nothing to do" when that's true.
   const anyActive = report.devices.some((x) => activeFindings(x).length) || (report.findings || []).some((f) => !f.ignored && f.severity !== "info");
-  el.innerHTML = `
+  setHTML(el, `
     <button class="stat" data-goto-filter="online"><div class="label"><span class="long">Devices online</span><span class="short">Online</span></div><div class="value">${online.length}</div><div class="sub">${staleReport(report) ? `<span>at the last scan, ${esc(ago(report.finished_at))}</span>` : `${report.devices.length - online.length} known but offline`}</div></button>
     <button class="stat ${fresh ? "bad" : ""}" data-goto-filter="new"><div class="label"><span class="long">New since last scan</span><span class="short">New</span></div><div class="value">${fresh}</div><div class="sub">${fresh ? "Check these are yours" : "Nothing new in the last scan"}</div></button>
     <button class="stat ${unreviewed ? "warn" : "good"}" data-goto-filter="unreviewed"><div class="label"><span class="long">Not reviewed</span><span class="short">To review</span></div><div class="value">${unreviewed}</div><div class="sub">${unreviewed ? "Mark the ones you know" : "All devices reviewed"}</div></button>
-    <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label"><span class="long">Health score</span><span class="short">Health</span></div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${anyActive ? "See Security tab" : "No problems in the checks run"}</div></button>`;
+    <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label"><span class="long">Health score</span><span class="short">Health</span></div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${anyActive ? "See Security tab" : "No problems in the checks run"}</div></button>`);
   const recovered = (state.data?.recovered || []).map((n) => `<div class="note warn" role="status">⚠ <span translate="no">${esc(n)}</span></div>`);
-  $("#notes").innerHTML = recovered.join("") + (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join("");
+  setHTML($("#notes"), recovered.join("") + (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join(""));
 
   const tdc = $("#tab-devices-count");
-  tdc.textContent = online.length || "";
+  setText(tdc, online.length || "");
   const issues = [...report.findings, ...report.devices.flatMap((d) => d.findings || [])]
     .filter((f) => !f.ignored && f.severity !== "info").length;
   const tsc = $("#tab-security-count");
-  tsc.textContent = issues || "";
+  setText(tsc, issues || "");
   tsc.classList.toggle("alert", issues > 0);
 }
 
@@ -364,7 +365,7 @@ function renderDevices(report) {
   const list = $("#device-list");
   if (!report) {
     const scanning = state.data.scan.running;
-    list.innerHTML = `<div class="welcome">
+    setHTML(list, `<div class="welcome">
       <h2>Welcome to NattoWok</h2>
       <p class="hint">It shows what's on your network, explains each device, and tells you when something needs your attention. Everything stays on this computer.</p>
       <ol class="welcome-steps">
@@ -372,7 +373,7 @@ function renderDevices(report) {
         <li><strong>Say which are yours.</strong> A quick one-by-one review, so anything new stands out later.</li>
         <li><strong>Keep watching, if you like.</strong> The bell button turns on automatic scans and alerts for new devices and security problems.</li>
       </ol>
-    </div>`;
+    </div>`);
     $("#review-banner").hidden = true;
     // Nothing to search or filter yet.
     $("#device-toolbar").hidden = true;
@@ -381,14 +382,14 @@ function renderDevices(report) {
   $("#device-toolbar").hidden = false;
   const shown = report.devices.filter(matches);
   list.classList.toggle("grouped", state.sort === "group");
-  list.innerHTML = !shown.length
+  setHTML(list, !shown.length
     ? `<div class="empty"><h3>No devices match</h3><p>Try another filter or search.</p></div>`
-    : state.sort === "group" ? groupedRows(shown) : sorted(shown).map(deviceRow).join("");
+    : state.sort === "group" ? groupedRows(shown) : sorted(shown).map(deviceRow).join(""));
 
   const unreviewed = report.devices.filter(needsReview).length;
   const banner = $("#review-banner");
   banner.hidden = !(["all", "unreviewed"].includes(state.filter) && unreviewed > 0 && !state.live.on);
-  banner.innerHTML = `<span><strong>${unreviewed} device${unreviewed > 1 ? "s" : ""} to review.</strong> Going through them takes about a minute, and lets NattoWok tell you when something new joins.</span>
+  setHTML(banner, `<span><strong>${unreviewed} device${unreviewed > 1 ? "s" : ""} to review.</strong> Going through them takes about a minute, and lets NattoWok tell you when something new joins.</span>
     <span class="actions"><button class="btn small primary" id="review-start">Review one by one</button>
-    <button class="btn small" id="trust-all">They're all mine</button></span>`;
+    <button class="btn small" id="trust-all">They're all mine</button></span>`);
 }

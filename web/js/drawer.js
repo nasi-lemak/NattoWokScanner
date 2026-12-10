@@ -43,7 +43,7 @@ function renderDrawer(d) {
   const issues = deviceFindings(d);
   const exposed = mappingsFor(d);
   const links = webLinks(d);
-  $("#drawer-body").innerHTML = `
+  setHTML($("#drawer-body"), `
     <h2 class="sr-only" translate="no">${esc(name(d))}</h2>
     <div class="drawer-head">
       <div class="kind-icon">${icon(d.kind)}</div>
@@ -100,11 +100,11 @@ function renderDrawer(d) {
       <div class="actions">
         <button class="btn small" id="act-copy">Copy IP</button>
         ${d.mac ? `<button class="btn small" id="act-wake" title="Send a Wake-on-LAN packet">Wake up</button>` : ""}
-        ${d.online ? `<button class="btn small" id="act-deep">Check all ports</button>` : ""}
+        ${d.online ? `<button class="btn small" id="act-deep" ${state.deepScan === d.id ? "disabled" : ""}>${state.deepScan === d.id ? "Checking ~1,100 ports…" : "Check all ports"}</button>` : ""}
         ${!d.is_self ? `<button class="btn small danger" id="act-forget">Forget device</button>` : ""}
       </div>
     </div>
-    ${!d.is_self && !CONNECT_KINDS.includes(d.kind) ? whySection(d) : ""}`;
+    ${!d.is_self && !CONNECT_KINDS.includes(d.kind) ? whySection(d) : ""}`);
   wireDrawer(d);
 }
 
@@ -225,13 +225,15 @@ function wireDrawer(d) {
   };
   const deep = $("#act-deep");
   if (deep) deep.onclick = async () => {
-    deep.disabled = true;
-    deep.textContent = "Checking ~1,100 ports…";
+    // Kept in state, so a refresh while it runs doesn't re-enable the button.
+    state.deepScan = d.id;
+    renderDrawer(d);
     try {
       const ports = await api(`/api/devices/${encodeURIComponent(d.id)}/deep-scan`, { method: "POST" });
       toast(`${ports.length} open port${ports.length === 1 ? "" : "s"} found`);
-      await refresh();
-    } catch (e) { toast(e.message); deep.disabled = false; }
+    } catch (e) { toast(e.message); }
+    state.deepScan = null;
+    await refresh();
   };
   const forget = $("#act-forget");
   if (forget) forget.onclick = async () => {

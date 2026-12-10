@@ -122,7 +122,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** answers: is the network working, is the internet working, what's connected, what changed, what needs attention, what to do next; every figure shows its age.
 
 ### B-032 Dashboard reliability: polling, focus, freshness
-- **Priority:** P1 · **Status:** partly (polling recovery and restart reload done; focus-keeping renders, stale labels on every tab and a lighter endpoint remain)
+- **Priority:** P1 · **Status:** partly (polling recovery, restart reload and in-place renders done; stale labels on every tab and a lighter endpoint remain)
 - **Evidence:** UX-01, UX-02, UX-06, UX-07.
 - **Acceptance:** polling recovers after errors and restarts, with a visible "reconnecting" state; renders keep focus and open sections; stale data labelled on every tab; lighter state endpoint.
 

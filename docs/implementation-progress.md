@@ -4,6 +4,18 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Polls no longer disturb the page
+
+**Backlog:** B-032 (partly) · **Findings:** UX-06
+
+Changed:
+- `web/js/core.js`: `setHTML(el, html)` updates a panel in place: unchanged HTML is skipped; otherwise nodes are matched (by id, `data-device` or `data-key`, else by position) and only differing text and attributes change. Text is compared with its translation, so translated pages don't churn. `<details>` keep the reader's open state; inputs being typed in keep their value. `setText` does the same for single labels.
+- Every panel rendered on a poll uses it (device list, stats, notes, settings, security, internet, what changed, room check, drawer).
+- The drawer's port check keeps "Checking…" across refreshes.
+
+Checked:
+- Playwright on the demo, in English and Malay: focus on a device row survives a running scan (polls every 800 ms); an open section on the Security tab stays open through a changed render; focus inside the drawer survives a changed render; idle polls change no text; earlier dashboard checks (drawer modal, Stop, restart recovery, trust-all) still pass.
+
 ## Demo mode
 
 **Backlog:** B-030

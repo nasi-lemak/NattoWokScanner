@@ -260,7 +260,7 @@ function renderDoctor(d) {
   const down = d.outages?.live?.down && current !== "outages"
     ? `<div class="banner down-banner"><span><strong>The internet is down right now</strong> (since ${esc(fmtTime(new Date(d.outages.live.down.started).getTime()))}).</span><button class="btn small" data-internet-section="outages">See the outage log</button></div>`
     : "";
-  el.innerHTML = nav + down + body;
+  setHTML(el, nav + down + body);
 }
 
 function diagnoseSection(d) {

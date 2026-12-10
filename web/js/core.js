@@ -26,6 +26,116 @@ const state = {
   live: { on: false, timer: null, status: {} },
 };
 
+// ---------- updating the page in place ----------
+//
+// Panels are re-rendered on every poll. Replacing them wholesale would drop
+// keyboard focus, close open sections, lose a text selection and reset
+// what someone is typing, so setHTML changes only what differs: nodes that
+// stay the same are kept, and with them focus, selection and state.
+
+const SAME_HTML = new WeakMap();
+const TR_CACHE = new Map();
+
+// The text as it will look once translated (the page shows translations,
+// the render code writes English).
+function shown(text, node) {
+  if (I18N.lang === "en" || !text.trim() || (node && node.closest && node.closest(SKIP))) return text;
+  let tr = TR_CACHE.get(text);
+  if (tr === undefined) {
+    if (TR_CACHE.size > 5000) TR_CACHE.clear();
+    tr = translateText(text);
+    TR_CACHE.set(text, tr);
+  }
+  return tr;
+}
+
+// Sets text only when it differs from what's shown (translated).
+function setText(el, text) {
+  if (!el) return;
+  const want = shown(String(text), el);
+  if (el.textContent !== want) el.textContent = text;
+}
+
+function setHTML(el, html) {
+  if (!el) return;
+  if (SAME_HTML.get(el) === html && el.childNodes.length) return;
+  SAME_HTML.set(el, html);
+  if (!el.childNodes.length) { el.innerHTML = html; return; }
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  morphChildren(el, tpl.content);
+}
+
+// Elements that can be told apart by more than their position.
+function keyOf(n) {
+  if (n.nodeType !== Node.ELEMENT_NODE) return null;
+  return n.id ? `#${n.id}` : n.dataset.device ? `d:${n.dataset.device}` : n.dataset.key ? `k:${n.dataset.key}` : null;
+}
+
+function sameKind(a, b) {
+  return a.nodeType === b.nodeType && a.nodeName === b.nodeName && (a.nodeName !== "INPUT" || a.type === b.type);
+}
+
+function morphChildren(from, to) {
+  const byKey = new Map();
+  for (const c of from.childNodes) { const k = keyOf(c); if (k) byKey.set(k, c); }
+  let cursor = from.firstChild;
+  for (const next of [...to.childNodes]) {
+    const key = keyOf(next);
+    let match = null;
+    if (key) {
+      const found = byKey.get(key);
+      if (found && sameKind(found, next)) { match = found; byKey.delete(key); }
+    } else if (cursor && !keyOf(cursor) && sameKind(cursor, next)) {
+      match = cursor;
+    }
+    if (match) {
+      if (match === cursor) cursor = cursor.nextSibling;
+      else from.insertBefore(match, cursor);
+      morphNode(match, next);
+    } else {
+      from.insertBefore(next, cursor);
+    }
+  }
+  while (cursor) { const n = cursor.nextSibling; cursor.remove(); cursor = n; }
+}
+
+function morphNode(a, b) {
+  if (a.nodeType === Node.TEXT_NODE) {
+    const want = shown(b.nodeValue, a.parentElement);
+    if (a.nodeValue !== want) a.nodeValue = want;
+    return;
+  }
+  if (a.nodeType !== Node.ELEMENT_NODE) {
+    if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue;
+    return;
+  }
+  const isDetails = a.nodeName === "DETAILS";
+  for (const { name, value } of [...b.attributes]) {
+    if (isDetails && name === "open") continue; // the reader opens and closes these
+    const want = ATTRS.includes(name) ? shown(value, a) : value;
+    if (a.getAttribute(name) !== want) a.setAttribute(name, want);
+  }
+  for (const { name } of [...a.attributes]) {
+    if (isDetails && name === "open") continue;
+    if (!b.hasAttribute(name)) a.removeAttribute(name);
+  }
+  // Leave what someone is typing alone.
+  if (a.nodeName === "INPUT" || a.nodeName === "TEXTAREA" || a.nodeName === "SELECT") {
+    if (a !== document.activeElement) {
+      if (a.type === "checkbox" || a.type === "radio") a.checked = b.hasAttribute("checked");
+      else if (a.nodeName === "TEXTAREA") a.value = b.textContent;
+      else if (a.nodeName === "INPUT") a.value = b.getAttribute("value") ?? "";
+    }
+    if (a.nodeName === "TEXTAREA") return;
+  }
+  morphChildren(a, b);
+  if (a.nodeName === "SELECT" && a !== document.activeElement) {
+    const chosen = [...b.options].findIndex((o) => o.hasAttribute("selected"));
+    if (chosen >= 0) a.selectedIndex = chosen;
+  }
+}
+
 // ---------- helpers ----------
 
 function esc(value) {

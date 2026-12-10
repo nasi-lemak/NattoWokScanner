@@ -85,7 +85,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-03 | P1 | Over-reassuring safety wording | fixed: the room check never calls a room safe; the exposure panel says "no automatic openings" and names what it can't see (manual forwards, IPv6); the health tile only says "No problems in the checks run" when no finding is active; "No problems found in the checks NattoWok runs"; the doctor says "No connection problems found" |
 | UX-04 | P1 | `<a>` controls without `href` | fixed: export items, "Change", outage Stop/Start again, device links in findings and events, and Who's home chips are buttons |
 | UX-05 | P1 | Drawer not modal, stays in tab order | fixed: the drawer is a modal dialog: the page behind it is inert while open, the closed drawer is inert and emptied, focus returns to the row |
-| UX-06 | P1 | Full re-renders destroy focus and state | open |
+| UX-06 | P1 | Full re-renders destroy focus and state | fixed: panels update in place (`setHTML` in core.js changes only what differs, comparing against the translated text), so focus, open sections, selections and typing survive polls; an idle poll changes no text; the port-check button's state is kept in app state |
 | UX-07 | P2 | Heavy polling | open |
 | UX-08 | P2 | No pagination; inventory grows without bound | open |
 | UX-09 | P2 | "They're all mine" without confirm or undo | partly: "They're all mine" lists the devices and asks first, trusts only the devices shown (never one that joined since, never one marked unrecognised) and can be undone from the toast; other destructive actions still act at once |
