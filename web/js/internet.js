@@ -60,15 +60,15 @@ function planSection(d) {
   const rows = p.windows.map((w) => {
     const cls = w.down_pct >= 80 ? "good" : w.down_pct >= 50 ? "warn" : "bad";
     const tip = `${w.label}: ${w.median_down} Mbps down${w.up_pct != null ? `, ${w.median_up} Mbps up (${w.up_pct}%)` : ""} · median of ${w.tests} test${w.tests === 1 ? "" : "s"}`;
-    return `<div class="plan-row">
+    return `<div class="plan-row" role="listitem">
       <span>${esc(w.label)}</span>
-      <div class="cov-track plan-track" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, Math.min(100, w.down_pct))}%"></div></div>
+      <div class="cov-track plan-track" aria-hidden="true" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, Math.min(100, w.down_pct))}%"></div></div>
       <span class="cov-val"><strong>${w.down_pct}%</strong> <span class="hint">${w.median_down} Mbps</span></span>
       <span class="hint">${w.tests} test${w.tests === 1 ? "" : "s"}</span>
     </div>`;
   }).join("");
   return `<div class="plan"><h4>${esc(p.headline)}</h4>
-    ${rows ? `<div class="plan-rows" role="table" aria-label="Download speed as a share of your plan, by time of day">${rows}</div><p class="hint">Median download as a share of your plan's ${p.plan_down} Mbps, last ${p.days} days. The full bar is 100%.</p>` : ""}
+    ${rows ? `<div class="plan-rows" role="list" aria-label="Download speed as a share of your plan, by time of day">${rows}</div><p class="hint">Median download as a share of your plan's ${p.plan_down} Mbps, last ${p.days} days. The full bar is 100%.</p>` : ""}
     ${p.notes.map((x) => `<p class="advice-box">💡 ${esc(x)}</p>`).join("")}
     ${form}${schedule}
   </div>`;
@@ -185,18 +185,18 @@ function coveragePanel(d) {
       s.bssid ? t("access point …{id}", { id: s.bssid.slice(-5) }) : "",
     ].filter(Boolean).join(" · ");
     const tip = `${s.room}: ${s.reading} (${t(q)})${details ? ` · ${details}` : ""}${s.previous_reading ? ` · ${t("before: {r}", { r: s.previous_reading })}` : ""} · ${t("measured {t_ago}", { t_ago: ago(s.at) })}`;
-    return `<div class="cov-row">
+    return `<div class="cov-row" role="listitem">
       <span class="cov-room" translate="no">${esc(s.room)}</span>
-      <div class="cov-track" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, s.strength ?? 0)}%"></div></div>
+      <div class="cov-track" aria-hidden="true" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, s.strength ?? 0)}%"></div></div>
       <span class="cov-val">${esc(s.reading)} <span class="badge ${cls}">${esc(q)}</span></span>
       <span class="cov-meta hint">${esc(details)}</span>
-      <button class="btn small ghost" data-cov-remove="${esc(s.room)}" aria-label="Remove ${esc(s.room)}">✕</button>
+      <button class="btn small ghost" data-cov-remove="${esc(s.room)}" aria-label="${esc(t("Remove {name}", { name: s.room }))}">✕</button>
     </div>`;
   }).join("");
   const advice = c.advice.map((a) => `<p class="advice-box">💡 ${esc(a)}</p>`).join("");
   return `<div class="panel">${head}${form}
     <h4 class="cov-headline">${esc(c.headline)}</h4>
-    <div class="cov-list" role="table" aria-label="Wi-Fi signal by room">${rows}</div>
+    <div class="cov-list" role="list" aria-label="Wi-Fi signal by room">${rows}</div>
     <p class="hint">Bars show signal strength: longer is stronger. Good is about -67 dBm or better; weak is below -75 dBm.</p>
     ${advice}
   </div>`;
@@ -280,7 +280,8 @@ function diagnoseSection(d) {
     const ms = c?.latency?.received ? `${c.latency.avg_ms} ms`
       : h.id === "dns" && configuredDns != null ? `${configuredDns} ms`
       : h.id === "wifi" ? wifiReading : "";
-    return `<div class="hop ${c ? c.status : ""}"><div class="dot">${icon(h.icon)}</div><div class="label">${h.label}</div><div class="ms">${esc(ms)}</div></div>`;
+    const said = { pass: "Working", warn: "Worth a look", fail: "Not working", skip: "Not checked" }[c?.status];
+    return `<div class="hop ${c ? c.status : ""}"><div class="dot" aria-hidden="true">${icon(h.icon)}</div><div class="label">${h.label}</div><div class="ms">${esc(ms)}</div>${said ? `<span class="hop-state">${esc(t(said))}</span>` : ""}</div>`;
   }).join("");
   const checks = diag.checks.map((c) => `<div class="check">
       <div class="head"><strong>${esc(c.title)}</strong><span class="badge ${{ pass: "good", warn: "warn", fail: "bad", skip: "" }[c.status]}">${esc(c.status)}</span></div>

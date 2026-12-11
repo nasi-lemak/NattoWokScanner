@@ -3,7 +3,7 @@
 
 // ---------- events ----------
 
-function selectTab(tab, focus = false) {
+function selectTab(tab, focus = false, remember = true) {
   if (tab !== "settings") state.lastTab = tab;
   state.tab = tab;
   // Settings isn't in the tab list; the last tab stays the one Tab reaches.
@@ -16,7 +16,22 @@ function selectTab(tab, focus = false) {
   });
   $$(".tab-panel").forEach((p) => (p.hidden = p.id !== `tab-${tab}`));
   $("#settings-btn").setAttribute("aria-pressed", String(tab === "settings"));
+  // The tab is in the address, so Back works and a tab can be bookmarked.
+  if (remember && location.hash.slice(1) !== tab) history.pushState(null, "", `#${tab}`);
 }
+
+function tabFromHash() {
+  const tab = location.hash.slice(1);
+  return /^[a-z]+$/.test(tab) && document.getElementById(`tab-${tab}`) ? tab : null;
+}
+function showTabFromHash() {
+  const tab = tabFromHash() || "overview";
+  if (tab === state.tab) return;
+  // Back, Forward and opening a link follow the address; they don't add to it.
+  if (tab === "settings") openSettings(false);
+  else selectTab(tab, false, false);
+}
+window.addEventListener("popstate", showTabFromHash);
 
 // Arrow keys move between tabs, as screen-reader users expect of a tab list.
 $(".tabs").addEventListener("keydown", (e) => {
@@ -37,8 +52,8 @@ function setFilter(filter) {
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review],[data-open-settings],[data-open-phone],[data-hide-guide]");
   if (!e.target.closest(".menu")) {
-    $("#export-menu").hidden = true;
-    $("#phone-menu").hidden = true;
+    if (!$("#export-menu").hidden) setExportMenu(false);
+    if (!$("#phone-menu").hidden) setPhoneMenu(false);
   }
   if (!t) return;
   if (t.dataset.device) return openDrawer(t.dataset.device);
@@ -60,7 +75,8 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.gotoFilter) { selectTab("devices"); return setFilter(t.dataset.gotoFilter); }
   if (t.dataset.gotoTab) return selectTab(t.dataset.gotoTab);
   if (t.dataset.export) {
-    $("#export-menu").hidden = true;
+    setExportMenu(false);
+    $("#export-btn").focus();
     try {
       const resp = await api(`/api/export/${t.dataset.export}`);
       const blob = await resp.blob();
@@ -264,17 +280,31 @@ if (ROLE !== "owner") {
   };
 }
 
-$("#phone-btn").onclick = () => {
+// The phone panel is a disclosure: the button says whether it's open, and
+// Escape closes it and puts focus back on the button.
+function setPhoneMenu(open) {
   const m = $("#phone-menu");
-  m.hidden = !m.hidden;
-  $("#phone-btn").setAttribute("aria-expanded", String(!m.hidden));
-  $("#export-menu").hidden = true;
-  if (!m.hidden) renderPhone();
-};
+  const was = !m.hidden;
+  m.hidden = !open;
+  $("#phone-btn").setAttribute("aria-expanded", String(open));
+  if (open && !was) {
+    $("#export-menu").hidden = true;
+    $("#export-btn").setAttribute("aria-expanded", "false");
+    renderPhone();
+  }
+}
+$("#phone-btn").onclick = () => setPhoneMenu($("#phone-menu").hidden);
+$("#phone-menu").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.target.closest("select")) {
+    e.stopPropagation();
+    setPhoneMenu(false);
+    $("#phone-btn").focus();
+  }
+});
 
 // Settings is a page of its own; the gear opens it and Done goes back.
-function openSettings() {
-  selectTab("settings");
+function openSettings(remember = true) {
+  selectTab("settings", false, remember);
   $("#settings-title").focus();
   renderNetworks();
 }
@@ -366,12 +396,40 @@ $("#alert-list").onclick = async (e) => {
 $("#set-test").onclick = async () => {
   try { await api("/api/notify-test", { method: "POST" }); toast("Test notification sent"); } catch (e) { toast(e.message); }
 };
-$("#export-btn").onclick = () => {
+// Export is a menu: arrow keys move between items, Escape or Tab closes it.
+function setExportMenu(open, focusItem = 0) {
   const m = $("#export-menu");
-  m.hidden = !m.hidden;
-  $("#phone-menu").hidden = true;
-  $("#export-btn").setAttribute("aria-expanded", String(!m.hidden));
-};
+  m.hidden = !open;
+  $("#export-btn").setAttribute("aria-expanded", String(open));
+  if (open) {
+    setPhoneMenu(false);
+    const items = $$("#export-menu [role=menuitem]");
+    items[(focusItem + items.length) % items.length]?.focus();
+  }
+}
+$("#export-btn").onclick = () => setExportMenu($("#export-menu").hidden);
+$("#export-btn").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    setExportMenu(true, e.key === "ArrowDown" ? 0 : -1);
+  }
+});
+$("#export-menu").addEventListener("keydown", (e) => {
+  const items = $$("#export-menu [role=menuitem]");
+  const i = items.indexOf(document.activeElement);
+  const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+  if (next !== undefined) {
+    e.preventDefault();
+    items[(next + items.length) % items.length].focus();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    setExportMenu(false);
+    $("#export-btn").focus();
+  } else if (e.key === "Tab") {
+    setExportMenu(false);
+  }
+});
 $("#scrim").onclick = closeDrawer;
 // One shared tooltip for chart segments.
 document.addEventListener("mousemove", (e) => {
@@ -402,6 +460,11 @@ document.addEventListener("keydown", (e) => {
 function applyTheme(theme) {
   if (theme) document.documentElement.dataset.theme = theme;
   else delete document.documentElement.dataset.theme;
+  // The button says what it will do, so its name changes with the theme.
+  const dark = theme ? theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const label = dark ? "Switch to light theme" : "Switch to dark theme";
+  $("#theme-btn").setAttribute("aria-label", label);
+  $("#theme-btn").title = label;
 }
 try { applyTheme(localStorage.getItem("nattowok-theme")); } catch (_) { /* storage blocked */ }
 $("#theme-btn").onclick = () => {
@@ -465,4 +528,5 @@ addEventListener("beforeinstallprompt", (e) => {
 addEventListener("appinstalled", () => { installPrompt = null; toast("NattoWok was added to your apps"); renderAppSection(); });
 renderAppSection();
 
+if (tabFromHash()) showTabFromHash();
 refresh();

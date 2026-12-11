@@ -4,6 +4,26 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Accessibility pass with axe, and a demo fix
+
+**Backlog:** B-033 · **Findings:** UX-10, UX-11, UX-12, UX-28
+
+Changed:
+- Export menu: `role="menu"` with menu items; opening focuses the first item; arrow keys, Home and End move; Escape closes and returns focus to Export; Tab closes. Arrow keys on the Export button open it.
+- Phone panel: a disclosure (`aria-expanded`, `aria-controls`, no menu role); Escape closes it and returns focus. Its heading is now in order.
+- Names: labels for the tags and notes fields; the coverage ✕ says "Remove {room}" in every language; the theme button says "Switch to dark/light theme"; the progress bar is a `progressbar` with its value.
+- Status not by colour alone: each Internet check hop says Working, Worth a look, Not working or Not checked. The plan and coverage rows were `role="table"` without rows or cells; they're lists now, with the bars hidden from screen readers (the numbers are already in the text).
+- Device rows: spans instead of divs inside the button (valid HTML); named by the device name, with badges, details and address as the description, instead of one long run-on name.
+- Search announces "{n} devices match".
+- The tab is in the address (`#security`, `#settings`): Back and Forward move between tabs, and a tab can be bookmarked. Back and Forward don't add history entries; an unknown address shows Overview.
+- Landmarks: the demo notice is a labelled `aside`; the drawer is a `div` with `role="dialog"`. Panel selects follow the dark theme (the room-check select failed contrast in dark mode). `.live.on` uses the darker text green. Reduced motion now stops the live pulse and flashes as well as transitions.
+- Demo fix: every 20 seconds the server switched the dashboard to the network the computer is really on, so a demo left open for a minute showed the real network (with no data). The demo now never follows the real network.
+
+Checked:
+- axe-core 4.10.2 on Overview, Devices, Security, Internet, What changed, Room check, Settings, the device drawer, the Export menu and the phone panel, in light and dark at desktop size and at iPhone 13 size. Before: colour contrast (room-check select, dark), heading order (phone panel), landmarks (demo notice) and the drawer role. After: one remaining finding: on phones, the open phone panel covers two filter buttons, which is expected while a panel the person opened is showing.
+- Playwright keyboard test: the Export menu keys, Escape on both panels with focus returning, the theme button's name changing, row names and descriptions, the search count, drawer field labels, Back/Forward/links; no page errors. `scripts/check.sh` passes.
+- This is an automated scan plus keyboard checks, not a test with screen-reader users.
+
 ## Settings page, getting started, honest privacy wording
 
 **Backlog:** B-035, B-036 (partly), B-032 (partly) · **Findings:** UX-17, UX-21, COR-20 (partly)

@@ -89,9 +89,9 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-07 | P2 | Heavy polling | open |
 | UX-08 | P2 | No pagination; inventory grows without bound | open |
 | UX-09 | P2 | "They're all mine" without confirm or undo | partly: "They're all mine" lists the devices and asks first, trusts only the devices shown (never one that joined since, never one marked unrecognised) and can be undone from the toast; other destructive actions still act at once |
-| UX-10 | P2 | Menus lack semantics and keyboard handling | open |
-| UX-11 | P2 | Controls without accessible names | open |
-| UX-12 | P2 | Status by colour or tooltip only | **partly**: presence status is a text label with a hint |
+| UX-10 | P2 | Menus lack semantics and keyboard handling | **fixed**: Export is a menu (arrow keys, Home/End, Escape and Tab close, focus returns); the phone panel is a disclosure (Escape closes and returns focus); Settings is now a page |
+| UX-11 | P2 | Controls without accessible names | **fixed**: labels for tags and notes, "Remove {room}" names translated, the theme button says what it will do, the progress bar is a `progressbar` with its value (its text was already announced only on phase changes) |
+| UX-12 | P2 | Status by colour or tooltip only | **mostly fixed**: Internet check hops say their state in words; the invalid `role="table"` lists are real lists with the bars hidden from screen readers (the values are in the text); live-status colour darkened; reduced motion stops animations too. Chart segments in the presence and outage timelines still show exact values only on hover |
 | UX-13 | P2 | Thin error, loading and empty states | open |
 | UX-14 | P2 | Phone link gives full admin control | **fixed** (see SEC-01); the phone UI hides what its role can't do |
 | UX-15 | P2 | i18n design gaps (English sentence keys) | open |
@@ -107,4 +107,4 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-25 | P3 | Room-check result kept indefinitely | **fixed**: one check per network, kept 3 days by default (none to 30 days), delete button and `--forget` |
 | UX-26 | P3 | Smaller packaging gaps | open |
 | UX-27 | P3 | Misleading microcopy | open |
-| UX-28 | P3 | Accessibility polish | open |
+| UX-28 | P3 | Accessibility polish | **fixed**: the tab is in the address (`#devices`), so Back, Forward and bookmarks work; search announces how many devices match; device rows hold only phrasing content and are named by the device name, with the rest as their description |

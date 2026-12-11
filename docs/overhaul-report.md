@@ -128,7 +128,7 @@ GitHub Actions because of the credit cost. No workflow was added.
 
 ## Unfinished backlog
 
-Phase 2: a lighter state endpoint (B-032), menus and an axe pass (B-033), undo for remaining
+Phase 2: a lighter state endpoint (B-032), hover-only chart values (B-033), undo for remaining
 destructive actions (B-034), the remaining wording review (B-036, UX-27), history and incidents (B-040),
 topology (B-041), packaging (B-042), localisation structure (B-043),
 backup/restore/delete-all (B-016), optional HTTPS (B-014), baseline

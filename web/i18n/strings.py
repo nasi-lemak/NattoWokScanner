@@ -764,4 +764,16 @@ S = [
     ("Pair your phone with a code to check on things from the sofa. You choose whether it can change things.", "Pasangkan telefon anda dengan kod untuk menyemak dari sofa. Anda pilih sama ada ia boleh membuat perubahan.", "用一个配对码连接手机，坐在沙发上也能查看。你可以决定它能否修改设置。", "Pasangkan ponsel Anda dengan kode untuk memantau dari sofa. Anda yang menentukan apakah ponsel boleh mengubah sesuatu.", "ஒரு குறியீட்டுடன் உங்கள் தொலைபேசியை இணைத்து, சோபாவிலிருந்தே பார்க்கலாம். அது மாற்றங்கள் செய்யலாமா என்பதை நீங்கள் தீர்மானிக்கலாம்."),
     ("What NattoWok learns stays on this computer unless you set up alerts. It has no account and no cloud.", "Apa yang NattoWok pelajari kekal di komputer ini kecuali anda menyediakan amaran. Ia tiada akaun dan tiada awan.", "除非你设置了提醒，NattoWok 了解到的信息只保存在这台电脑上。它没有账号，也不用云端。", "Apa yang dipelajari NattoWok tetap di komputer ini kecuali Anda mengatur peringatan. Tanpa akun dan tanpa cloud.", "நீங்கள் எச்சரிக்கைகளை அமைக்காவிட்டால், NattoWok அறிந்தவை இந்தக் கணினியிலேயே இருக்கும். கணக்கும் இல்லை, மேகமும் இல்லை."),
     ("Hidden. Settings → Privacy shows it again.", "Disembunyikan. Tetapan → Privasi menunjukkannya semula.", "已隐藏。可在“设置 → 隐私”中重新显示。", "Disembunyikan. Pengaturan → Privasi menampilkannya lagi.", "மறைக்கப்பட்டது. அமைப்புகள் → தனியுரிமை மீண்டும் காட்டும்."),
+    # --- Accessibility labels ---
+    ("Tags", "Tag", "标签", "Tag", "குறிச்சொற்கள்"),
+    ("Notes", "Nota", "备注", "Catatan", "குறிப்புகள்"),
+    ("Progress", "Kemajuan", "进度", "Kemajuan", "முன்னேற்றம்"),
+    ("Switch to dark theme", "Tukar ke tema gelap", "切换到深色主题", "Beralih ke tema gelap", "இருண்ட தீமுக்கு மாறு"),
+    ("Switch to light theme", "Tukar ke tema cerah", "切换到浅色主题", "Beralih ke tema terang", "ஒளி தீமுக்கு மாறு"),
+    ("Demo data", "Data demo", "演示数据", "Data demo", "மாதிரித் தரவு"),
+    ("1 device matches", "1 peranti sepadan", "1 台设备符合", "1 perangkat cocok", "1 சாதனம் பொருந்துகிறது"),
+    ("{n} devices match", "{n} peranti sepadan", "{n} 台设备符合", "{n} perangkat cocok", "{n} சாதனங்கள் பொருந்துகின்றன"),
+    ("Worth a look", "Patut dilihat", "值得看看", "Perlu dilihat", "பார்க்க வேண்டியது"),
+    ("Not working", "Tidak berfungsi", "不正常", "Tidak berfungsi", "வேலை செய்யவில்லை"),
+    ("Not checked", "Tidak disemak", "未检查", "Tidak diperiksa", "சோதிக்கப்படவில்லை"),
 ]

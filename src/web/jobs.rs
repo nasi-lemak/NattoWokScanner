@@ -55,6 +55,10 @@ pub(super) fn live_key(state: &AppState) -> Option<String> {
 /// Switches the dashboard to the network this computer moved to, so
 /// devices, coverage, outages and speed results are those of where it is.
 pub(super) fn follow_network(state: &AppState) {
+    // The demo shows its made-up network, whatever network this computer is on.
+    if state.demo {
+        return;
+    }
     let Some(key) = live_key(state) else { return };
     let mut cur = state.current.locked();
     if cur.key != key {

@@ -91,7 +91,9 @@ function renderDrawer(d) {
 
     <div class="section">
       <h3>Your notes</h3>
+      <label class="sr-only" for="dev-tags">Tags</label>
       <input class="tags-input" id="dev-tags" placeholder="Tags, comma separated (e.g. kids, upstairs)" value="${esc((d.tags || []).join(", "))}">
+      <label class="sr-only" for="dev-notes">Notes</label>
       <textarea id="dev-notes" placeholder="Anything worth remembering: where it is, who owns it…" style="margin-top:8px">${esc(d.notes || "")}</textarea>
     </div>
 

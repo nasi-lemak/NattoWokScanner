@@ -179,6 +179,7 @@ function renderHeader(d) {
   $("#progress-stop").dataset.job = jobName || "";
   if (job) {
     $("#progress-fill").style.width = `${Math.round(job.progress * 100)}%`;
+    $("#progress-bar").setAttribute("aria-valuenow", String(Math.round(job.progress * 100)));
     setText($("#progress-text"), `${job.phase}…`);
   }
   if (scan.error && !scan.running && state.lastError !== scan.error) {
@@ -298,13 +299,16 @@ function deviceRow(d) {
   const right = `<span class="mono">${esc(d.ip)}</span>${status}`;
   const live = state.live.status[d.id];
   const flash = state.live.on && live?.changed && Date.now() - live.changed < 15000 ? (live.up ? "flash-up" : "flash-down") : "";
-  return `<button class="device ${d.online ? "" : "offline"} ${flash}" data-device="${esc(d.id)}">
-      <div class="kind-icon">${icon(d.kind)}</div>
-      <div style="min-width:0">
-        <div class="title"><span class="name" translate="no">${esc(name(d))}</span>${badges.join("")}</div>
-        <div class="meta">${meta}${d.online && statusOf(d) === "online" ? "" : ` · <span title="${esc(t(STATUS_HINTS[statusOf(d)] || ""))}">${esc(t(STATUS_LABELS[statusOf(d)]))}</span>`}</div>
-      </div>
-      <div class="right">${right}</div>
+  // Buttons may only hold phrasing content, so the row is built from spans.
+  // Its name is the device name; the rest is read as its description.
+  const rid = `dev-${String(d.id).replace(/[^A-Za-z0-9_-]/g, "-")}`;
+  return `<button class="device ${d.online ? "" : "offline"} ${flash}" data-device="${esc(d.id)}" aria-labelledby="${rid}-n" aria-describedby="${rid}-b ${rid}-m ${rid}-r">
+      <span class="kind-icon" aria-hidden="true">${icon(d.kind)}</span>
+      <span class="device-main">
+        <span class="title"><span class="name" id="${rid}-n" translate="no">${esc(name(d))}</span><span class="badges" id="${rid}-b">${badges.join("")}</span></span>
+        <span class="meta" id="${rid}-m">${meta}${d.online && statusOf(d) === "online" ? "" : ` · <span title="${esc(t(STATUS_HINTS[statusOf(d)] || ""))}">${esc(t(STATUS_LABELS[statusOf(d)]))}</span>`}</span>
+      </span>
+      <span class="right" id="${rid}-r">${right}</span>
     </button>`;
 }
 
@@ -382,6 +386,8 @@ function renderDevices(report) {
   }
   $("#device-toolbar").hidden = false;
   const shown = report.devices.filter(matches);
+  // Screen readers hear how many devices a search leaves, not every row.
+  setText($("#search-count"), !state.query ? "" : shown.length === 1 ? t("1 device matches") : t("{n} devices match", { n: shown.length }));
   list.classList.toggle("grouped", state.sort === "group");
   setHTML(list, !shown.length
     ? `<div class="empty"><h3>No devices match</h3><p>Try another filter or search.</p></div>`

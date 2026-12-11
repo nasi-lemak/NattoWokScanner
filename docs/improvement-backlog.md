@@ -127,7 +127,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** polling recovers after errors and restarts, with a visible "reconnecting" state; renders keep focus and open sections; stale data labelled on every tab; lighter state endpoint.
 
 ### B-033 Accessibility to WCAG 2.2 AA
-- **Priority:** P2 · **Status:** partly (labels, focus styles, live regions; keyboard-reachable controls and the modal drawer done; menus and an axe pass on every tab remain)
+- **Priority:** P2 · **Status:** mostly done (menus, names, landmarks and an axe pass on every tab, both themes and phone size; hover-only chart values remain, see UX-12)
 - **Evidence:** UX-04, UX-05, UX-10, UX-11, UX-12, UX-28.
 - **Acceptance:** all controls keyboard-reachable; drawer is a modal dialog with focus trap and return; menus follow the menu-button pattern; no status by colour alone; axe reports no serious violations on every tab.
 

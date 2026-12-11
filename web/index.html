@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="demo-bar" id="demo-bar" role="note" hidden><strong>Demo data.</strong> <span>A made-up network for trying NattoWok: nothing here was scanned, checks that need a real network are off, and it's all deleted when you stop the demo.</span></div>
+<aside class="demo-bar" id="demo-bar" aria-label="Demo data" hidden><strong>Demo data.</strong> <span>A made-up network for trying NattoWok: nothing here was scanned, checks that need a real network are off, and it's all deleted when you stop the demo.</span></aside>
 <header class="topbar">
   <div class="brand">
     <img src="/icon.svg" alt="" width="28" height="28">
@@ -29,18 +29,18 @@
   </div>
   <div class="top-actions">
     <div class="menu">
-      <button class="btn ghost" id="export-btn" aria-haspopup="true" aria-expanded="false">Export</button>
-      <div class="menu-list" id="export-menu" hidden>
-        <button type="button" data-export="md">Report for tech support (.md)</button>
-        <button type="button" data-export="csv">Spreadsheet (.csv)</button>
-        <button type="button" data-export="json">Raw data (.json)</button>
-        <button type="button" data-export="anonymised" title="Names, notes, IP addresses and the unique part of hardware addresses removed">Anonymised, to help improve detection</button>
+      <button class="btn ghost" id="export-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu">Export</button>
+      <div class="menu-list" id="export-menu" role="menu" aria-labelledby="export-btn" hidden>
+        <button type="button" role="menuitem" tabindex="-1" data-export="md">Report for tech support (.md)</button>
+        <button type="button" role="menuitem" tabindex="-1" data-export="csv">Spreadsheet (.csv)</button>
+        <button type="button" role="menuitem" tabindex="-1" data-export="json">Raw data (.json)</button>
+        <button type="button" role="menuitem" tabindex="-1" data-export="anonymised" title="Names, notes, IP addresses and the unique part of hardware addresses removed">Anonymised, to help improve detection</button>
       </div>
     </div>
     <div class="menu">
-      <button class="btn ghost icon-only" id="phone-btn" aria-label="Open on your phone" aria-haspopup="true" aria-expanded="false" title="Open on your phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></button>
+      <button class="btn ghost icon-only" id="phone-btn" aria-label="Open on your phone" aria-expanded="false" aria-controls="phone-menu" title="Open on your phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></button>
       <div class="menu-list settings-panel" id="phone-menu" hidden>
-        <h4>Open on your phone</h4>
+        <h2 class="menu-title">Open on your phone</h2>
         <div id="phone-body"><p class="hint">Loading…</p></div>
       </div>
     </div>
@@ -50,7 +50,7 @@
   </div>
 </header>
 <div class="progress" id="progress" hidden>
-  <div class="progress-bar"><div id="progress-fill"></div></div>
+  <div class="progress-bar" id="progress-bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill"></div></div>
   <span id="progress-text" role="status" aria-live="polite">Starting…</span>
   <button class="btn small" id="progress-stop" type="button">Stop</button>
 </div>
@@ -79,6 +79,7 @@
     <div class="notes" id="notes"></div>
     <div class="toolbar" id="device-toolbar">
       <input type="search" id="search" placeholder="Search name, IP, vendor, MAC…  ( / )" aria-label="Search devices">
+      <span class="sr-only" id="search-count" role="status"></span>
       <div class="chips" id="filters" role="group" aria-label="Filter devices">
         <button data-filter="all" class="chip active" aria-pressed="true">All</button>
         <button data-filter="online" class="chip" aria-pressed="false">Online</button>
@@ -203,9 +204,9 @@
   </section>
 </main>
 
-<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Device details" tabindex="-1" inert>
+<div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Device details" tabindex="-1" inert>
   <div class="drawer-inner" id="drawer-body"></div>
-</aside>
+</div>
 <div class="scrim" id="scrim" hidden></div>
 <dialog class="review" id="review" aria-label="Review devices"></dialog>
 <div class="chart-tip" id="chart-tip" hidden></div>
