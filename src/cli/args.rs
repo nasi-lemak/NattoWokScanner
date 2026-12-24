@@ -253,6 +253,25 @@ pub(crate) enum Command {
         #[arg(long, short)]
         output: Option<PathBuf>,
     },
+    /// Save everything NattoWok remembers to one file: settings, devices, outages, coverage and speed tests.
+    /// Leaves out phone pairings and room checks
+    Backup {
+        /// Where to write it (default: nattowok-<date>.nattowok-backup in this folder)
+        file: Option<PathBuf>,
+    },
+    /// Replace everything NattoWok remembers with a backup. What's there now is saved first
+    Restore {
+        file: PathBuf,
+        /// Don't ask first
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Delete everything NattoWok remembers. This can't be undone
+    DeleteData {
+        /// Don't ask first
+        #[arg(long, short)]
+        yes: bool,
+    },
     /// Where your router keeps the settings NattoWok suggests changing
     Router,
     /// Who's home, going by when their phones are on the network

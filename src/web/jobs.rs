@@ -117,7 +117,8 @@ pub(super) async fn start_doctor(State(state): State<Shared>) -> ApiResult<Statu
         let result = doctor::run(state.scan_opts.interface.as_deref(), progress_into(state.doctor.clone())).await;
         let error = match result {
             Ok(d) => {
-                *state.diagnosis.locked() = Some(d);
+                let key = current(&state).key.clone();
+                *state.diagnosis.locked() = Some((key, d));
                 None
             }
             Err(e) => Some(format!("{e:#}")),
@@ -324,12 +325,14 @@ pub(super) async fn forget_room_checks(State(state): State<Shared>) -> ApiResult
 }
 
 #[cfg(feature = "tls")]
-pub(super) fn speed_history(state: &AppState) -> Vec<speedtest::SpeedResult> {
-    speedtest::load_history(state.workspace.root()).into_iter().rev().take(10).collect()
+pub(super) fn speed_history(state: &AppState, key: &str) -> Vec<speedtest::SpeedResult> {
+    // Results from before networks were recorded are shown everywhere.
+    let here = |r: &speedtest::SpeedResult| r.network.as_deref().is_none_or(|n| n == key);
+    speedtest::load_history(state.workspace.root()).into_iter().rev().filter(here).take(10).collect()
 }
 
 #[cfg(not(feature = "tls"))]
-pub(super) fn speed_history(_: &AppState) -> Vec<()> {
+pub(super) fn speed_history(_: &AppState, _: &str) -> Vec<()> {
     Vec::new()
 }
 

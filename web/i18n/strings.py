@@ -776,4 +776,16 @@ S = [
     ("Worth a look", "Patut dilihat", "值得看看", "Perlu dilihat", "பார்க்க வேண்டியது"),
     ("Not working", "Tidak berfungsi", "不正常", "Tidak berfungsi", "வேலை செய்யவில்லை"),
     ("Not checked", "Tidak disemak", "未检查", "Tidak diperiksa", "சோதிக்கப்படவில்லை"),
+    # --- Undo, backup and deleting data ---
+    ("Removed {name}", "{name} dibuang", "已移除 {name}", "{name} dihapus", "{name} அகற்றப்பட்டது"),
+    ("Forgot {name}", "{name} dilupakan", "已忘记 {name}", "{name} dilupakan", "{name} மறக்கப்பட்டது"),
+    ("Alert removed", "Amaran dibuang", "提醒已移除", "Peringatan dihapus", "எச்சரிக்கை அகற்றப்பட்டது"),
+    ("It's too late to undo that.", "Sudah terlambat untuk membatalkannya.", "现在已无法撤销。", "Sudah terlambat untuk mengurungkannya.", "அதைச் செயல்தவிர்க்கும் நேரம் கடந்துவிட்டது."),
+    ("Unpair this phone? It will need a new code to open NattoWok again.", "Nyahpasang telefon ini? Ia memerlukan kod baharu untuk membuka NattoWok semula.", "取消配对这部手机？它需要新的配对码才能再次打开 NattoWok。", "Lepas pemasangan ponsel ini? Ponsel itu perlu kode baru untuk membuka NattoWok lagi.", "இந்தத் தொலைபேசியின் இணைப்பை நீக்கவா? NattoWok-ஐ மீண்டும் திறக்க அதற்குப் புதிய குறியீடு தேவைப்படும்."),
+    ("Stop running in the background? NattoWok will only watch while it's open, and won't start when you log in.", "Berhenti berjalan di latar belakang? NattoWok hanya akan memantau semasa ia dibuka, dan tidak akan bermula apabila anda log masuk.", "停止在后台运行？NattoWok 将只在打开时监视，并且不会在你登录时启动。", "Berhenti berjalan di latar belakang? NattoWok hanya akan memantau saat dibuka, dan tidak akan mulai saat Anda masuk.", "பின்னணியில் இயங்குவதை நிறுத்தவா? NattoWok திறந்திருக்கும்போது மட்டுமே கண்காணிக்கும்; நீங்கள் உள்நுழையும்போது தொடங்காது."),
+    ("Your data", "Data anda", "你的数据", "Data Anda", "உங்கள் தரவு"),
+    ("To save everything to one file or bring it back, run these on this computer:", "Untuk menyimpan semuanya ke dalam satu fail atau memulihkannya, jalankan arahan ini pada komputer ini:", "要将所有内容保存到一个文件或恢复，请在这台电脑上运行：", "Untuk menyimpan semuanya ke satu file atau memulihkannya, jalankan perintah ini di komputer ini:", "எல்லாவற்றையும் ஒரே கோப்பில் சேமிக்க அல்லது மீட்டெடுக்க, இந்தக் கணினியில் இவற்றை இயக்கவும்:"),
+    ("Delete everything", "Padam semuanya", "删除全部", "Hapus semuanya", "எல்லாவற்றையும் நீக்கு"),
+    ("Delete everything NattoWok remembers: devices, names, notes, history, settings and paired phones? This can't be undone.", "Padam semua yang NattoWok ingat: peranti, nama, nota, sejarah, tetapan dan telefon berpasangan? Tindakan ini tidak boleh dibatalkan.", "删除 NattoWok 记住的一切：设备、名称、备注、历史记录、设置和已配对的手机？此操作无法撤销。", "Hapus semua yang diingat NattoWok: perangkat, nama, catatan, riwayat, pengaturan, dan ponsel yang dipasangkan? Tindakan ini tidak bisa dibatalkan.", "NattoWok நினைவில் வைத்திருக்கும் அனைத்தையும் நீக்கவா: சாதனங்கள், பெயர்கள், குறிப்புகள், வரலாறு, அமைப்புகள், இணைக்கப்பட்ட தொலைபேசிகள்? இதைத் திரும்பப் பெற முடியாது."),
+    ("Something is still running. Stop it, then try again.", "Ada sesuatu yang masih berjalan. Hentikannya, kemudian cuba lagi.", "仍有任务在运行。请先停止，然后重试。", "Masih ada yang berjalan. Hentikan dulu, lalu coba lagi.", "ஏதோ இன்னும் இயங்குகிறது. அதை நிறுத்திவிட்டு மீண்டும் முயலவும்."),
 ]

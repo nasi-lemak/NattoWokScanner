@@ -143,10 +143,14 @@ function esc(value) {
 }
 
 async function api(path, options = {}) {
-  const resp = await fetch(path, {
+  return answer(await fetch(path, {
     ...options,
     headers: { "x-nattowok-token": TOKEN, ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) },
-  });
+  }));
+}
+
+// The JSON in a response, or an error saying what the server said.
+async function answer(resp) {
   if (!resp.ok) {
     let msg = resp.statusText;
     let body = null;
@@ -305,7 +309,14 @@ function worstSeverity(findings) {
 
 async function refresh() {
   try {
-    state.data = await api("/api/state");
+    const resp = await fetch("/api/state", {
+      headers: { "x-nattowok-token": TOKEN, ...(state.etag ? { "if-none-match": state.etag } : {}) },
+    });
+    // 304: nothing changed, so only the ages on screen need another look.
+    if (resp.status !== 304) {
+      state.data = await answer(resp);
+      state.etag = resp.headers.get("etag");
+    }
   } catch (e) {
     // Expected while handing over to the background copy, which reloads the page itself.
     if (state.reconnecting) return;
@@ -350,8 +361,44 @@ function reloadForNewToken() {
   $("#offline-text").textContent = "NattoWok restarted. Reload this page to reconnect.";
 }
 
+const JOBS = ["scan", "doctor", "speed", "room"];
+
 function schedulePoll() {
   clearTimeout(state.pollTimer);
-  const busy = state.data?.scan?.running || state.data?.doctor?.running || state.data?.speed?.running || state.data?.room?.running;
-  state.pollTimer = setTimeout(refresh, busy ? 800 : 20000);
+  // Nobody is looking at a hidden tab; it catches up when it's shown again.
+  if (document.hidden) return;
+  const busy = JOBS.some((j) => state.data?.[j]?.running);
+  state.pollTimer = setTimeout(busy ? pollJobs : refresh, busy ? 800 : 20000);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearTimeout(state.pollTimer);
+  else if (!state.reconnecting) refresh();
+});
+
+// While something runs only its progress is fetched; everything else is once
+// a job starts or ends.
+async function pollJobs() {
+  let jobs;
+  try { jobs = await api("/api/jobs"); } catch (_) { return refresh(); }
+  if (JOBS.some((j) => !!jobs[j]?.running !== !!state.data[j]?.running)) return refresh();
+  Object.assign(state.data, jobs);
+  state.etag = null; // no longer exactly what the server sent
+  renderHeader(state.data);
+  schedulePoll();
+}
+
+// Says something was removed, with a button that brings it back. `r` is the
+// server's answer to the removal.
+function removedToast(message, r) {
+  toast(message, {
+    label: t("Undo"),
+    run: async () => {
+      try {
+        await api(`/api/undo/${encodeURIComponent(r.undo)}`, { method: "POST" });
+        toast(t("Undone"));
+      } catch (e) { toast(e.message); }
+      refresh();
+    },
+  });
 }

@@ -74,10 +74,9 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Components:** `src/files.rs`, every module that writes data.
 - **Decision:** keep JSON for now. See [architecture.md](architecture.md#persistence). SQLite would add a C dependency to a single-binary tool for data that is small (one inventory per network) and is read whole on every view; the real problems were atomicity, locking and recovery, which are fixed. Revisit when history (B-040) needs range queries.
 - **Acceptance:** atomic private writes; cross-process lock around every read-modify-write (inventory, settings, pairing, speed history); corrupt files renamed to `*.corrupt-DATE` and reported in the dashboard; load errors other than corruption are surfaced, never replaced by defaults and overwritten.
-- **Limitations:** no backup/restore command yet (B-016).
 
 ### B-016 Backup, restore, export and full deletion
-- **Priority:** P2 · **Status:** not started
+- **Priority:** P2 · **Status:** done (`src/backup.rs`; backup and restore are command line only) · **Verified:** round trip, hostile and damaged archives, deletion leaves unknown files alone
 - **Acceptance:** `nattowok backup`/`restore` (one archive), "delete everything" in settings and CLI, room checks already have their own delete.
 
 ### B-017 Untrusted network input hardening
@@ -122,7 +121,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** answers: is the network working, is the internet working, what's connected, what changed, what needs attention, what to do next; every figure shows its age.
 
 ### B-032 Dashboard reliability: polling, focus, freshness
-- **Priority:** P1 · **Status:** partly (polling recovery, restart reload, in-place renders and age labels done; a lighter state endpoint remains)
+- **Priority:** P1 · **Status:** done (building the answer is still whole-state work on the server, see COR-20)
 - **Evidence:** UX-01, UX-02, UX-06, UX-07.
 - **Acceptance:** polling recovers after errors and restarts, with a visible "reconnecting" state; renders keep focus and open sections; stale data labelled on every tab; lighter state endpoint.
 
@@ -132,7 +131,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** all controls keyboard-reachable; drawer is a modal dialog with focus trap and return; menus follow the menu-button pattern; no status by colour alone; axe reports no serious violations on every tab.
 
 ### B-034 Safer bulk actions
-- **Priority:** P2 · **Status:** partly (trust-all done; forget already confirms; merge has undo) · **Evidence:** UX-09
+- **Priority:** P2 · **Status:** done · **Evidence:** UX-09
 - **Acceptance:** "They're all mine" confirms with the list and can be undone; forget and merge confirm and offer undo.
 
 ### B-035 Settings page and onboarding

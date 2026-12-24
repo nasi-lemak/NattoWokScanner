@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 
+use nattowok::backup::Backup;
 use nattowok::doctor::{self, Status};
 use nattowok::model::{Device, ScanReport, Severity};
 use nattowok::scan::{self, ScanOptions};
@@ -431,19 +432,18 @@ async fn run(cli: Cli) -> Result<()> {
                     let room = room.join(" ");
                     eprintln!("Measuring Wi-Fi in {room}…");
                     let spot = coverage::measure(&room, cli.interface.as_deref()).await?;
-                    survey.record(spot);
-                    survey.save(&dir)?;
+                    survey = Survey::update(&workspace, &key, |s| {
+                        s.record(spot);
+                        s.clone()
+                    })?;
                 }
                 Some(CoverageAction::Remove { room }) => {
                     let room = room.join(" ");
-                    if !survey.remove(&room) {
-                        bail!("no reading for \"{room}\"");
-                    }
-                    survey.save(&dir)?;
+                    survey = Survey::update(&workspace, &key, |s| s.remove(&room).map(|_| s.clone()))?
+                        .with_context(|| format!("no reading for \"{room}\""))?;
                 }
                 Some(CoverageAction::Clear) => {
-                    survey = Survey::default();
-                    survey.save(&dir)?;
+                    Survey::update(&workspace, &key, |s| *s = Survey::default())?;
                     println!("Cleared. Start next to the router: `nattowok coverage here \"Living room\"`.");
                     return Ok(());
                 }
@@ -660,7 +660,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Forget { device } => {
             let (key, inv) = current()?;
             let id = resolve(&inv, &device)?.id.clone();
-            workspace.update(&key, |inv| inv.forget(&id))?;
+            workspace.update(&key, |inv| inv.forget(&id).is_some())?;
             println!("Forgot {id}.");
             Ok(())
         }
@@ -717,6 +717,57 @@ async fn run(cli: Cli) -> Result<()> {
                     _ = tokio::signal::ctrl_c() => return Ok(()),
                 }
             }
+        }
+        Command::Backup { file } => {
+            let backup = Backup::collect(&data_dir)?;
+            if backup.is_empty() {
+                bail!("there's nothing to back up yet");
+            }
+            let path = file.unwrap_or_else(|| {
+                format!("nattowok-{}.nattowok-backup", chrono::Local::now().format("%Y-%m-%d")).into()
+            });
+            if path.exists() {
+                bail!("{} already exists; choose another name", path.display());
+            }
+            nattowok::files::write_private(&path, &backup.to_bytes()?)?;
+            println!("Backed up {} to {}.", describe_backup(&backup), path.display());
+            println!("Keep it private: it lists your devices and holds the tokens for any phone alerts you set up.");
+            println!("Phone pairings and room checks aren't in it.");
+            Ok(())
+        }
+        Command::Restore { file, yes } => {
+            let bytes = std::fs::read(&file).with_context(|| format!("couldn't read {}", file.display()))?;
+            let backup = Backup::from_bytes(&bytes)?;
+            println!(
+                "Backup from {}: {}.",
+                backup.made.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"),
+                describe_backup(&backup)
+            );
+            if !yes && !confirm("Replace everything NattoWok remembers now with this?")? {
+                bail!("nothing was changed");
+            }
+            let saved = backup.restore(&data_dir)?;
+            println!("Restored.");
+            if let Some(path) = saved {
+                println!("What was there before is in {}.", path.display());
+            }
+            Ok(())
+        }
+        Command::DeleteData { yes } => {
+            println!(
+                "This deletes every device, name, note, history, setting and phone pairing in {}.",
+                data_dir.display()
+            );
+            println!("`nattowok backup` saves a copy first.");
+            if !yes && !confirm("Delete everything? This can't be undone.")? {
+                bail!("nothing was deleted");
+            }
+            let n = nattowok::backup::erase(&data_dir)?;
+            println!("Deleted {n} file{}.", if n == 1 { "" } else { "s" });
+            if nattowok::service::installed() {
+                println!("The background service is still installed; `nattowok service uninstall` removes it.");
+            }
+            Ok(())
         }
         Command::Export { format, output } => {
             let (_, inv) = current()?;

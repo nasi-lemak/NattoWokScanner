@@ -37,12 +37,14 @@ mod internet;
 mod jobs;
 mod phone;
 mod settings_api;
+mod undo;
 
 use devices::*;
 use internet::*;
 use jobs::*;
 use phone::*;
 use settings_api::*;
+use undo::*;
 
 const INDEX: &str = include_str!("../web/index.html");
 /// The dashboard's scripts, in the order index.html loads them.
@@ -155,8 +157,8 @@ impl Current {
 
     fn refresh(&mut self, ws: &Workspace) {
         let now = modified(ws, &self.key);
-        if now.is_some()
-            && now != self.mtime
+        // Also when it's gone: `nattowok delete-data` ran meanwhile.
+        if now != self.mtime
             && let Ok(inv) = Inventory::load(&ws.dir(&self.key))
         {
             self.inv = inv;
@@ -180,7 +182,8 @@ pub struct AppState {
     current: Mutex<Current>,
     scan: Arc<Mutex<Job>>,
     doctor: Arc<Mutex<Job>>,
-    diagnosis: Mutex<Option<Diagnosis>>,
+    /// The last diagnosis and the network it was made on.
+    diagnosis: Mutex<Option<(String, Diagnosis)>>,
     speed: Arc<Mutex<Job>>,
     room: Arc<Mutex<Job>>,
     room_check: Mutex<Option<RoomCheck>>,
@@ -210,6 +213,8 @@ pub struct AppState {
     /// When the last automatic check was tried, so a failing one waits an hour.
     #[cfg_attr(not(feature = "tls"), allow(dead_code))]
     update_attempt: Mutex<Option<DateTime<Utc>>>,
+    /// Recently removed things that can still be brought back.
+    undos: Mutex<Undos>,
     token: String,
     remote: bool,
     /// Serving the made-up demo network: nothing that touches the real
@@ -260,7 +265,7 @@ impl std::ops::DerefMut for SettingsCell {
 fn settings(state: &AppState) -> MutexGuard<'_, SettingsCell> {
     let mut s = state.settings.locked();
     let now = settings_mtime(state.workspace.root());
-    if now.is_some() && now != s.mtime {
+    if now != s.mtime {
         s.value = Settings::load(state.workspace.root());
         s.mtime = now;
     }
@@ -367,7 +372,7 @@ fn public_path(method: &axum::http::Method, path: &str) -> bool {
 /// API paths only someone at the computer may use, even when a paired
 /// device may otherwise make changes: they decide who else gets in and
 /// where data goes.
-const OWNER_ONLY: &[&str] = &["/api/phone", "/api/alerts", "/api/service", "/api/notify-test"];
+const OWNER_ONLY: &[&str] = &["/api/phone", "/api/alerts", "/api/service", "/api/notify-test", "/api/data"];
 
 fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
@@ -425,6 +430,7 @@ fn demo_blocked(method: &axum::http::Method, path: &str) -> bool {
         "/api/alerts",
         "/api/notify-test",
         "/api/phone",
+        "/api/data",
     ];
     BLOCKED.iter().any(|p| path == *p || path.starts_with(&format!("{p}/")))
         || (path.starts_with("/api/devices/") && ["/wake", "/deep-scan", "/why"].iter().any(|end| path.ends_with(end)))
@@ -550,13 +556,39 @@ fn asset(content_type: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "no-cache")], body).into_response()
 }
 
-async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
-    let cur = current(&state);
+/// Everything the dashboard shows. Answers 304 without a body when nothing
+/// changed since the version the page already has, which is most polls.
+async fn state_json(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Response> {
+    let body = serde_json::to_vec(&state_view(&state)).map_err(anyhow::Error::from)?;
+    let tag = {
+        use sha2::Digest;
+        let hash = sha2::Sha256::digest(&body);
+        format!("\"{}\"", hash[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
+    };
+    let known = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok());
+    if known == Some(tag.as_str()) {
+        return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response());
+    }
+    Ok(([(header::ETAG, tag), (header::CONTENT_TYPE, "application/json".into())], body).into_response())
+}
+
+/// Only what's running, for the quick polls while a job shows its progress.
+async fn jobs_json(State(state): State<Shared>) -> Json<serde_json::Value> {
+    Json(json!({
+        "scan": *state.scan.locked(),
+        "doctor": *state.doctor.locked(),
+        "speed": *state.speed.locked(),
+        "room": *state.room.locked(),
+    }))
+}
+
+fn state_view(state: &AppState) -> serde_json::Value {
+    let cur = current(state);
     let events: Vec<_> = cur.inv.events.iter().rev().take(300).cloned().collect();
     let since = Utc::now() - chrono::Duration::days(crate::store::PRESENCE_DAYS + 1);
     let scan_log: Vec<_> = cur.inv.scan_log.iter().filter(|t| **t >= since).collect();
-    let settings = settings(&state).clone();
-    let next_scan_at = next_scan_due(&state, &cur, &settings);
+    let settings = settings(state).clone();
+    let next_scan_at = next_scan_due(state, &cur, &settings);
     // Alert targets hold tokens; the page only ever sees descriptions.
     let settings_view = json!({
         "auto_scan_minutes": settings.auto_scan_minutes,
@@ -571,7 +603,7 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "offline_after_misses": settings.presence_policy().offline_after_misses,
         "alerts": settings.alerts.iter().map(|a| json!({ "id": a.id(), "description": a.describe() })).collect::<Vec<_>>(),
     });
-    Json(json!({
+    json!({
         "settings": settings_view,
         "recovered": crate::files::recoveries(),
         "scan_log": scan_log,
@@ -585,12 +617,12 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
         "scan": *state.scan.locked(),
         "doctor": *state.doctor.locked(),
         "speed": *state.speed.locked(),
-        "speed_history": speed_history(&state),
-        "diagnosis": *state.diagnosis.locked(),
+        "speed_history": speed_history(state, &cur.key),
+        "diagnosis": state.diagnosis.locked().as_ref().filter(|(key, _)| *key == cur.key).map(|(_, d)| d),
         "room": *state.room.locked(),
         "room_check": *state.room_check.locked(),
         "room_guide": crate::room::guide(),
-        "outages": outage_view(&state, &cur.key, Some(7)),
+        "outages": outage_view(state, &cur.key, Some(7)),
         "background": {
             "installed": state.bg_installed.load(std::sync::atomic::Ordering::Relaxed),
             "service_mode": state.service_mode,
@@ -601,10 +633,10 @@ async fn state_json(State(state): State<Shared>) -> Json<serde_json::Value> {
             "checking": state.update_checking.load(std::sync::atomic::Ordering::Relaxed),
             "can_check": cfg!(feature = "tls"),
         },
-        "coverage": coverage_view(&state, &cur.key),
-        "plan": plan_view(&state, &cur.key, &settings),
+        "coverage": coverage_view(state, &cur.key),
+        "plan": plan_view(state, &cur.key, &settings),
         "demo": state.demo,
-    }))
+    })
 }
 
 fn progress_into(job: Arc<Mutex<Job>>) -> scan::Progress {
@@ -730,7 +762,10 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/apple-touch-icon.png", get(|| png_icon(Path("apple-touch-icon.png".into()))))
         .route("/manifest.webmanifest", get(manifest))
         .route("/api/state", get(state_json))
+        .route("/api/jobs", get(jobs_json))
         .route("/api/networks", get(networks))
+        .route("/api/undo/{id}", post(undo))
+        .route("/api/data", axum::routing::delete(delete_data))
         .route("/api/scan", post(start_scan))
         .route("/api/doctor", post(start_doctor))
         .route("/api/jobs/{name}/stop", post(stop_job))
@@ -830,6 +865,7 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         deep_scanning: std::sync::atomic::AtomicBool::new(false),
         lists_updating: std::sync::atomic::AtomicBool::new(false),
         update_attempt: Mutex::new(None),
+        undos: Mutex::default(),
         token: token.clone(),
         remote,
         demo,
@@ -1018,6 +1054,7 @@ mod tests {
             room_check: Mutex::default(),
             outage_live: Mutex::default(),
             scan_opts: ScanOptions::default(),
+            undos: Mutex::default(),
             token: "secret".into(),
             remote: false,
             demo: false,
@@ -1250,5 +1287,103 @@ mod tests {
             .body(Body::from("{\"trusted\":true}"))
             .unwrap();
         assert_eq!(status(req).await, StatusCode::NOT_FOUND);
+    }
+
+    /// Sends a request with the page's token; returns the status, the
+    /// version tag and the JSON answer (null when there's none).
+    async fn send(
+        state: &Shared,
+        method: &str,
+        path: &str,
+        tag: Option<&str>,
+    ) -> (StatusCode, Option<String>, serde_json::Value) {
+        let mut req = HttpRequest::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "localhost:7878")
+            .header("x-nattowok-token", "secret");
+        if let Some(t) = tag {
+            req = req.header("if-none-match", t);
+        }
+        let resp = router(state.clone(), Access::Local).oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+        let status = resp.status();
+        let tag = resp.headers().get("etag").map(|v| v.to_str().unwrap().to_string());
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        (status, tag, serde_json::from_slice(&body).unwrap_or_default())
+    }
+
+    /// State over a copy of the demo network, in its own folder.
+    fn seeded_state(name: &str) -> Shared {
+        let dir = format!("nattowok-{name}-{}", std::process::id());
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(&dir));
+        let state = test_state_in(&dir);
+        crate::demo::seed(&state.workspace).unwrap();
+        let networks = std::fs::read_dir(state.workspace.root().join("networks")).unwrap();
+        let key = networks.map(|e| e.unwrap().file_name().into_string().unwrap()).max().unwrap();
+        let inv = Inventory::load(&state.workspace.dir(&key)).unwrap();
+        *state.current.locked() = Current::new(&state.workspace, key, inv);
+        state
+    }
+
+    #[tokio::test]
+    async fn unchanged_state_isnt_sent_twice() {
+        let state = seeded_state("etag");
+        let (status, tag, body) = send(&state, "GET", "/api/state", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["report"]["devices"].as_array().unwrap().len() > 3);
+        let mut tag = tag.unwrap();
+        // Another test setting a damaged file aside changes the answer too,
+        // so allow for that happening in between.
+        let mut answer = send(&state, "GET", "/api/state", Some(&tag)).await;
+        for _ in 0..3 {
+            if answer.0 != StatusCode::OK {
+                break;
+            }
+            tag = answer.1.unwrap();
+            answer = send(&state, "GET", "/api/state", Some(&tag)).await;
+        }
+        assert_eq!((answer.0, answer.2), (StatusCode::NOT_MODIFIED, serde_json::Value::Null));
+        settings(&state).update(state.workspace.root(), |s| s.outage_log = !s.outage_log).unwrap();
+        assert_eq!(send(&state, "GET", "/api/state", Some(&tag)).await.0, StatusCode::OK);
+        std::fs::remove_dir_all(state.workspace.root()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn removed_things_can_be_brought_back_once() {
+        let state = seeded_state("undo");
+        let before = current(&state).inv.clone();
+        let id = before.last_report.as_ref().unwrap().devices[2].id.clone();
+        let (status, _, r) = send(&state, "DELETE", &format!("/api/devices/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!current(&state).inv.devices.contains_key(&id));
+        let undo = format!("/api/undo/{}", r["undo"].as_str().unwrap());
+        assert_eq!(send(&state, "POST", &undo, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            serde_json::to_value(&current(&state).inv).unwrap(),
+            serde_json::to_value(&before).unwrap(),
+            "exactly as it was"
+        );
+        assert_eq!(send(&state, "POST", &undo, None).await.0, StatusCode::GONE);
+
+        let target = alerts::AlertTarget::Webhook { url: "https://example.com/very-secret".into() };
+        let path = format!("/api/alerts/{}", target.id());
+        settings(&state).update(state.workspace.root(), |s| s.alerts.push(target.clone())).unwrap();
+        let (_, _, r) = send(&state, "DELETE", &path, None).await;
+        assert!(!r.to_string().contains("very-secret"));
+        assert!(settings(&state).value.alerts.is_empty());
+        send(&state, "POST", &format!("/api/undo/{}", r["undo"].as_str().unwrap()), None).await;
+        assert_eq!(settings(&state).value.alerts, [target]);
+        std::fs::remove_dir_all(state.workspace.root()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn deleting_everything_also_clears_what_the_page_shows() {
+        let state = seeded_state("delete");
+        settings(&state).update(state.workspace.root(), |s| s.auto_scan_minutes = 60).unwrap();
+        assert_eq!(send(&state, "DELETE", "/api/data", None).await.0, StatusCode::NO_CONTENT);
+        let (_, _, body) = send(&state, "GET", "/api/state", None).await;
+        assert!(body["report"].is_null() && body["events"].as_array().unwrap().is_empty());
+        assert_eq!(body["settings"]["auto_scan_minutes"], 0);
+        std::fs::remove_dir_all(state.workspace.root()).unwrap();
     }
 }

@@ -115,7 +115,11 @@ document.addEventListener("click", async (e) => {
       await api("/api/settings", { method: "PATCH", body: JSON.stringify({ outage_log: t.dataset.outageLog === "on" }) });
       toast(t.dataset.outageLog === "on" ? "Outage log on: checking once a minute" : "Outage log paused");
     }
-    if (t.dataset.covRemove) await api(`/api/coverage/${encodeURIComponent(t.dataset.covRemove)}`, { method: "DELETE" });
+    if (t.dataset.covRemove) {
+      const room = t.dataset.covRemove;
+      const r = await api(`/api/coverage/${encodeURIComponent(room)}`, { method: "DELETE" });
+      removedToast(window.t("Removed {name}", { name: room }), r);
+    }
     if (t.id === "outage-report") {
       const resp = await api("/api/outages/report?days=30");
       const a = document.createElement("a");
@@ -256,6 +260,7 @@ async function renderPhone(code) {
 
 function wireUnpair(body) {
   body.querySelectorAll("[data-unpair]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(window.t("Unpair this phone? It will need a new code to open NattoWok again."))) return;
     try { await api(`/api/phone/sessions/${encodeURIComponent(b.dataset.unpair)}`, { method: "DELETE" }); await renderPhone(); } catch (e) { toast(e.message); }
   }));
 }
@@ -266,6 +271,18 @@ async function setPhone(change) {
     await renderPhone();
   } catch (e) { toast(e.message); }
 }
+
+$("#delete-data").onclick = async () => {
+  if (!confirm(window.t("Delete everything NattoWok remembers: devices, names, notes, history, settings and paired phones? This can't be undone."))) return;
+  try {
+    await api("/api/data", { method: "DELETE" });
+    // This browser's own leftovers: theme, language, hidden guide.
+    try {
+      for (const k of Object.keys(localStorage)) if (k.startsWith("nattowok")) localStorage.removeItem(k);
+    } catch (_) { /* storage off */ }
+    location.replace("/");
+  } catch (e) { toast(e.message); }
+};
 
 if (ROLE !== "owner") {
   // Pairing more phones is done at the computer itself.
@@ -384,7 +401,8 @@ $("#alert-list").onclick = async (e) => {
   const remove = e.target.closest("[data-alert-remove]");
   try {
     if (remove) {
-      await api(`/api/alerts/${encodeURIComponent(remove.dataset.alertRemove)}`, { method: "DELETE" });
+      const r = await api(`/api/alerts/${encodeURIComponent(remove.dataset.alertRemove)}`, { method: "DELETE" });
+      removedToast("Alert removed", r);
       await refresh();
     } else if (e.target.id === "alert-test") {
       const results = await api("/api/alerts/test", { method: "POST" });

@@ -14,12 +14,13 @@ pub(super) async fn update_device(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(super) async fn forget_device(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub(super) async fn forget_device(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
     let mut cur = current(&state);
-    if !cur.update(&state.workspace, |inv| inv.forget(&id))? {
-        return Err(not_found("device"));
-    }
-    Ok(StatusCode::NO_CONTENT)
+    let device = Box::new(cur.update(&state.workspace, |inv| inv.forget(&id))?.ok_or_else(|| not_found("device"))?);
+    Ok(removed(&state, Removed::Device { network: cur.key.clone(), device }))
 }
 
 pub(super) async fn wake_device(

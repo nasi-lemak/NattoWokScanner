@@ -75,16 +75,17 @@ pub(super) async fn add_alert(
 }
 
 /// Removes the alert target with this id (see `AlertTarget::id`).
-pub(super) async fn remove_alert(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    let removed = settings(&state).update(state.workspace.root(), |s| {
-        let before = s.alerts.len();
-        s.alerts.retain(|a| a.id() != id);
-        before != s.alerts.len()
-    })?;
-    if !removed {
-        return Err(not_found("alert"));
-    }
-    Ok(StatusCode::NO_CONTENT)
+pub(super) async fn remove_alert(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let target = settings(&state)
+        .update(state.workspace.root(), |s| {
+            let i = s.alerts.iter().position(|a| a.id() == id)?;
+            Some(s.alerts.remove(i))
+        })?
+        .ok_or_else(|| not_found("alert"))?;
+    Ok(removed(&state, Removed::Alert(target)))
 }
 
 /// Sends a test to every alert target and reports each result.
@@ -102,5 +103,33 @@ pub(super) async fn test_notification() -> ApiResult<StatusCode> {
     notify::send("NattoWok notifications are on", "You'll hear about new devices and security issues here.")
         .await
         .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes everything NattoWok remembers. Running jobs are stopped first so
+/// none of them writes something back afterwards.
+pub(super) async fn delete_data(State(state): State<Shared>) -> ApiResult<StatusCode> {
+    let jobs = [&state.scan, &state.doctor, &state.speed, &state.room];
+    for job in jobs {
+        if let Some(task) = job.locked().abort.clone() {
+            task.abort();
+        }
+    }
+    for _ in 0..50 {
+        if jobs.iter().all(|j| !j.locked().running) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    if jobs.iter().any(|j| j.locked().running) {
+        return Err(ApiError(StatusCode::CONFLICT, "Something is still running. Stop it, then try again.".into()));
+    }
+    let root = state.workspace.root().to_path_buf();
+    tokio::task::spawn_blocking(move || crate::backup::erase(&root)).await.map_err(anyhow::Error::from)??;
+    state.undos.locked().clear();
+    *state.diagnosis.locked() = None;
+    *state.room_check.locked() = None;
+    // Notices the settings are gone, so phones lose access now.
+    sync_phone(&state).await;
     Ok(StatusCode::NO_CONTENT)
 }

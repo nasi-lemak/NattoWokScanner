@@ -137,6 +137,16 @@ pub struct KnownDevice {
     pub snapshot: Device,
 }
 
+/// A device removed with [`Inventory::forget`], with what's needed to undo it.
+#[derive(Clone, Debug)]
+pub struct Forgotten {
+    known: KnownDevice,
+    online: bool,
+    missed: Option<u32>,
+    /// The scan it was in, its place in the list, and how it looked.
+    in_report: Option<(DateTime<Utc>, usize, Device)>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
@@ -334,7 +344,7 @@ pub struct Workspace {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-struct LastNetwork {
+pub(crate) struct LastNetwork {
     key: String,
     scan_range: String,
     gateway: Option<Ipv4Addr>,
@@ -987,13 +997,46 @@ impl Inventory {
         Some(k)
     }
 
-    pub fn forget(&mut self, id: &str) -> bool {
-        self.online.remove(id);
-        self.missed.remove(id);
-        if let Some(r) = self.last_report.as_mut() {
-            r.devices.retain(|d| d.id != id);
+    /// Removes a device and everything known about it. What it returns can
+    /// be handed to [`Inventory::unforget`].
+    pub fn forget(&mut self, id: &str) -> Option<Forgotten> {
+        let known = self.devices.remove(id)?;
+        let online = self.online.remove(id);
+        let missed = self.missed.remove(id);
+        let mut in_report = None;
+        if let Some(r) = self.last_report.as_mut()
+            && let Some(i) = r.devices.iter().position(|d| d.id == id)
+        {
+            in_report = Some((r.finished_at, i, r.devices.remove(i)));
         }
-        self.devices.remove(id).is_some()
+        Some(Forgotten { known, online, missed, in_report })
+    }
+
+    /// Brings back a device removed with [`Inventory::forget`]. If a scan
+    /// found it again meanwhile, its name, notes and history return and what
+    /// the scan saw stays.
+    pub fn unforget(&mut self, gone: Forgotten) {
+        let Forgotten { mut known, online, missed, in_report } = gone;
+        let id = known.id.clone();
+        if let Some(since) = self.devices.remove(&id) {
+            known.last_seen = since.last_seen;
+            known.times_seen += since.times_seen;
+            known.ip_history.extend(since.ip_history);
+            known.sessions.extend(since.sessions);
+            known.snapshot = since.snapshot;
+        } else if let (Some(r), Some((scan, i, device))) = (self.last_report.as_mut(), in_report)
+            && r.finished_at == scan
+        {
+            // No scan since: exactly as it was.
+            r.devices.insert(i.min(r.devices.len()), device);
+            if online {
+                self.online.insert(id.clone());
+            }
+            if let Some(n) = missed {
+                self.missed.insert(id.clone(), n);
+            }
+        }
+        self.devices.insert(id, known);
     }
 
     fn is_not_same(&self, a: &str, b: &str) -> bool {

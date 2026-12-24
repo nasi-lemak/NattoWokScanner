@@ -240,7 +240,12 @@ function wireDrawer(d) {
   const forget = $("#act-forget");
   if (forget) forget.onclick = async () => {
     if (!confirm(t("Forget {name}? Its name, notes and history will be removed. If it's still connected it will show up as new next scan.", { name: name(d) }))) return;
-    try { await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" }); closeDrawer(); await refresh(); } catch (e) { toast(e.message); }
+    try {
+      const r = await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" });
+      closeDrawer();
+      removedToast(t("Forgot {name}", { name: name(d) }), r);
+      await refresh();
+    } catch (e) { toast(e.message); }
   };
 }
 

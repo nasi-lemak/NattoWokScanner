@@ -4,6 +4,24 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Undo, lighter polling, backup and deleting everything
+
+**Backlog:** B-034, B-032, B-016 · **Findings:** UX-07, UX-09, UX-24, COR-20 (partly)
+
+Changed:
+- Undo (`src/web/undo.rs`): forgetting a device and removing an alert or a coverage room return an undo id. What was removed stays in the server's memory for 10 minutes (last 20 things) and is never sent to the page, because alert targets hold tokens. If a scan found a forgotten device again, its name, notes and history are joined to what the scan saw.
+- Unpairing one phone and stopping the background service ask first. Turning phone access off doesn't: paired phones are kept and it can be turned straight back on.
+- `/api/state` has an ETag; an unchanged poll gets 304. The outage window now moves a minute at a time: its exact ends changed on every poll, which made every answer different.
+- `/api/jobs` holds only what's running. The 800 ms poll during a job uses it instead of fetching everything. A hidden tab stops polling and refreshes when shown.
+- The outage log is read once per poll instead of twice. Coverage changes take the data-folder lock, in the dashboard and the command line.
+- Speed results and the diagnosis are shown only on the network they came from.
+- `nattowok backup`, `restore` and `delete-data`, and **Delete everything** in Settings (`src/backup.rs`). Restore checks every file in the archive before changing anything and saves what was there. Deleting touches only files NattoWok writes, in case `--data-dir` holds other things, and leaves the empty lock file.
+- A running dashboard notices when its files are deleted; before, it kept using the old settings (alert tokens included) and the old device list.
+
+Checked: 171 tests; clippy with and without default features; the commands on a copy of the demo data; a browser run against a real instance covering each undo, polling (304s, a simulated job, a hidden tab), Settings in the four translations at phone width, and Delete everything.
+
+Not done: the server still builds the whole answer to work out that nothing changed; no limit on how long history is kept; an open dashboard keeps showing the last room check after `nattowok delete-data` until it's restarted (the Settings button clears it).
+
 ## Accessibility pass with axe, and a demo fix
 
 **Backlog:** B-033 · **Findings:** UX-10, UX-11, UX-12, UX-28

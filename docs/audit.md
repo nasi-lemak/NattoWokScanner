@@ -62,7 +62,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | COR-17 | P2 | "DNS slow" when only a secondary server fails | open |
 | COR-18 | P2 | Bufferbloat grade defaults to A without samples | open |
 | COR-19 | P2 | Localized Windows breaks ping and Wi-Fi parsing | open (needs localized Windows fixtures) |
-| COR-20 | P2 | Heavy `/api/state` poll; no retention | **partly**: the poll no longer reads every saved network from disk (that list moved to `/api/networks`, fetched when Settings opens); no retention yet |
+| COR-20 | P2 | Heavy `/api/state` poll; no retention | **partly**: an unchanged poll is answered 304 with no body, and only `/api/jobs` is polled while something runs. The server still builds the whole answer for each full poll; no retention limit yet |
 | COR-21 | P2 | mDNS reflectors absorb other devices' names | open (suspected) |
 | COR-22 | P3 | CLI JSON purity and exit codes | open |
 | COR-23 | P3 | Ctrl+C ignored during scans in `watch`/`live` | fixed: both loops listen for Ctrl+C while scanning too; a stopped scan isn't saved |
@@ -86,9 +86,9 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-04 | P1 | `<a>` controls without `href` | fixed: export items, "Change", outage Stop/Start again, device links in findings and events, and Who's home chips are buttons |
 | UX-05 | P1 | Drawer not modal, stays in tab order | fixed: the drawer is a modal dialog: the page behind it is inert while open, the closed drawer is inert and emptied, focus returns to the row |
 | UX-06 | P1 | Full re-renders destroy focus and state | fixed: panels update in place (`setHTML` in core.js changes only what differs, comparing against the translated text), so focus, open sections, selections and typing survive polls; an idle poll changes no text; the port-check button's state is kept in app state |
-| UX-07 | P2 | Heavy polling | open |
+| UX-07 | P2 | Heavy polling | **fixed**: unchanged polls carry no data, running jobs poll only their progress, and a hidden tab doesn't poll |
 | UX-08 | P2 | No pagination; inventory grows without bound | open |
-| UX-09 | P2 | "They're all mine" without confirm or undo | partly: "They're all mine" lists the devices and asks first, trusts only the devices shown (never one that joined since, never one marked unrecognised) and can be undone from the toast; other destructive actions still act at once |
+| UX-09 | P2 | "They're all mine" without confirm or undo | **fixed**: "They're all mine" lists the devices and asks first. Forgetting a device and removing an alert or a coverage room can be undone for 10 minutes; unpairing one phone and stopping the background service ask first |
 | UX-10 | P2 | Menus lack semantics and keyboard handling | **fixed**: Export is a menu (arrow keys, Home/End, Escape and Tab close, focus returns); the phone panel is a disclosure (Escape closes and returns focus); Settings is now a page |
 | UX-11 | P2 | Controls without accessible names | **fixed**: labels for tags and notes, "Remove {room}" names translated, the theme button says what it will do, the progress bar is a `progressbar` with its value (its text was already announced only on phase changes) |
 | UX-12 | P2 | Status by colour or tooltip only | **mostly fixed**: Internet check hops say their state in words; the invalid `role="table"` lists are real lists with the bars hidden from screen readers (the values are in the text); live-status colour darkened; reduced motion stops animations too. Chart segments in the presence and outage timelines still show exact values only on hover |
@@ -103,7 +103,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-21 | P3 | Privacy claims broader than the app | **fixed** in the dashboard and README: "stays on this computer unless you set up alerts"; Settings → Privacy lists each outside service and when it is contacted; the alert hint says names, addresses and (for webhooks) hardware addresses are sent. The release notes file is untracked and not changed |
 | UX-22 | P3 | README drifted from code | **partly**: phone access, room check and storage sections rewritten |
 | UX-23 | P3 | Port and listen assumptions | open |
-| UX-24 | P3 | Speed results from another network | open |
+| UX-24 | P3 | Speed results from another network | **fixed**: speed results and the last diagnosis are shown only on the network they came from (results from before networks were recorded show everywhere) |
 | UX-25 | P3 | Room-check result kept indefinitely | **fixed**: one check per network, kept 3 days by default (none to 30 days), delete button and `--forget` |
 | UX-26 | P3 | Smaller packaging gaps | open |
 | UX-27 | P3 | Misleading microcopy | open |

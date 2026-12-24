@@ -69,6 +69,10 @@ file:
   speed history), so the dashboard, a CLI command and the background service
   can run at once without losing changes. The lock is held only for the
   load-change-save, never during a scan.
+- **Portable and erasable:** `src/backup.rs` packs everything except phone
+  pairings and room checks into one gzip-compressed JSON file, and lists
+  every file NattoWok writes so that deleting touches nothing else. **A new
+  data file must be added to its lists.**
 - **Recoverable:** a file that can't be parsed is renamed to
   `<name>.corrupt-YYYYmmdd-HHMMSS` and the dashboard says so; it is never
   overwritten. Other read errors (permissions, I/O) are reported, not

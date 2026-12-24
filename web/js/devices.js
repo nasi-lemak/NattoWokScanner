@@ -78,6 +78,7 @@ async function waitForServer() {
 }
 
 async function setBackground(action) {
+  if (action === "uninstall" && !confirm(t("Stop running in the background? NattoWok will only watch while it's open, and won't start when you log in."))) return;
   state.bgBusy = true;
   renderSettings(state.data);
   try {

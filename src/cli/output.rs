@@ -410,3 +410,22 @@ pub(crate) fn print_pairing(
     );
     Ok(())
 }
+
+/// Asks a yes/no question on the terminal. Without one, the answer is no.
+pub(crate) fn confirm(question: &str) -> Result<bool> {
+    use std::io::{IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        anyhow::bail!("this needs a yes: add --yes when running without a terminal");
+    }
+    print!("{question} [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
+}
+
+pub(crate) fn describe_backup(backup: &nattowok::backup::Backup) -> String {
+    let c = backup.contents();
+    let s = |n: usize| if n == 1 { "" } else { "s" };
+    format!("{} device{} on {} network{}", c.devices, s(c.devices), c.networks, s(c.networks))
+}

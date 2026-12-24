@@ -1,20 +1,21 @@
 # Overhaul report
 
 Status of the "Comprehensive Product, Architecture, Security and UX
-Overhaul" on branch `claude/exciting-hopper-5yykv7` (pull request #2, not
-merged). Written 2026-12-10. Details per change are in
+Overhaul" on branch `claude/exciting-hopper-5yykv7`. Pull request #2 merged its first
+five commits into `main` on 2026-12-10; everything after that (from
+031ccc7) is on the branch only. Written 2026-12-10, updated 2026-12-24. Details per change are in
 [implementation-progress.md](implementation-progress.md); findings in
 [audit.md](audit.md); open work in
 [improvement-backlog.md](improvement-backlog.md).
 
 ## Summary
 
-Phase 1 (correctness, security, persistence, jobs) is largely done: 31 of
-74 audit findings are fixed, 7 partly, and every P1 security and
-correctness finding is fixed. Phase 2 has started (dashboard reliability,
-keyboard access, honest wording, demo mode, project docs), but the
-redesigned Overview page, settings page, onboarding, history, topology and
-packaging are not done. Phases 3 and 4 (IPv6, fingerprint database,
+Phase 1 (correctness, security, persistence, jobs) is largely done: 41 of
+74 audit findings are fixed, 6 partly, 27 open, and every P1 security and
+correctness finding is fixed. Phase 2 is under way: dashboard reliability,
+the Overview and Settings pages, onboarding, accessibility, undo, backup
+and deletion, demo mode and project docs are done; history, topology and
+packaging are not. Phases 3 and 4 (IPv6, fingerprint database,
 integrations, agents) are not started.
 
 ## What was implemented
@@ -99,11 +100,8 @@ that needs a benchmark harness on the demo seam (B-002).
   online (COR-08).
 - The health score ignores scan coverage (COR-12); flaw matching has no
   version evidence (COR-13).
-- `/api/state` returns everything on every poll and data has no retention
-  limit (COR-20, UX-07, UX-08).
-- Full re-renders still reset focus and open sections every poll (UX-06).
-- Menus lack full keyboard semantics (UX-10); some controls lack
-  accessible names (UX-11).
+- The server builds the whole state for each full poll, even when the
+  answer is "nothing changed", and data has no retention limit (COR-20).
 - JSON files, not SQLite; fine at household scale, documented in
   architecture.md.
 
@@ -113,7 +111,7 @@ that needs a benchmark harness on the demo seam (B-002).
 - **Security review** of pairing, sessions and the guard by someone other
   than the author, ideally with a test on a shared network.
 - **Accessibility testing** with screen readers (NVDA, VoiceOver,
-  TalkBack) and an axe pass on every tab.
+  TalkBack). An axe pass on every tab was done.
 - **Real networks**: mesh Wi-Fi, guest networks with isolation, large
   ranges, localized Windows, macOS.
 - **Releases**: nothing was signed or published. Tags and releases must be
@@ -128,11 +126,9 @@ GitHub Actions because of the credit cost. No workflow was added.
 
 ## Unfinished backlog
 
-Phase 2: a lighter state endpoint (B-032), hover-only chart values (B-033), undo for remaining
-destructive actions (B-034), the remaining wording review (B-036, UX-27), history and incidents (B-040),
+Phase 2: hover-only chart values (B-033), the remaining wording review (B-036, UX-27), history and incidents (B-040),
 topology (B-041), packaging (B-042), localisation structure (B-043),
-backup/restore/delete-all (B-016), optional HTTPS (B-014), baseline
-benchmarks (B-002).
+optional HTTPS (B-014), baseline benchmarks (B-002).
 
 Phases 3 and 4: IPv6, a fingerprint database, integrations and agents:
 not started.

@@ -2,6 +2,7 @@
 //! finds. Everything runs locally; nothing leaves your network.
 
 pub mod alerts;
+pub mod backup;
 pub mod coverage;
 pub mod demo;
 pub mod dns;

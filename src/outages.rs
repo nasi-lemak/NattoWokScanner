@@ -226,7 +226,11 @@ fn clip(from: DateTime<Utc>, to: DateTime<Utc>, start: DateTime<Utc>, end: DateT
 }
 
 pub fn summarize(log: &Log, days: i64, now: DateTime<Utc>) -> Summary {
-    let from = now - TimeDelta::days(days);
+    summarize_from(log, now - TimeDelta::days(days), now)
+}
+
+/// [`summarize`] for the time between `from` and `now`.
+pub fn summarize_from(log: &Log, from: DateTime<Utc>, now: DateTime<Utc>) -> Summary {
     let watched_secs: i64 = log.watched.iter().map(|w| clip(w.from, w.to, from, now)).sum();
     let outages: Vec<Outage> =
         log.outages.iter().filter(|o| o.ended.is_none_or(|e| e >= from) && o.started <= now).cloned().collect();
