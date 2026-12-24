@@ -181,7 +181,9 @@ function renderHeader(d) {
   if (job) {
     $("#progress-fill").style.width = `${Math.round(job.progress * 100)}%`;
     $("#progress-bar").setAttribute("aria-valuenow", String(Math.round(job.progress * 100)));
-    setText($("#progress-text"), `${job.phase}…`);
+    // How many have answered so far, while that number still grows.
+    const found = jobName === "scan" ? (scan.found || []).length : 0;
+    setText($("#progress-text"), found ? `${t(`${job.phase}…`)} · ${t("{n} found", { n: found })}` : `${job.phase}…`);
   }
   if (scan.error && !scan.running && state.lastError !== scan.error) {
     state.lastError = scan.error;
@@ -375,11 +377,11 @@ function renderDevices(report) {
       <h2>Welcome to NattoWok</h2>
       <p class="hint">It shows what's on your network, explains each device, and tells you when something needs your attention. Your network data stays on this computer.</p>
       <ol class="welcome-steps">
-        <li class="${scanning ? "now" : ""}"><strong>Find your devices.</strong> ${scanning ? "Happening now: about 15 seconds. NattoWok asks each device what it is." : "Press “Scan network” to start (about 15 seconds)."}</li>
+        <li class="${scanning ? "now" : ""}"><strong>Find your devices.</strong> ${scanning ? "Happening now, usually in less than a minute. NattoWok asks each device what it is." : "Press “Scan network” to start. It usually takes less than a minute."}</li>
         <li><strong>Say which are yours.</strong> A quick one-by-one review, so anything new stands out later.</li>
         <li><strong>Keep watching, if you like.</strong> Settings (the gear button) turns on automatic scans and alerts for new devices and security problems.</li>
       </ol>
-    </div>`);
+    </div>${foundList(state.data)}`);
     $("#review-banner").hidden = true;
     // Nothing to search or filter yet.
     $("#device-toolbar").hidden = true;

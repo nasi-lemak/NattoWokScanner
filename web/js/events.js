@@ -3,11 +3,15 @@
 
 // ---------- events ----------
 
+// Pages that aren't in the tab list; closing one goes back to the last tab.
+const PAGES = ["settings", "room"];
+
 function selectTab(tab, focus = false, remember = true) {
-  if (tab !== "settings") state.lastTab = tab;
+  const page = PAGES.includes(tab);
+  if (!page) state.lastTab = tab;
   state.tab = tab;
-  // Settings isn't in the tab list; the last tab stays the one Tab reaches.
-  const keyTab = tab === "settings" ? state.lastTab || "overview" : tab;
+  // The last tab stays the one the Tab key reaches.
+  const keyTab = page ? state.lastTab || "overview" : tab;
   $$(".tabs [role=tab]").forEach((b) => {
     const on = b.dataset.tab === tab;
     b.setAttribute("aria-selected", String(on));
@@ -29,6 +33,7 @@ function showTabFromHash() {
   if (tab === state.tab) return;
   // Back, Forward and opening a link follow the address; they don't add to it.
   if (tab === "settings") openSettings(false);
+  else if (tab === "room") openRoom(false);
   else selectTab(tab, false, false);
 }
 window.addEventListener("popstate", showTabFromHash);
@@ -50,7 +55,7 @@ function setFilter(filter) {
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review],[data-open-settings],[data-open-phone],[data-hide-guide]");
+  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review],[data-open-settings],[data-open-phone],[data-hide-guide],[data-open-room],[data-set-auto],[data-set-notify],[data-check-finding]");
   if (!e.target.closest(".menu")) {
     if (!$("#export-menu").hidden) setExportMenu(false);
     if (!$("#phone-menu").hidden) setPhoneMenu(false);
@@ -94,7 +99,17 @@ document.addEventListener("click", async (e) => {
     if (t.id === "review-start") return startReview();
     if (t.id === "trust-all") return trustAllShown();
     if ("startReview" in t.dataset) return startReview();
-  if ("openSettings" in t.dataset) return openSettings();
+    if ("openRoom" in t.dataset) return openRoom();
+    if (t.dataset.checkFinding) return checkFinding(t.dataset.checkFinding);
+    if (t.dataset.setAuto) {
+      if (await saveSettings({ auto_scan_minutes: Number(t.dataset.setAuto) })) toast("NattoWok now scans every hour. Settings can change that.");
+      return;
+    }
+    if ("setNotify" in t.dataset) {
+      if (await saveSettings({ notifications: true })) toast("Desktop notifications on");
+      return;
+    }
+  if ("openSettings" in t.dataset) return openSettings(true, t.dataset.openSettings);
   if ("openPhone" in t.dataset) { window.scrollTo(0, 0); return $("#phone-btn").click(); }
   if ("hideGuide" in t.dataset) {
     setGuideHidden(true);
@@ -136,14 +151,14 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("change", (e) => {
   if (e.target.id === "room-keep") {
     const hours = Number(e.target.value);
-    saveSettings({ room_keep_hours: hours }).then(() =>
-      toast(hours ? "Room checks will be deleted automatically" : "Room checks won't be kept"));
+    saveSettings({ room_keep_hours: hours }).then((ok) =>
+      ok && toast(hours ? "Room checks will be deleted automatically" : "Room checks won't be kept"));
   }
   if (e.target.id === "plan-schedule") {
     const n = Number(e.target.value);
     e.target.blur();
-    saveSettings({ speed_tests_per_day: n }).then(() =>
-      toast(n ? "Scheduled speed tests on for this network" : "Scheduled speed tests off"));
+    saveSettings({ speed_tests_per_day: n }).then((ok) =>
+      ok && toast(n ? "Scheduled speed tests on for this network" : "Scheduled speed tests off"));
   }
 });
 document.addEventListener("input", (e) => {
@@ -156,8 +171,7 @@ document.addEventListener("submit", async (e) => {
     const up = Number($("#plan-up").value || 0);
     if (!(down > 0)) { toast("Enter your plan's download speed in Mbps"); return; }
     document.activeElement?.blur();
-    await saveSettings({ plan_down_mbps: down, plan_up_mbps: up });
-    toast("Plan saved");
+    if (await saveSettings({ plan_down_mbps: down, plan_up_mbps: up })) toast("Plan saved");
     return;
   }
   if (e.target.id !== "cov-form") return;
@@ -320,15 +334,30 @@ $("#phone-menu").addEventListener("keydown", (e) => {
 });
 
 // Settings is a page of its own; the gear opens it and Done goes back.
-function openSettings(remember = true) {
+function openSettings(remember = true, section = "") {
   selectTab("settings", false, remember);
-  $("#settings-title").focus();
+  const title = (section && document.getElementById(section)) || $("#settings-title");
+  title.focus();
+  title.scrollIntoView({ block: section ? "center" : "nearest" });
   renderNetworks();
 }
 function closeSettings() {
   selectTab(state.lastTab || "overview");
   $("#settings-btn").focus();
 }
+function openRoom(remember = true) {
+  selectTab("room", false, remember);
+  $("#room-title").focus();
+  window.scrollTo(0, 0);
+}
+function closeRoom() {
+  selectTab(state.lastTab || "overview", true);
+  $("[data-open-room]")?.focus();
+}
+$("#room-close").onclick = closeRoom;
+$("#tab-room").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.target.closest("select")) closeRoom();
+});
 $("#settings-btn").onclick = () => (state.tab === "settings" ? closeSettings() : openSettings());
 $("#settings-close").onclick = closeSettings;
 $("#tab-settings").addEventListener("keydown", (e) => {
@@ -355,13 +384,17 @@ async function saveSettings(patch) {
   try {
     await api("/api/settings", { method: "PATCH", body: JSON.stringify(patch) });
     await refresh();
-  } catch (e) { toast(`Couldn't save: ${e.message}`); }
+    return true;
+  } catch (e) {
+    toast(`Couldn't save: ${e.message}`);
+    return false;
+  }
 }
-$("#set-auto").onchange = (e) => saveSettings({ auto_scan_minutes: Number(e.target.value) }).then(() =>
-  toast(Number(e.target.value) ? "Automatic scans on" : "Automatic scans off"));
+$("#set-auto").onchange = (e) => saveSettings({ auto_scan_minutes: Number(e.target.value) }).then((ok) =>
+  ok && toast(Number(e.target.value) ? "Automatic scans on" : "Automatic scans off"));
 $("#set-notify").onchange = (e) => saveSettings({ notifications: e.target.checked });
-$("#set-update").onchange = (e) => saveSettings({ update_check: e.target.checked }).then(() =>
-  toast(e.target.checked ? "NattoWok will check for a new version once a day" : "Daily version checks off"));
+$("#set-update").onchange = (e) => saveSettings({ update_check: e.target.checked }).then((ok) =>
+  ok && toast(e.target.checked ? "NattoWok will check for a new version once a day" : "Daily version checks off"));
 // Each language is listed in its own name, so anyone can find theirs.
 $("#set-lang").innerHTML = Object.entries(I18N.languages)
   .map(([code, label]) => `<option value="${esc(code)}" ${code === I18N.lang ? "selected" : ""}>${esc(label)}</option>`).join("");
@@ -469,6 +502,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeDrawer();
   if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
     e.preventDefault();
+    // "/" searches what's on screen: changes there, devices everywhere else.
+    if (state.tab === "timeline" && !$("#timeline-toolbar").hidden) return $("#event-search").focus();
     selectTab("devices");
     $("#search").focus();
   }

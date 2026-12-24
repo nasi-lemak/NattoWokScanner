@@ -4,7 +4,7 @@
 
 NattoWok is a network scanner in the spirit of Fing. It's built around a different question, though: not just *"what's connected?"* but *"what does this mean for me, and what should I do?"* It's a single Rust binary with a local web dashboard and a scriptable CLI. No account, no cloud, no telemetry.
 
-![Devices dashboard](docs/screenshots/dashboard.png)
+![Overview](docs/screenshots/dashboard.png)
 <sub>Screenshots use sample data.</sub>
 
 ## What it does differently
@@ -36,7 +36,7 @@ NattoWok is a network scanner in the spirit of Fing. It's built around a differe
 | Reviewing a long list of devices is a chore | A **guided review** shows one device at a time: *Yes, it's mine* (name it as you go), *Not sure, help me find it* (switches on Live mode), *I don't recognise it* (with what to do next), or *Skip*. If NattoWok guessed the type wrong, pick the right one; your choice sticks across scans. |
 | Alerts that only reach you at your desk | **Phone alerts** through ntfy (free app, no account), Telegram, Discord or any webhook such as Home Assistant: `nattowok alerts ntfy`, or **Settings** in the dashboard. Tokens are kept in a settings file only you can read and are never shown in the dashboard. |
 | Checking on things from the sofa | **Open on your phone**: press the phone button, then **Pair a phone**, and scan the QR code (or type the 8-character code) on the phone; the dashboard opens in its browser, no app needed (`nattowok phone` prints the code in the terminal). Each code works once, for 10 minutes. Choose whether the phone can only look or can also make changes; see and remove paired phones any time. Phone access only works on the network you turned it on for. **Add it to the home screen** (Share → Add to Home Screen on iPhone, ⋮ → Add to Home screen on Android; **Settings** explains) and it opens from its own icon like an app. On a computer, Chrome and Edge can **install it as an app** from **Settings**. |
-| Worrying about hidden cameras in a rental or hotel room | **Room check** (`nattowok room-check`, or the Room check tab, handy on your phone) joins the dots for you: devices that answer as ONVIF cameras, open video streams, camera-maker control ports, cheap Wi-Fi chips used in hidden cameras, and nearby Wi-Fi networks named like a camera's hotspot. Results are sorted by evidence (*camera identified*, *probable camera or recording device*, *possible recording device*, *unidentified device*, *no camera indicators detected*), each with its reasons and what to do, plus what limited the check, an honest list of what a network check can't see, and the checks to do by hand. It never says a room is safe. Unplug something and check again: whatever vanished is listed. |
+| Worrying about hidden cameras in a rental or hotel room | **Room check** (`nattowok room-check`, or **Room check** on the Overview tab, handy on your phone) joins the dots for you: devices that answer as ONVIF cameras, open video streams, camera-maker control ports, cheap Wi-Fi chips used in hidden cameras, and nearby Wi-Fi networks named like a camera's hotspot. Results are sorted by evidence (*camera identified*, *probable camera or recording device*, *possible recording device*, *unidentified device*, *no camera indicators detected*), each with its reasons and what to do, plus what limited the check, an honest list of what a network check can't see, and the checks to do by hand. It never says a room is safe. Unplug something and check again: whatever vanished is listed. |
 | Wanting automation | `nattowok watch --on-new-device "…"` runs your command when something joins (send a notification, log it, turn on a light). |
 
 ### Devices explain themselves
@@ -143,7 +143,7 @@ Live mode can only follow devices that answer quick checks. The rare device that
 
 ### Checking a room for hidden cameras
 
-Join the place's Wi-Fi, open the **Room check** tab (or run `nattowok room-check`) and press **Check this room**. Opening the dashboard on your phone first lets you walk around with it.
+Join the place's Wi-Fi, press **Room check** on the Overview tab (or run `nattowok room-check`) and press **Check this room**. Opening the dashboard on your phone first lets you walk around with it.
 
 - **Camera identified**: it answered as an ONVIF video device, describes itself as a security camera over UPnP, or was confidently identified as a camera. A camera isn't necessarily hidden: a doorbell the listing mentions can be legitimate; one that sees a bedroom or bathroom is not.
 - **Probable camera or recording device**: camera-like signs that other devices sometimes share too: an ONVIF security device (cameras *and* video recorders), a video stream (RTSP) on a device that isn't a known media player, a camera-maker control port (Dahua 37777, Xiongmai 34567), or a page that calls itself a camera or recorder. A recorder (NVR/DVR) stores video from cameras that may be elsewhere.

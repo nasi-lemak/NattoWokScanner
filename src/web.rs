@@ -127,6 +127,9 @@ pub struct Job {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<DateTime<Utc>>,
+    /// Devices a running scan has seen so far, in the order they answered.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub found: Vec<scan::Found>,
     /// Stops the task behind a running job.
     #[serde(skip)]
     pub abort: Option<tokio::task::AbortHandle>,
@@ -434,6 +437,7 @@ fn demo_blocked(method: &axum::http::Method, path: &str) -> bool {
     ];
     BLOCKED.iter().any(|p| path == *p || path.starts_with(&format!("{p}/")))
         || (path.starts_with("/api/devices/") && ["/wake", "/deep-scan", "/why"].iter().any(|end| path.ends_with(end)))
+        || (path.starts_with("/api/findings/") && path.ends_with("/check"))
 }
 
 async fn guard(State((state, access)): State<(Shared, Access)>, mut req: Request, next: Next) -> Response {
@@ -647,6 +651,24 @@ fn progress_into(job: Arc<Mutex<Job>>) -> scan::Progress {
     })
 }
 
+/// Keeps what a running scan has seen so far on its job.
+fn found_into(job: Arc<Mutex<Job>>) -> scan::OnFound {
+    const MOST: usize = 512;
+    Arc::new(move |new: scan::Found| {
+        let mut j = job.locked();
+        if !j.running {
+            return;
+        }
+        if let Some(old) = j.found.iter_mut().find(|f| f.ip == new.ip) {
+            // Later reports know more; never less.
+            let (name, vendor) = (new.name.or(old.name.take()), new.vendor.or(old.vendor.take()));
+            *old = scan::Found { name, vendor, ..*old };
+        } else if j.found.len() < MOST {
+            j.found.push(new);
+        }
+    })
+}
+
 /// Locks a mutex even if a panic poisoned it: the job state and caches it
 /// guards stay usable, so one failed task can't take the dashboard down.
 trait Locked<T> {
@@ -717,6 +739,7 @@ fn finish(job: &Mutex<Job>, run: u64, error: Option<String>) {
     }
     j.running = false;
     j.progress = 1.0;
+    j.found.clear();
     j.error = error;
     j.finished_at = Some(Utc::now());
     j.abort = None;
@@ -789,6 +812,8 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/devices/{id}/confirm-match", post(confirm_merge))
         .route("/api/devices/{id}/undo-merge", post(undo_merge))
         .route("/api/presence", get(presence))
+        .route("/api/events", get(all_events))
+        .route("/api/findings/{id}/check", post(check_finding))
         .route("/api/findings/{id}/ignore", post(ignore_finding).delete(unignore_finding))
         .route("/api/export/{format}", get(export))
         .route("/api/settings", patch(update_settings))
@@ -1385,5 +1410,68 @@ mod tests {
         assert!(body["report"].is_null() && body["events"].as_array().unwrap().is_empty());
         assert_eq!(body["settings"]["auto_scan_minutes"], 0);
         std::fs::remove_dir_all(state.workspace.root()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn checking_a_warning_again_says_what_it_found() {
+        let state = seeded_state("recheck");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // A device at this computer's own address, with a port that's really open.
+        let id = {
+            let mut cur = current(&state);
+            let id = cur.inv.last_report.as_ref().unwrap().devices[2].id.clone();
+            let open = |list: &mut Vec<OpenPort>| {
+                *list = vec![
+                    OpenPort { port, service: "x".into(), banner: None },
+                    OpenPort { port: 23, service: "x".into(), banner: None },
+                ]
+            };
+            cur.update(&state.workspace, |inv| {
+                let k = inv.devices.get_mut(&id).unwrap();
+                k.snapshot.ip = std::net::Ipv4Addr::LOCALHOST;
+                k.snapshot.mac = None;
+                open(&mut k.snapshot.open_ports);
+                open(
+                    &mut inv.last_report.as_mut().unwrap().devices.iter_mut().find(|d| d.id == id).unwrap().open_ports,
+                );
+            })
+            .unwrap();
+            id
+        };
+        let check = |finding: String| {
+            let state = state.clone();
+            async move { send(&state, "POST", &format!("/api/findings/{finding}/check"), None).await }
+        };
+        assert_eq!(check(format!("port-{port}:{id}")).await.2["result"], "still");
+        assert_eq!(check("wifi-open:x".into()).await.0, StatusCode::BAD_REQUEST);
+        // Nothing listens on Telnet here, and this computer answers.
+        assert_eq!(check(format!("port-23:{id}")).await.2["result"], "fixed");
+        let (_, _, events) = send(&state, "GET", "/api/events", None).await;
+        assert_eq!(events[0]["kind"], "finding_fixed");
+        assert!(events[0]["message"].as_str().unwrap().contains("Telnet"));
+        let view = current(&state).inv.current_view().unwrap();
+        assert!(!view.devices.iter().any(|d| d.id == id && d.has_port(23)));
+        std::fs::remove_dir_all(state.workspace.root()).unwrap();
+    }
+
+    #[test]
+    fn found_devices_gain_detail_and_are_cleared_at_the_end() {
+        let job = Arc::new(Mutex::new(Job { running: true, ..Default::default() }));
+        let found = found_into(job.clone());
+        let at = |name: Option<&str>, vendor: Option<&str>| scan::Found {
+            ip: std::net::Ipv4Addr::new(192, 0, 2, 9),
+            name: name.map(Into::into),
+            vendor: vendor.map(Into::into),
+            router: false,
+            this_computer: false,
+        };
+        found(at(None, None));
+        found(at(None, Some("Maker")));
+        found(at(Some("tv"), None));
+        assert_eq!(job.locked().found, [at(Some("tv"), Some("Maker"))]);
+        finish(&job, 0, None);
+        found(at(None, None));
+        assert!(job.locked().found.is_empty());
     }
 }

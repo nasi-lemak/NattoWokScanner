@@ -37,6 +37,37 @@ pub async fn tcp_probe(addr: SocketAddr, timeout: Duration) -> (TcpState, Durati
 pub const KNOCK_PORTS: &[u16] = &[80, 443, 22, 445, 62078, 8080, 7000, 554, 139, 9100];
 
 /// Returns the fastest round-trip time if the host proved it is alive.
+/// What a second look at one port found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recheck {
+    Open,
+    /// The device is there and the port can't be reached any more.
+    Closed,
+    /// The device didn't answer at all, or something else has its address
+    /// now, so nothing can be said about the port.
+    NoAnswer,
+}
+
+pub async fn recheck_port(ip: Ipv4Addr, port: u16, mac: Option<&str>) -> Recheck {
+    let timeout = Duration::from_millis(1500);
+    let addr = SocketAddr::new(IpAddr::V4(ip), port);
+    let mut state = tcp_probe(addr, timeout).await.0;
+    if state == TcpState::Silent {
+        state = tcp_probe(addr, timeout).await.0;
+    }
+    // Silence can mean the port is now blocked, or that the device is off.
+    if state == TcpState::Silent && knock(ip, timeout).await.is_none() && system_ping(ip, timeout).await.is_none() {
+        return Recheck::NoAnswer;
+    }
+    if let Some(mac) = mac
+        && let Some(now) = crate::neighbors::read_table().await.get(&ip)
+        && !now.eq_ignore_ascii_case(mac)
+    {
+        return Recheck::NoAnswer;
+    }
+    if state == TcpState::Open { Recheck::Open } else { Recheck::Closed }
+}
+
 pub async fn knock(ip: Ipv4Addr, timeout: Duration) -> Option<Duration> {
     let probes = KNOCK_PORTS.iter().map(|&port| tcp_probe(SocketAddr::new(IpAddr::V4(ip), port), timeout));
     futures_join_all(probes).await.into_iter().filter(|(s, _)| *s != TcpState::Silent).map(|(_, rtt)| rtt).min()

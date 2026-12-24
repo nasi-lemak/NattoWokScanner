@@ -216,3 +216,38 @@ pub(super) async fn export(State(state): State<Shared>, Path(format): Path<Strin
     let disposition = format!("attachment; filename=\"network-{stamp}.{ext}\"");
     Ok(([(header::CONTENT_TYPE, mime.to_string()), (header::CONTENT_DISPOSITION, disposition)], body).into_response())
 }
+
+/// Everything in the change history, newest first. The page normally gets
+/// only the latest; this is for searching further back.
+pub(super) async fn all_events(State(state): State<Shared>) -> Json<Vec<crate::store::Event>> {
+    Json(current(&state).inv.events.iter().rev().cloned().collect())
+}
+
+/// Looks again at the open port behind one warning, so someone who just
+/// fixed it doesn't need a whole scan. Other kinds of warnings need one.
+pub(super) async fn check_finding(
+    State(state): State<Shared>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let (port, device) = security::port_of(&id)
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "This one needs a new scan to check.".into()))?;
+    let (key, ip, mac) = {
+        let cur = current(&state);
+        let known = cur.inv.devices.get(device).ok_or_else(|| not_found("device"))?;
+        (cur.key.clone(), known.snapshot.ip, known.snapshot.mac.clone())
+    };
+    let result = match probe::recheck_port(ip, port, mac.as_deref()).await {
+        probe::Recheck::Open => "still",
+        probe::Recheck::NoAnswer => "no_answer",
+        probe::Recheck::Closed => {
+            let mut cur = current(&state);
+            // The computer may have moved to another network meanwhile.
+            if cur.key != key {
+                return Err(not_found("device"));
+            }
+            cur.update(&state.workspace, |inv| inv.port_closed(device, port, Utc::now()))?;
+            "fixed"
+        }
+    };
+    Ok(Json(json!({ "result": result })))
+}

@@ -4,6 +4,24 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Shorter setup, checking fixes, live first scan
+
+**Backlog:** B-031, B-035, B-037 · **Findings:** UX-29 to UX-32
+
+Changed:
+- **Fixed it? Check again** on every warning. For an open port, `POST /api/findings/{id}/check` looks at that port only (`probe::recheck_port`): still open, closed, or no answer. No answer is never reported as fixed: the device must reply, and its hardware address must still match when known. Other warnings, and the demo, run a new scan and report on that warning afterwards. A closed port leaves the device's record and "Fixed: …" goes into What changed. Cards also link to the device's own web page when it has one.
+- Getting started lists its four required steps, so "1 of 4 done" matches. Finished steps are one line and only the current one is explained. Hourly scans and desktop notifications turn on in the list; phone alerts open that part of Settings. Optional steps are under "Also useful".
+- Overview shows the network's status before the checklist. While the first scan runs it no longer offers "Scan now".
+- A running scan reports devices as they answer (`scan::run_showing`): address, then maker, then name. The first scan lists them; later ones show the count.
+- What changed has a search box and filters (All, Devices, Security). `GET /api/events` returns the whole kept history once someone searches, filters or asks for older changes.
+- Room check is a page opened from Overview instead of a tab. `#room` still works.
+- Phones show the network name and the age of the last scan under the header; the theme button there moved to Settings only.
+- The scan time reads the same everywhere ("usually less than a minute"). The Type menu in the device review fits on phones. Warning titles in the device panel are no longer in capitals.
+
+Checked: 173 tests; clippy with and without default features; 1404 translation strings; a real instance with a Telnet listener on this machine, checked while open ("Still there") and after it was stopped ("Fixed"); a browser run of each change on desktop, at phone width in all five languages, and on a first scan with simulated devices; axe on the changed pages in light, dark and phone size.
+
+Not done: the Internet picture in the README still shows the old tabs, because the demo can't run that check. Translations haven't been read by native speakers.
+
 ## Undo, lighter polling, backup and deleting everything
 
 **Backlog:** B-034, B-032, B-016 · **Findings:** UX-07, UX-09, UX-24, COR-20 (partly)

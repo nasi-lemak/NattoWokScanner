@@ -108,3 +108,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-26 | P3 | Smaller packaging gaps | open |
 | UX-27 | P3 | Misleading microcopy | open |
 | UX-28 | P3 | Accessibility polish | **fixed**: the tab is in the address (`#devices`), so Back, Forward and bookmarks work; search announces how many devices match; device rows hold only phrasing content and are named by the device name, with the rest as their description |
+| UX-29 | P2 | No way to confirm a fix without a whole scan | **fixed**: "Check again" on each warning; an open port is checked on its own |
+| UX-30 | P2 | Getting started: wrong step count, long text, steps that only open Settings; pushes network status off the first screen | **fixed**: four counted steps, done in place, shown after the status |
+| UX-31 | P2 | First scan shows only a progress bar, offers "Scan now" while scanning and gives two different durations | **fixed**: devices are listed as they answer; one wording |
+| UX-32 | P3 | Phone layout: Type menu overflows in the device review; header hides the network and scan age | **fixed** |

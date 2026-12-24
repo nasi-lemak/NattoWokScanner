@@ -10,8 +10,8 @@ five commits into `main` on 2026-12-10; everything after that (from
 
 ## Summary
 
-Phase 1 (correctness, security, persistence, jobs) is largely done: 41 of
-74 audit findings are fixed, 6 partly, 27 open, and every P1 security and
+Phase 1 (correctness, security, persistence, jobs) is largely done: 45 of
+78 audit findings are fixed, 6 partly, 27 open, and every P1 security and
 correctness finding is fixed. Phase 2 is under way: dashboard reliability,
 the Overview and Settings pages, onboarding, accessibility, undo, backup
 and deletion, demo mode and project docs are done; history, topology and
@@ -36,7 +36,7 @@ integrations, agents) are not started.
 | Dashboard | Reconnects after errors and restarts; keyboard-reachable controls; modal drawer; "They're all mine" confirms, trusts only what was shown, and can be undone; calibrated wording | f0eece3 |
 | Demo mode | `nattowok demo`: a scripted made-up network on documentation addresses through the real rules; temporary data; localhost only; real-network actions refused | 30cd3bb, 9fe097e |
 | Docs | audit, backlog, architecture, security model, platform capabilities, progress log, SECURITY.md, CONTRIBUTING.md | several |
-| Languages | All new text in Malay, Simplified Chinese, Indonesian and Tamil (1263 strings). Written by an AI; **not reviewed by native speakers** | several |
+| Languages | All new text in Malay, Simplified Chinese, Indonesian and Tamil (1404 strings). Written by an AI; **not reviewed by native speakers** | several |
 
 ## Security risks addressed
 
@@ -61,8 +61,8 @@ the phone connection is still plain HTTP inside the network (B-014).
 ## Test results
 
 - `scripts/check.sh` (formatting, translation build and engine check,
-  clippy with and without default features, all tests): passes; 164 Rust
-  tests, 1263 translation strings.
+  clippy with and without default features, all tests): passes; 173 Rust
+  tests, 1404 translation strings.
 - New tests cover: pairing and sessions, atomic files and locks, identity
   and merge undo, scan scope, finding memory, input cleaning, request
   smuggling, webhook address rules, job panic/stop, one-at-a-time guards,

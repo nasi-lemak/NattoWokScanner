@@ -49,7 +49,7 @@
     <button class="btn primary" id="scan-btn"><span class="scan-label">Scan network</span></button>
   </div>
 </header>
-<div class="progress" id="progress" hidden>
+<div class="progress" role="region" aria-label="Progress" id="progress" hidden>
   <div class="progress-bar" id="progress-bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill"></div></div>
   <span id="progress-text" role="status" aria-live="polite">Starting…</span>
   <button class="btn small" id="progress-stop" type="button">Stop</button>
@@ -66,7 +66,6 @@
   <button role="tab" id="tabbtn-security" aria-controls="tab-security" data-tab="security" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span class="tab-long">Security</span><span class="tab-short">Security</span> <span class="count" id="tab-security-count"></span></button>
   <button role="tab" id="tabbtn-doctor" aria-controls="tab-doctor" data-tab="doctor" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="tab-long">Internet</span><span class="tab-short">Internet</span> </button>
   <button role="tab" id="tabbtn-timeline" aria-controls="tab-timeline" data-tab="timeline" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="tab-long">What changed</span><span class="tab-short">Changes</span> <span class="count" id="tab-timeline-count"></span></button>
-  <button role="tab" id="tabbtn-room" aria-controls="tab-room" data-tab="room" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="tab-long">Room check</span><span class="tab-short">Room</span> <span class="count" id="tab-room-count"></span></button>
 </div>
 </nav>
 
@@ -106,8 +105,26 @@
 
   <section id="tab-security" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-security" hidden><h2 class="sr-only">Security</h2><div id="tab-security-body"></div></section>
   <section id="tab-doctor" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-doctor" hidden><h2 class="sr-only">Internet</h2><div id="tab-doctor-body"></div></section>
-  <section id="tab-timeline" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-timeline" hidden><h2 class="sr-only">What changed</h2><div id="tab-timeline-body"></div></section>
-  <section id="tab-room" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-room" hidden><h2 class="sr-only">Room check</h2><div id="tab-room-body"></div></section>
+  <section id="tab-timeline" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-timeline" hidden><h2 class="sr-only">What changed</h2>
+    <div id="timeline-home"></div>
+    <div class="toolbar" id="timeline-toolbar" hidden>
+      <input type="search" id="event-search" placeholder="Search changes…" aria-label="Search changes">
+      <span class="sr-only" id="timeline-count" role="status"></span>
+      <div class="chips" id="event-filters" role="group" aria-label="Filter changes">
+        <button type="button" data-event-filter="all" class="chip active" aria-pressed="true">All</button>
+        <button type="button" data-event-filter="devices" class="chip" aria-pressed="false">Devices</button>
+        <button type="button" data-event-filter="security" class="chip" aria-pressed="false">Security</button>
+      </div>
+    </div>
+    <div id="timeline-list"></div>
+  </section>
+  <section id="tab-room" class="tab-panel" role="region" aria-labelledby="room-title" hidden>
+    <div class="settings-head">
+      <h2 id="room-title" tabindex="-1">Room check</h2>
+      <button type="button" class="btn small" id="room-close">Back</button>
+    </div>
+    <div id="tab-room-body"></div>
+  </section>
   <section id="tab-settings" class="tab-panel settings-page" role="region" aria-labelledby="settings-title" hidden>
     <div class="settings-head">
       <h2 id="settings-title" tabindex="-1">Settings</h2>
@@ -115,7 +132,7 @@
     </div>
     <div class="settings-grid">
       <section class="panel" aria-labelledby="sh-general">
-        <h3 id="sh-general">Language and look</h3>
+        <h3 id="sh-general" tabindex="-1">Language and look</h3>
         <label for="set-lang">Language</label>
         <select id="set-lang" translate="no"></select>
         <label for="set-theme">Theme</label>
@@ -131,7 +148,7 @@
         </div>
       </section>
       <section class="panel changes" aria-labelledby="sh-watch">
-        <h3 id="sh-watch">Keep watching</h3>
+        <h3 id="sh-watch" tabindex="-1">Keep watching</h3>
         <label for="set-auto">Scan automatically</label>
         <select id="set-auto">
           <option value="0">Off</option>
@@ -148,7 +165,7 @@
         </div>
       </section>
       <section class="panel owner-only" aria-labelledby="sh-alerts">
-        <h3 id="sh-alerts">Notifications and alerts</h3>
+        <h3 id="sh-alerts" tabindex="-1">Notifications and alerts</h3>
         <label class="switch"><input type="checkbox" id="set-notify"> Desktop notifications for new devices and security issues</label>
         <button class="btn small" id="set-test">Send a test notification</button>
         <h4>Alerts on your phone</h4>
@@ -166,12 +183,12 @@
         <p class="hint">Alerts include device names and addresses. A webhook also gets the event details, including hardware addresses.</p>
       </section>
       <section class="panel owner-only" aria-labelledby="sh-networks">
-        <h3 id="sh-networks">Networks</h3>
+        <h3 id="sh-networks" tabindex="-1">Networks</h3>
         <p class="hint">NattoWok keeps each network separately and picks one by its router, so moving between home and work needs no switching.</p>
         <div id="set-networks" class="set-block"></div>
       </section>
       <section class="panel" aria-labelledby="sh-about">
-        <h3 id="sh-about">About NattoWok</h3>
+        <h3 id="sh-about" tabindex="-1">About NattoWok</h3>
         <h4>NattoWok version</h4>
         <div id="set-version" class="set-block"></div>
         <div id="update-controls" class="set-block owner-only">
@@ -187,7 +204,7 @@
         </div>
       </section>
       <section class="panel" aria-labelledby="sh-privacy">
-        <h3 id="sh-privacy">Privacy</h3>
+        <h3 id="sh-privacy" tabindex="-1">Privacy</h3>
         <p class="hint">Scans, names and notes stay on this computer. NattoWok has no account and no cloud, and scanning only talks to devices on your own network.</p>
         <p class="hint">It reaches the internet only for things you start or turn on:</p>
         <ul class="privacy-list">

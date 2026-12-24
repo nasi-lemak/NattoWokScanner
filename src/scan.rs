@@ -35,6 +35,21 @@ impl Default for ScanOptions {
 /// Called with a short phase description and overall progress from 0 to 1.
 pub type Progress = Arc<dyn Fn(&str, f32) + Send + Sync>;
 
+/// A device seen while a scan is still running. It's reported again as more
+/// becomes known: first only its address, then its maker, then its name.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Found {
+    pub ip: Ipv4Addr,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<String>,
+    pub router: bool,
+    pub this_computer: bool,
+}
+
+pub type OnFound = Arc<dyn Fn(Found) + Send + Sync>;
+
 pub fn no_progress() -> Progress {
     Arc::new(|_, _| {})
 }
@@ -71,8 +86,13 @@ fn short_hostname(name: &str) -> String {
 }
 
 pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
+    run_showing(opts, progress, Arc::new(|_| {})).await
+}
+
+/// [`run`], also reporting each device as soon as it answers.
+pub async fn run_showing(opts: &ScanOptions, progress: Progress, on_found: OnFound) -> Result<ScanReport> {
     if opts.demo {
-        return Ok(crate::demo::scan(progress).await);
+        return Ok(crate::demo::scan(progress, on_found).await);
     }
     let started_at = Utc::now();
     progress("Reading network settings", 0.01);
@@ -100,13 +120,22 @@ pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
     if !use_ping {
         notes.push("The `ping` command isn't available, so devices that only answer pings may be missed.".into());
     }
+    let gateway = info.gateway;
+    let own_ip = info.ip;
+    let seen = move |ip: Ipv4Addr, name: Option<String>, vendor: Option<String>| Found {
+        ip,
+        name: name.map(|n| crate::untrusted::clean(&n, crate::untrusted::NAME)).filter(|n| !n.is_empty()),
+        vendor,
+        router: Some(ip) == gateway,
+        this_computer: ip == own_ip,
+    };
     let mut knocks = tokio::task::JoinSet::new();
     for &ip in &targets {
         if ip == info.ip {
             continue;
         }
-        let (knock_limit, ping_limit, done, progress) =
-            (knock_limit.clone(), ping_limit.clone(), done.clone(), progress.clone());
+        let (knock_limit, ping_limit, done, progress, on_found) =
+            (knock_limit.clone(), ping_limit.clone(), done.clone(), progress.clone(), on_found.clone());
         let timeout = opts.timeout;
         knocks.spawn(async move {
             let knock = async {
@@ -125,7 +154,11 @@ pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
             if n % 8 == 0 {
                 progress("Looking for devices", 0.03 + 0.37 * n as f32 / total as f32);
             }
-            p.or(k).map(|rtt| (ip, rtt))
+            let answered = p.or(k).map(|rtt| (ip, rtt));
+            if answered.is_some() {
+                on_found(seen(ip, None, None));
+            }
+            answered
         });
     }
     let listen = Duration::from_secs(3);
@@ -164,6 +197,10 @@ pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
     let mut ips: Vec<Ipv4Addr> = ips.into_iter().collect();
     ips.sort();
     let others: Vec<Ipv4Addr> = ips.iter().copied().filter(|ip| *ip != info.ip).collect();
+    let vendor_of = |ip: &Ipv4Addr| arp.get(ip).and_then(|mac| oui::vendor(mac));
+    for ip in &ips {
+        on_found(seen(*ip, None, vendor_of(ip)));
+    }
 
     // Phase 3: names.
     progress("Asking devices for their names", 0.48);
@@ -200,6 +237,19 @@ pub async fn run(opts: &ScanOptions, progress: Progress) -> Result<ScanReport> {
         netbios::query_all(&others, Duration::from_millis(1500)),
         mdns::resolve_names(&others, Duration::from_millis(1500)),
     );
+
+    for ip in &ips {
+        let announced = || mdns_hosts.get(ip).and_then(|h| h.hostnames.iter().next().cloned());
+        let name = mdns_names
+            .get(ip)
+            .cloned()
+            .or_else(announced)
+            .or_else(|| rdns.get(ip).map(|n| short_hostname(n)))
+            .or_else(|| nb.get(ip).map(|n| n.name.clone()));
+        if name.is_some() {
+            on_found(seen(*ip, name, vendor_of(ip)));
+        }
+    }
 
     // Phase 4: services.
     let mut ports: HashMap<Ipv4Addr, Vec<crate::model::OpenPort>> = HashMap::new();

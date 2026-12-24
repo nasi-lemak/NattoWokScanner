@@ -131,23 +131,83 @@ function whosHome(report) {
   return `<div class="panel"><h3>Who's home</h3><div class="people">${chips}</div><p class="hint">Based on when their phones are on the Wi-Fi. Phones that sleep deeply can briefly look away.</p></div>`;
 }
 
+// ---------- what changed: search and filters ----------
+const EVENT_GROUPS = {
+  devices: ["new_device", "returned", "went_offline", "ip_changed", "recognized", "check_returning"],
+  security: ["new_finding", "finding_fixed", "new_open_port"],
+};
+const EVENTS_PAGE = 100;
+const changes = { group: "all", query: "", shown: EVENTS_PAGE, all: null, newest: null };
+
+// The regular refresh carries only the latest events. The rest is fetched
+// once someone searches, filters or asks for more.
+async function loadAllEvents() {
+  const newest = state.data?.events?.[0]?.at || null;
+  if (changes.all && changes.newest === newest) return;
+  try {
+    changes.all = await api("/api/events");
+    changes.newest = newest;
+  } catch (e) { toast(e.message); }
+  renderTimeline(state.data?.events || []);
+}
+
+function eventMatches(e) {
+  if (changes.group !== "all" && !EVENT_GROUPS[changes.group].includes(e.kind)) return false;
+  if (!changes.query) return true;
+  const d = e.device_id && state.data?.report?.devices.find((x) => x.id === e.device_id);
+  // What's on screen, the original English, and what the device is called now.
+  return [t(e.message), e.message, d ? name(d) : "", d ? d.ip : ""].join(" ").toLowerCase().includes(changes.query);
+}
+
 function renderTimeline(events) {
-  const el = $("#tab-timeline-body");
-  const home = whosHome(state.data?.report);
+  setHTML($("#timeline-home"), whosHome(state.data?.report));
+  $("#timeline-toolbar").hidden = !events.length;
+  const list = $("#timeline-list");
   if (!events.length) {
-    setHTML(el, `${home}<div class="empty"><h3>Nothing yet</h3><p>After your second scan, this shows devices that joined, left, changed address or opened new ports.</p></div>`);
+    setHTML(list, `<div class="empty"><h3>Nothing yet</h3><p>After your second scan, this shows devices that joined, left, changed address or opened new ports.</p></div>`);
     return;
   }
+  const filtering = changes.group !== "all" || !!changes.query;
+  const source = changes.all && changes.newest === events[0].at ? changes.all : events;
+  const matching = source.filter(eventMatches);
+  const shown = matching.slice(0, changes.shown);
+  setText($("#timeline-count"), !filtering ? "" : matching.length === 1 ? t("1 change matches") : t("{n} changes match", { n: matching.length }));
   let lastDay = "";
-  const html = events.map((e) => {
+  const html = shown.map((e) => {
     const day = new Date(e.at).toLocaleDateString(LOCALE(), { weekday: "long", month: "short", day: "numeric" });
-    const head = day !== lastDay ? `<div class="day">${esc(day)}</div>` : "";
+    const head = day !== lastDay ? `<h3 class="day">${esc(day)}</h3>` : "";
     lastDay = day;
     const time = new Date(e.at).toLocaleTimeString(LOCALE(), { hour: "2-digit", minute: "2-digit" });
     const msg = e.device_id ? `<button type="button" class="linklike plain" data-device="${esc(e.device_id)}">${esc(e.message)}</button>` : esc(e.message);
     return `${head}<div class="event ${esc(e.kind)}"><span class="time">${esc(time)}</span><span class="ev-dot"></span><span>${msg}</span></div>`;
   }).join("");
-  setHTML(el, home + html);
+  // The server keeps more than the regular refresh carries.
+  const more = matching.length > shown.length || (source === events && events.length >= 300);
+  setHTML(list, !shown.length
+    ? `<div class="empty"><h3>No changes match</h3><p>Try another filter or search.</p></div>`
+    : `${html}${more ? `<p class="more"><button type="button" class="btn small" id="events-more">Show older changes</button></p>` : ""}`);
   const recent = events.filter((e) => ["new_device", "new_finding", "new_open_port", "check_returning"].includes(e.kind) && Date.now() - new Date(e.at) < 86400000).length;
   setText($("#tab-timeline-count"), recent || "");
 }
+
+$("#event-filters").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-event-filter]");
+  if (!b) return;
+  changes.group = b.dataset.eventFilter;
+  changes.shown = EVENTS_PAGE;
+  $$("#event-filters .chip").forEach((c) => { c.classList.toggle("active", c === b); c.setAttribute("aria-pressed", String(c === b)); });
+  renderTimeline(state.data?.events || []);
+  loadAllEvents();
+});
+$("#event-search").addEventListener("input", (e) => {
+  changes.query = e.target.value.trim().toLowerCase();
+  changes.shown = EVENTS_PAGE;
+  renderTimeline(state.data?.events || []);
+  if (changes.query) loadAllEvents();
+});
+$("#timeline-list").addEventListener("click", (e) => {
+  if (e.target.id !== "events-more") return;
+  changes.shown += EVENTS_PAGE;
+  renderTimeline(state.data?.events || []);
+  loadAllEvents();
+});

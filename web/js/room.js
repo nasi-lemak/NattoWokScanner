@@ -1,5 +1,5 @@
 "use strict";
-// The Room check tab.
+// The Room check page, opened from Overview.
 
 // ---------- room check ----------
 
@@ -32,9 +32,6 @@ function renderRoom(d) {
   const devices = check ? check.devices : [];
   const by = (v) => devices.filter((x) => x.verdict === v);
   const alarming = by("camera").length + by("probable").length;
-  const count = $("#tab-room-count");
-  count.textContent = alarming || "";
-  count.classList.toggle("alert", alarming > 0);
   const intro = `<div class="banner" style="background:var(--surface-2)">
       <span><strong>Staying somewhere new?</strong> Join the place's Wi-Fi and check it for signs of hidden cameras. NattoWok only finds devices: it never logs in to them or opens their video, and a room check isn't added to your device list.</span>
       <button class="btn primary" id="room-btn" ${job.running ? "disabled" : ""}>${job.running ? "Checking…" : check ? "Check again" : "Check this room"}</button>

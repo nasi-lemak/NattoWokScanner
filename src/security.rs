@@ -25,6 +25,12 @@ fn finding(
 }
 
 /// Findings about one device, based on what it exposes.
+/// The port and device a warning about an open port is for.
+pub fn port_of(finding_id: &str) -> Option<(u16, &str)> {
+    let (port, device) = finding_id.strip_prefix("port-")?.split_once(':')?;
+    Some((port.parse().ok()?, device))
+}
+
 pub fn device_findings(d: &Device) -> Vec<Finding> {
     let mut out = Vec::new();
     let name = d.display_name().to_string();

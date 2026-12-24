@@ -14,13 +14,70 @@ function routerHelp(topic) {
     <a class="btn small" href="${esc(g.admin_url)}" target="_blank" rel="noopener noreferrer">Open router settings</a></details>`;
 }
 
-function findingCard(f, devices) {
+// Looking again at a warning after fixing it. An open port is checked on its
+// own in a second or two; everything else takes a new scan.
+async function checkFinding(id) {
+  const f = findingById(id);
+  if (!f || state.checking) return;
+  const quick = /^port-\d+:/.test(id) && !state.data.demo;
+  state.checking = id;
+  render();
+  try {
+    if (!quick) {
+      state.recheck = { id, title: f.title, scan: state.data.report.finished_at };
+      await api("/api/scan", { method: "POST" });
+      toast(t("Scanning again to check"));
+    } else {
+      const { result } = await api(`/api/findings/${encodeURIComponent(id)}/check`, { method: "POST" });
+      state.checking = null;
+      recheckResult(id, f.title, result);
+    }
+  } catch (e) {
+    state.checking = state.recheck = null;
+    toast(e.message);
+  }
+  await refresh();
+}
+
+function findingById(id) {
+  const r = state.data?.report;
+  return r ? [...r.findings, ...r.devices.flatMap((d) => d.findings || [])].find((f) => f.id === id) : null;
+}
+
+function recheckResult(id, title, result) {
+  state.checked = { ...state.checked, [id]: { result, at: new Date().toISOString() } };
+  toast(result === "fixed" ? t("Fixed: {title}", { title: t(title) })
+    : result === "still" ? t("Still there: {title}", { title: t(title) })
+    : t("Couldn't check: the device didn't answer. Is it switched on?"));
+}
+
+// After a scan started by "Check again": is the warning gone, and was it
+// really looked at?
+function settleRecheck() {
+  const r = state.recheck;
+  if (!r || state.data.scan.running) return;
+  state.recheck = state.checking = null;
+  if (state.data.report?.finished_at === r.scan) return render(); // stopped or failed, which says so itself
+  const fixed = (state.data.events || []).some((e) => e.kind === "finding_fixed" && e.at === state.data.report.finished_at && e.message === `Fixed: ${r.title}`);
+  recheckResult(r.id, r.title, findingById(r.id) ? "still" : fixed ? "fixed" : "no_answer");
+  render();
+}
+
+function findingCard(f, devices, owner = null) {
   const dev = f.device_id ? devices.find((d) => d.id === f.device_id) : null;
+  const on = dev || owner;
+  // The quickest way to its settings, when it has a web page (a router's own
+  // steps already link there).
+  const page = on && !on.is_gateway && !on.is_self && !f.ignored ? webLinks(on)[0] || "" : "";
+  const last = state.checked?.[f.id];
+  const checking = state.checking === f.id;
   return `<div class="finding ${f.severity} ${f.ignored ? "ignored" : ""}">
     <h3><span class="badge ${f.severity}">${esc(f.severity)}</span>${esc(f.title)}</h3>
     <p>${esc(f.explanation)}</p>
     <p class="fix"><strong>What to do:</strong> ${esc(f.fix)}</p>
     ${!dev || dev.is_gateway ? routerHelp(f.topic) : ""}
+    ${last && last.result !== "fixed" && !checking ? `<p class="hint">${esc(last.result === "still" ? t("Still there when checked {t_ago}.", { t_ago: ago(last.at) }) : t("Didn't answer when checked {t_ago}.", { t_ago: ago(last.at) }))}</p>` : ""}
+    ${f.ignored || f.severity === "info" ? "" : `<div class="actions finding-actions">${page}<button type="button" class="btn small changes" data-check-finding="${esc(f.id)}" ${state.checking || state.data?.scan?.running ? "disabled" : ""}>${checking ? "Checking…" : "Fixed it? Check again"}</button></div>`}
     <div class="row">
       <span>${dev ? `<button type="button" class="linklike plain" data-device="${esc(dev.id)}" translate="no">${esc(name(dev))} · ${esc(dev.ip)}</button>` : ""}</span>
       ${f.ignored

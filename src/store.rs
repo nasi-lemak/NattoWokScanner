@@ -997,6 +997,33 @@ impl Inventory {
         Some(k)
     }
 
+    /// A second look found this port closed: forgets it and records the
+    /// warnings that were about it as fixed.
+    pub fn port_closed(&mut self, id: &str, port: u16, at: DateTime<Utc>) {
+        if let Some(k) = self.devices.get_mut(id) {
+            k.snapshot.open_ports.retain(|p| p.port != port);
+        }
+        let Some(mut d) = self.last_report.as_ref().and_then(|r| r.devices.iter().find(|d| d.id == id)).cloned() else {
+            return;
+        };
+        self.decorate(&mut d);
+        let before = security::device_findings(&d);
+        d.open_ports.retain(|p| p.port != port);
+        let after = security::device_findings(&d);
+        if let Some(seen) = self.last_report.as_mut().and_then(|r| r.devices.iter_mut().find(|d| d.id == id)) {
+            seen.open_ports.retain(|p| p.port != port);
+            seen.findings = after.clone();
+        }
+        for f in before {
+            if f.severity >= crate::model::Severity::Low
+                && !self.ignored_findings.contains(&f.id)
+                && !after.iter().any(|a| a.id == f.id)
+            {
+                self.push_event(at, EventKind::FindingFixed, Some(id), format!("Fixed: {}", f.title));
+            }
+        }
+    }
+
     /// Removes a device and everything known about it. What it returns can
     /// be handed to [`Inventory::unforget`].
     pub fn forget(&mut self, id: &str) -> Option<Forgotten> {

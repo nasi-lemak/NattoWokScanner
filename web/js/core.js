@@ -334,6 +334,7 @@ async function refresh() {
   state.updatedAt = new Date();
   showOffline(false);
   render();
+  settleRecheck();
   schedulePoll();
 }
 
@@ -385,6 +386,11 @@ async function pollJobs() {
   Object.assign(state.data, jobs);
   state.etag = null; // no longer exactly what the server sent
   renderHeader(state.data);
+  // A first scan has nothing else to show yet: list devices as they answer.
+  if (!state.data.report) {
+    renderOverview(state.data);
+    renderDevices(null);
+  }
   schedulePoll();
 }
 

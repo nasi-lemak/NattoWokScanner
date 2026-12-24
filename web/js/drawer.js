@@ -73,7 +73,7 @@ function renderDrawer(d) {
     </div>
 
     ${exposed.length ? `<div class="section"><h3>Reachable from the internet</h3><ul class="ports">${exposed.map((m) => `<li><span class="mono">${m.external_port}</span><span>${esc(m.protocol)} → port ${m.internal_port}</span><span></span>${m.description ? `<span class="banner-text">Opened by "${esc(m.description)}"</span>` : ""}</li>`).join("")}</ul></div>` : ""}
-    ${issues.length ? `<div class="section"><h3>Security</h3>${issues.map((f) => findingCard(f, [])).join("")}</div>` : ""}
+    ${issues.length ? `<div class="section"><h3>Security</h3>${issues.map((f) => findingCard(f, [], d)).join("")}</div>` : ""}
 
     ${!d.is_self ? `<div class="section"><h3>When it's around</h3><p style="font-size:14px;margin:0 0 8px">${esc(presenceSummary(d))}</p>${presenceChart(d)}</div>` : ""}
 

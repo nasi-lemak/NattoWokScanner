@@ -142,6 +142,10 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Priority:** P1 · **Status:** partly (UX-03 and UX-21 done; UX-27 remains) · **Evidence:** UX-03, UX-27, UX-21
 - **Acceptance:** no "Looking good"/"nothing open" without the coverage behind it; privacy claims match what the app does.
 
+### B-037 Shorter paths: fix, confirm, find
+- **Priority:** P2 · **Status:** done · **Evidence:** UX-29 to UX-32
+- **Acceptance:** a fix can be confirmed from its warning; setup steps are done where they're listed; the first scan shows devices as they answer; the change history can be searched.
+
 ### B-040 History and incidents
 - **Priority:** P2 · **Status:** not started
 - **Acceptance:** latency, loss, DNS and speed history with 1h/24h/7d/30d views; monitoring gaps distinguished from outages; correlated incidents (many devices at once, DNS-only failures, evening congestion) with acknowledge and resolve.

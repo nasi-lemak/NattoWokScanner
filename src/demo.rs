@@ -76,8 +76,9 @@ pub fn seed(workspace: &crate::store::Workspace) -> anyhow::Result<()> {
 
 /// The next scan in the script, with a short, visible progress run so the
 /// progress bar and Stop button can be seen and tried.
-pub async fn scan(progress: Progress) -> ScanReport {
+pub async fn scan(progress: Progress, on_found: crate::scan::OnFound) -> ScanReport {
     let started_at = Utc::now();
+    let mut report = report(STEP.fetch_add(1, Ordering::SeqCst));
     for (i, phase) in [
         "Reading network settings",
         "Reading the neighbor table",
@@ -89,10 +90,19 @@ pub async fn scan(progress: Progress) -> ScanReport {
     .enumerate()
     {
         progress(phase, (i as f32 + 0.5) / 5.0);
+        // As in a real scan: addresses first, then makers, then names.
+        for d in &report.devices {
+            on_found(crate::scan::Found {
+                ip: d.ip,
+                name: (i >= 2).then(|| d.name.clone()),
+                vendor: d.vendor.clone().filter(|_| i >= 1),
+                router: d.is_gateway,
+                this_computer: d.is_self,
+            });
+        }
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
     progress("Done", 1.0);
-    let mut report = report(STEP.fetch_add(1, Ordering::SeqCst));
     report.started_at = started_at;
     report.finished_at = Utc::now();
     report

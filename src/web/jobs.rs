@@ -7,7 +7,9 @@ use super::*;
 pub(super) fn spawn_scan(state: Shared, automatic: bool) -> ApiResult<()> {
     let job = state.scan.clone();
     start_job(&job, move |run| async move {
-        let result = scan::run(&state.scan_opts, progress_into(state.scan.clone())).await;
+        let result =
+            scan::run_showing(&state.scan_opts, progress_into(state.scan.clone()), found_into(state.scan.clone()))
+                .await;
         let mut events = Vec::new();
         let error = match result {
             Ok(mut report) => match state.workspace.record_scan_with(&mut report, settings(&state).presence_policy()) {

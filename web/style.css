@@ -106,10 +106,18 @@ a { color: var(--accent); }
 .brand img { flex: none; }
 .brand > div { min-width: 0; }
 .brand h1 { display: block; margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Too narrow for the name next to four buttons: the icon is enough. */
-@media (max-width: 430px) { .brand > div { display: none; } }
 .brand .net { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-actions { display: flex; gap: 8px; align-items: center; }
+/* Too narrow for the name next to the buttons: the icon stands in for it, and
+   the network and its age get a line of their own. Settings has the theme. */
+@media (max-width: 480px) {
+  .topbar { flex-wrap: wrap; row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
+  .brand, .brand > div { display: contents; }
+  .brand img { margin-right: auto; }
+  .brand h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .brand .net { order: 3; flex: 1 0 100%; width: 0; }
+  #theme-btn { display: none; }
+}
 
 .btn {
   border: 1px solid var(--border); background: var(--surface); border-radius: 10px;
@@ -178,7 +186,18 @@ a.btn { display: inline-block; text-decoration: none; color: var(--text); }
 .guide-steps li.now .guide-mark { border-color: var(--accent); color: var(--accent); }
 .guide-steps li.done .guide-mark { background: var(--good); border-color: var(--good); color: var(--surface); }
 .guide-steps li.done strong { color: var(--muted); font-weight: 600; }
+.guide-steps .actions { margin-top: 4px; }
+.guide-more { margin: 4px 0 8px; }
+.guide-more summary { cursor: pointer; font-size: 14px; color: var(--muted); padding: 4px 0; }
 .guide-privacy { margin: 4px 0 0; }
+.found { margin: 0 0 16px; }
+.found-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 20px; }
+.found-list li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.found-list li > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.found-list .mono { color: var(--muted); font-size: 12px; }
+.finding-actions { margin: 10px 0 4px; }
+.more { text-align: center; margin: 16px 0; }
+#timeline-toolbar { margin-top: 16px; }
 
 /* Overview */
 .ov-next { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px 20px; border-radius: var(--radius); border: 1px solid var(--border); border-left: 6px solid var(--info); background: var(--surface); margin-bottom: 16px; }
@@ -339,7 +358,7 @@ textarea { min-height: 70px; resize: vertical; }
 .finding.high { border-left-color: var(--bad); }
 .finding.medium, .finding.low { border-left-color: var(--warn); }
 .finding.ignored { opacity: .55; }
-.finding h3 { margin: 0 0 4px; font-size: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.finding h3, .section .finding h3 { margin: 0 0 4px; font-size: 16px; color: var(--text); text-transform: none; letter-spacing: normal; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .finding p { margin: 6px 0; font-size: 14px; }
 .finding .fix { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
 .finding .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
@@ -370,7 +389,7 @@ textarea { min-height: 70px; resize: vertical; }
 .dns-table .bar { height: 8px; border-radius: 4px; background: var(--accent); min-width: 2px; }
 
 /* Timeline */
-.day { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.day { margin: 18px 0 6px; font-size: 13px; font-weight: 400; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .event { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .event .time { color: var(--muted); width: 72px; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .event .ev-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--muted); }
@@ -431,6 +450,8 @@ textarea { min-height: 70px; resize: vertical; }
 .review-card .name-input { margin: 2px 0 4px; }
 .rv-meta { margin: 0 0 4px; color: var(--muted); font-size: 14px; }
 .rv-kind { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 8px; }
+.review-card > div:last-child { flex: 1; min-width: 0; }
+.rv-kind select { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .rv-kind select, .kind-line select { padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 13px; }
 .kind-line { color: var(--muted); font-size: 14px; }
 .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -612,8 +633,8 @@ textarea { min-height: 70px; resize: vertical; }
 .tab-icon, .tab-short, .stat .short { display: none; }
 
 @media (max-width: 400px) {
-  /* Six tabs on narrow phones: smaller labels so neighbours don't touch. */
-  body .tabs button { font-size: 10px; letter-spacing: -.01em; padding-left: 0; padding-right: 0; }
+  /* Longer translations on narrow phones: neighbours don't touch. */
+  body .tabs button { padding-left: 0; padding-right: 0; }
 }
 @media (max-width: 640px) {
   /* Tabs become a bottom bar, within thumb reach, with every section visible. */
