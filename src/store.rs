@@ -837,8 +837,10 @@ impl Inventory {
         }
 
         if first_scan {
-            let msg =
-                format!("First scan: found {} devices. From now on you'll see what changes.", report.devices.len());
+            let msg = match report.devices.len() {
+                1 => "First scan: found 1 device. From now on you'll see what changes.".to_string(),
+                n => format!("First scan: found {n} devices. From now on you'll see what changes."),
+            };
             events.push(self.push_event(at, EventKind::Baseline, None, msg));
         }
 

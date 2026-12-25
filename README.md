@@ -53,7 +53,7 @@ NattoWok is a network scanner in the spirit of Fing. It's built around a differe
 
 ## Install
 
-You need [Rust](https://rustup.rs) (stable, 1.88 or newer).
+You need [Rust](https://rustup.rs) (stable, 1.89 or newer).
 
 ```sh
 git clone https://github.com/nasi-lemak/NattoWokScanner
@@ -78,9 +78,26 @@ scripts/build-deb.sh                      # dist/nattowok_<version>_amd64.deb (s
 sudo apt install ./dist/nattowok_*_amd64.deb
 ```
 
-`sudo apt remove nattowok` uninstalls it (your data folder is left alone). For 64-bit ARM pass `aarch64-unknown-linux-musl`, which needs a C compiler for that target.
+For 64-bit ARM pass `aarch64-unknown-linux-musl`, which needs a C compiler for that target.
 
 `cargo install --path . --no-default-features` builds without the features that use HTTPS (speed test, and vendor and flaw-list updates), if you want nothing internet-facing at all.
+
+### Updating and removing
+
+To update, install the new version the same way. Your devices, names and
+settings are kept. If NattoWok runs in the background, run
+`nattowok service install` again afterwards, so the new version takes over.
+
+To remove NattoWok completely, in this order:
+
+```sh
+nattowok service uninstall     # if you had it running in the background
+nattowok delete-data           # devices, history, settings, paired phones
+cargo uninstall nattowok       # or: sudo apt remove nattowok
+```
+
+Leave out `delete-data` to keep your data for later. Removing the program
+doesn't stop the background service, so do that first.
 
 ## Use
 
@@ -175,7 +192,7 @@ nattowok service test-notification
 nattowok service uninstall
 ```
 
-This installs a per-user service (a systemd user unit on Linux, a LaunchAgent on macOS, a log-on task on Windows) that runs the dashboard and scans on schedule. Opening `nattowok` afterwards just opens the running dashboard. The interval and notifications can also be changed in **Settings**. Notifications use what your OS already has: `notify-send` on Linux, Notification Center on macOS, toast notifications on Windows.
+This installs a per-user service (a systemd user unit on Linux, a LaunchAgent on macOS, a log-on task on Windows) that runs the dashboard and scans on schedule. On Windows it isn't reliable yet: by default Windows doesn't start such a task on battery power and stops it after 3 days. Opening `nattowok` afterwards just opens the running dashboard. The interval and notifications can also be changed in **Settings**. Notifications use what your OS already has: `notify-send` on Linux, Notification Center on macOS, toast notifications on Windows.
 
 ### Alerts on your phone
 

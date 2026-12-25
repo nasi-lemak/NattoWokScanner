@@ -143,9 +143,9 @@ pub(crate) fn print_exposure(paint: &Paint, report: &ScanReport) {
 pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event]) {
     let n = &report.network;
     println!(
-        "\n  {} {} devices on {} {}\n",
+        "\n  {} {} on {} {}\n",
         paint.bold("Found"),
-        report.devices.len(),
+        if report.devices.len() == 1 { "1 device".into() } else { format!("{} devices", report.devices.len()) },
         report.network_name.as_ref().map_or(n.scan_range.clone(), |name| format!("{name} ({})", n.scan_range)),
         paint.dim(&format!(
             "(took {:.1}s)",

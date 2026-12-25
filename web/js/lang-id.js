@@ -1543,6 +1543,7 @@ registerLanguage("id", {
   "{a} and {b} are separate devices again": "{a} dan {b} kembali menjadi perangkat terpisah",
   "Hardware addresses couldn't be read, so devices were matched by IP address only, nobody was counted as offline and no new devices were added.": "Alamat perangkat keras tidak bisa dibaca, jadi perangkat dicocokkan hanya berdasarkan alamat IP, tidak ada yang dianggap offline, dan tidak ada perangkat baru yang ditambahkan.",
   "This range isn't part of this computer's network, so the results weren't added to your device list.": "Rentang ini bukan bagian dari jaringan komputer ini, jadi hasilnya tidak ditambahkan ke daftar perangkat Anda.",
+  "First scan: found 1 device. From now on you'll see what changes.": "Pemindaian pertama: 1 perangkat ditemukan. Mulai sekarang Anda akan melihat apa yang berubah.",
   "First scan: found {n} devices. From now on you'll see what changes.": "Pemindaian pertama: {n} perangkat ditemukan. Mulai sekarang Anda akan melihat apa yang berubah.",
   "Fixed: {t_title}": "Diperbaiki: {t_title}",
   "New security issue: {t_title}": "Masalah keamanan baru: {t_title}",

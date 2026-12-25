@@ -43,6 +43,9 @@ change was checked, is in
 - With `--json`, commands print nothing but JSON, errors included.
 
 ### Fixed
+- After an update, `nattowok service install` now starts the new version. On Linux the old one carried on until the next log-in.
+- `nattowok scan` shows what it found even when it can't be saved, for example on a full disk.
+- Libraries with known vulnerabilities were updated.
 - The name field in a device's details can be typed in. It ignored every key, and Tab couldn't leave it.
 - A router that didn't answer the scan is no longer shown as working, and a scan where nothing else answered says so instead of "Nothing needs you right now".
 - "Not on a network" says so, with what to do.

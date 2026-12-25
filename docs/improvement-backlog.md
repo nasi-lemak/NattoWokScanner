@@ -192,3 +192,7 @@ Not started. Listed so they aren't forgotten; each needs its own design before c
 ### B-044 Health score rules and network names
 - **Priority:** P1 · **Status:** done · **Evidence:** [scoring.md](scoring.md), V-23, COR-12
 - **Acceptance:** the owner's eight scoring decisions each have a test; the score, its lines and what's left to do are the same in the dashboard, command line, JSON and Markdown; a network keeps its name.
+
+### B-045 Findings from the release assessment
+- **Priority:** P1 · **Status:** open · **Evidence:** [release-readiness.md](release-readiness.md), RR-01 to RR-18
+- **Acceptance:** no P1 left on a platform before it's released there; RR-04 done before any binary is handed out.

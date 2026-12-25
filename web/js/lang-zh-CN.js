@@ -1543,6 +1543,7 @@ registerLanguage("zh-CN", {
   "{a} and {b} are separate devices again": "{a} 和 {b} 重新成为两台独立的设备",
   "Hardware addresses couldn't be read, so devices were matched by IP address only, nobody was counted as offline and no new devices were added.": "无法读取硬件地址，因此只按 IP 地址匹配设备，没有设备被算作离线，也没有添加新设备。",
   "This range isn't part of this computer's network, so the results weren't added to your device list.": "这个范围不属于这台电脑所在的网络，所以结果没有加入你的设备列表。",
+  "First scan: found 1 device. From now on you'll see what changes.": "首次扫描：发现 1 台设备。从现在起，你会看到有哪些变化。",
   "First scan: found {n} devices. From now on you'll see what changes.": "首次扫描：发现 {n} 台设备。从现在起，你会看到有哪些变化。",
   "Fixed: {t_title}": "已修复：{t_title}",
   "New security issue: {t_title}": "新的安全问题：{t_title}",

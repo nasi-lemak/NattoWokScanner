@@ -1543,6 +1543,7 @@ registerLanguage("ms", {
   "{a} and {b} are separate devices again": "{a} dan {b} kini peranti berasingan semula",
   "Hardware addresses couldn't be read, so devices were matched by IP address only, nobody was counted as offline and no new devices were added.": "Alamat perkakasan tidak dapat dibaca, jadi peranti dipadankan mengikut alamat IP sahaja, tiada sesiapa dikira luar talian dan tiada peranti baharu ditambah.",
   "This range isn't part of this computer's network, so the results weren't added to your device list.": "Julat ini bukan sebahagian daripada rangkaian komputer ini, jadi hasilnya tidak ditambah ke senarai peranti anda.",
+  "First scan: found 1 device. From now on you'll see what changes.": "Imbasan pertama: 1 peranti ditemui. Mulai sekarang anda akan melihat apa yang berubah.",
   "First scan: found {n} devices. From now on you'll see what changes.": "Imbasan pertama: {n} peranti ditemui. Mulai sekarang anda akan melihat apa yang berubah.",
   "Fixed: {t_title}": "Dibaiki: {t_title}",
   "New security issue: {t_title}": "Isu keselamatan baharu: {t_title}",

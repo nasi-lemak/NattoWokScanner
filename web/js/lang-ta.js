@@ -1543,6 +1543,7 @@ registerLanguage("ta", {
   "{a} and {b} are separate devices again": "{a}, {b} மீண்டும் தனித்தனிச் சாதனங்கள்",
   "Hardware addresses couldn't be read, so devices were matched by IP address only, nobody was counted as offline and no new devices were added.": "வன்பொருள் முகவரிகளைப் படிக்க முடியவில்லை, எனவே சாதனங்கள் IP முகவரியால் மட்டுமே பொருத்தப்பட்டன; எதுவும் இணைப்பில் இல்லை எனக் கணக்கிடப்படவில்லை, புதிய சாதனங்கள் சேர்க்கப்படவில்லை.",
   "This range isn't part of this computer's network, so the results weren't added to your device list.": "இந்த வரம்பு இந்தக் கணினியின் வலையமைப்பின் பகுதி அல்ல, எனவே முடிவுகள் உங்கள் சாதனப் பட்டியலில் சேர்க்கப்படவில்லை.",
+  "First scan: found 1 device. From now on you'll see what changes.": "முதல் ஸ்கேன்: 1 சாதனம் கண்டறியப்பட்டது. இனி என்ன மாறுகிறது என்று பார்க்கலாம்.",
   "First scan: found {n} devices. From now on you'll see what changes.": "முதல் ஸ்கேன்: {n} சாதனங்கள் கண்டறியப்பட்டன. இனிமேல் என்ன மாறுகிறது என்பதைப் பார்ப்பீர்கள்.",
   "Fixed: {t_title}": "சரிசெய்யப்பட்டது: {t_title}",
   "New security issue: {t_title}": "புதிய பாதுகாப்புச் சிக்கல்: {t_title}",
