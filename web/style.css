@@ -830,3 +830,5 @@ button.person { font-family: inherit; }
 .score-hero:has(.score-how[open]) { align-items: flex-start; }
 .net-list form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .net-list form input { flex: 1 1 140px; min-width: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
+.has-stopped > :not(.stopped) { display: none !important; }
+.stopped { max-width: 460px; margin: 18vh auto 0; padding: 0 20px; text-align: center; outline: none; }

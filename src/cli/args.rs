@@ -318,6 +318,8 @@ pub(crate) enum Command {
         #[arg(long, value_parser = ["on", "off"])]
         daily: Option<String>,
     },
+    /// Show the licenses of NattoWok and the libraries built into it
+    Licenses,
     /// Show this computer's network settings
     Info {
         #[arg(long)]

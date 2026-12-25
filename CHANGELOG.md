@@ -16,6 +16,8 @@ change was checked, is in
 - **For scripts:** in JSON, `score_with_dismissed` is gone; `health_score` is that number now. `score_lines` and `outstanding` are new.
 
 ### Added
+- Quit NattoWok, in Settings: closing the page never stopped it, and opened from the app menu there was no other way.
+- `nattowok licenses`, also in Settings: the licenses of the libraries built in.
 - Names for your networks: in Settings, or `nattowok networks --name Home`. Without one, the Wi-Fi name is shown, also when you're on a cable.
 - An Overview tab, a Settings page and a short getting-started list.
 - "Check again" on each warning, to confirm a fix.

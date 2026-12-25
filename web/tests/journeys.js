@@ -478,6 +478,22 @@ const ok = (n, v, x = "") => {
   for (const t of ["devices", "security"]) {
     await p.click(`[data-tab=${t}]`);
   }
+  // Last, because it's the end of this copy of NattoWok.
+  const z = await open();
+  await z.click("#settings-btn");
+  await z.click("#quit");
+  ok("quitting asks first, Cancel focused", (await z.evaluate(() => document.activeElement.id)) === "ask-no");
+  await z.keyboard.press("Escape");
+  await w(z);
+  ok("Escape doesn't quit", (await (await fetch(U)).status) === 200);
+  await z.click("#quit");
+  await z.click("#ask-yes");
+  await w(z, 1500);
+  ok(
+    "the page says it stopped, and shows nothing old",
+    /NattoWok has stopped/.test(await txt(z, "body")) && !(await z.locator("header:visible, .device:visible, .ov-tile:visible").count()),
+  );
+  ok("it really stopped", await fetch(U).then(() => false, () => true));
   console.log("page errors", errs, "failed", bad);
   await b.close();
   process.exit(bad || errs.length ? 1 : 0);

@@ -1192,6 +1192,12 @@ async fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
+        Command::Licenses => {
+            use std::io::Write;
+            // Long, so often piped into a pager that's closed early.
+            let _ = std::io::stdout().write_all(nattowok::licenses::text().as_bytes());
+            Ok(())
+        }
         #[cfg(not(feature = "tls"))]
         Command::UpdateVendors => {
             bail!("this build of NattoWok can't download updates (built without the `tls` feature)")

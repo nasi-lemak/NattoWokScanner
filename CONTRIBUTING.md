@@ -46,6 +46,9 @@ Playwright, which is why it's separate.
 For dashboard changes, also try the change in a browser, at phone width
 too, with a keyboard, and in dark mode.
 
+After changing dependencies, run `python3 scripts/licenses.py`. It collects
+the licenses of everything built in; the checks fail if you forget.
+
 ## What a change should include
 
 - **Tests** for new behaviour and for fixed bugs. Rules about presence,
