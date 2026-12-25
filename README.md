@@ -13,7 +13,7 @@ NattoWok is a network scanner in the spirit of Fing. It's built around a differe
 |---|---|
 | "Unknown device" with no explanation | Every guess comes with its **reasons** ("Reports Apple model iPhone15,2", "Port 9100 is open (printing)") and a **confidence score**, so you can judge it yourself. |
 | Phones showing as "unknown vendor" and looking scary | Recognises **private (randomized) Wi-Fi addresses** and explains that this is a normal privacy feature of phones and laptops. |
-| Security warnings full of jargon | Each finding says **what it means and what to do**, in plain language. If something is intentional, **accept the risk**: it's listed as accepted, never as fixed, and the score shows what it would be with it. The score lists every point it took off, and says when something wasn't checked. |
+| Security warnings full of jargon | Each finding says **what it means and what to do**, in plain language. If something is intentional, **accept the risk**: it leaves your to-do list, but it's never called fixed and still counts in the health score. The score lists every point it took off ([how it works](docs/scoring.md)), and says when something wasn't checked. |
 | "The internet is slow" with no idea why | The **Internet doctor** tests each hop (this computer → Wi-Fi → router → internet provider → DNS), tells you **which one is the problem**, and benchmarks DNS servers to suggest a faster one. On Wi-Fi it reads signal strength and counts neighbouring networks on your channel, so it can say *"weak signal, move closer"* or *"crowded channel, switch to 11"* instead of just "Wi-Fi is bad". It also spots Wi-Fi sign-in pages, and scans flag Wi-Fi with no password or outdated (WEP/WPA1) security. |
 | Having to remember what changed | A **timeline** of devices joining, leaving, changing address, or opening new ports. Say which devices are yours, and anything new stands out. |
 | "Which box is this mystery device?" | Turn on **Live view** and unplug things one at a time. The moment a device stops answering, its row turns red and NattoWok asks *"Is that what you unplugged? Name it."* The name sticks when you plug it back in. |
@@ -53,7 +53,7 @@ NattoWok is a network scanner in the spirit of Fing. It's built around a differe
 
 ## Install
 
-You need [Rust](https://rustup.rs) (stable, 1.88 or newer).
+You need [Rust](https://rustup.rs) (stable, 1.89 or newer).
 
 ```sh
 git clone https://github.com/nasi-lemak/NattoWokScanner
@@ -78,9 +78,26 @@ scripts/build-deb.sh                      # dist/nattowok_<version>_amd64.deb (s
 sudo apt install ./dist/nattowok_*_amd64.deb
 ```
 
-`sudo apt remove nattowok` uninstalls it (your data folder is left alone). For 64-bit ARM pass `aarch64-unknown-linux-musl`, which needs a C compiler for that target.
+For 64-bit ARM pass `aarch64-unknown-linux-musl`, which needs a C compiler for that target.
 
 `cargo install --path . --no-default-features` builds without the features that use HTTPS (speed test, and vendor and flaw-list updates), if you want nothing internet-facing at all.
+
+### Updating and removing
+
+To update, install the new version the same way. Your devices, names and
+settings are kept. If NattoWok runs in the background, run
+`nattowok service install` again afterwards, so the new version takes over.
+
+To remove NattoWok completely, in this order:
+
+```sh
+nattowok service uninstall     # if you had it running in the background
+nattowok delete-data           # devices, history, settings, paired phones
+cargo uninstall nattowok       # or: sudo apt remove nattowok
+```
+
+Leave out `delete-data` to keep your data for later. Removing the program
+doesn't stop the background service, so do that first.
 
 ## Use
 
@@ -124,6 +141,7 @@ nattowok paired                     # paired phones (--remove ID, --all)
 nattowok pair                       # one more pairing code, e.g. for a dashboard on a computer without a screen
 nattowok forget --unseen-for 90     # clear out devices you never named that have been gone for 90 days
 nattowok networks                   # the networks NattoWok remembers
+nattowok networks --name Home       # name the one you're on
 nattowok info                       # this computer's network settings
 nattowok update-vendors             # fetch the latest manufacturer list from the IEEE
 nattowok update-flaws               # fetch CISA's latest list of actively exploited flaws
@@ -174,7 +192,7 @@ nattowok service test-notification
 nattowok service uninstall
 ```
 
-This installs a per-user service (a systemd user unit on Linux, a LaunchAgent on macOS, a log-on task on Windows) that runs the dashboard and scans on schedule. Opening `nattowok` afterwards just opens the running dashboard. The interval and notifications can also be changed in **Settings**. Notifications use what your OS already has: `notify-send` on Linux, Notification Center on macOS, toast notifications on Windows.
+This installs a per-user service (a systemd user unit on Linux, a LaunchAgent on macOS, a log-on task on Windows) that runs the dashboard and scans on schedule. On Windows it isn't reliable yet: by default Windows doesn't start such a task on battery power and stops it after 3 days. Opening `nattowok` afterwards just opens the running dashboard. The interval and notifications can also be changed in **Settings**. Notifications use what your OS already has: `notify-send` on Linux, Notification Center on macOS, toast notifications on Windows.
 
 ### Alerts on your phone
 

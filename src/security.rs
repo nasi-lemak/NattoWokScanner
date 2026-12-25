@@ -1,8 +1,11 @@
 //! Plain-language security advice. Each finding says what it means and what
 //! to do, and has a stable id so people can dismiss it.
 
+use std::collections::HashSet;
+
 use crate::model::{
-    Device, DeviceKind, Finding, FixTopic, NetworkInfo, PortMapping, Review, RouterExposure, ScanReport, Severity,
+    Device, DeviceKind, Finding, FixTopic, NetworkInfo, Outstanding, PortMapping, Review, RouterExposure, ScanReport,
+    ScoreKind, ScoreLine, Severity, Uncounted,
 };
 use crate::wifi::{SecurityRisk, WifiInfo};
 
@@ -268,13 +271,13 @@ pub fn network_findings(
         })
         .count();
     if !gadgets.is_empty() && computers > 0 {
-        let risky = gadgets.iter().any(|g| g.findings.iter().any(|f| f.severity >= Severity::Low));
         let names: Vec<&str> = gadgets.iter().take(3).map(|g| g.display_name()).collect();
         let more = if gadgets.len() > 3 { format!(" and {} more", gadgets.len() - 3) } else { String::new() };
         out.push(
             finding(
                 "iot-mixed".into(),
-                if risky { Severity::Medium } else { Severity::Low },
+                // A gadget's own warnings count for themselves.
+                Severity::Low,
                 format!(
                     "{} smart-home gadget{} share{} your network with your computers",
                     gadgets.len(),
@@ -322,6 +325,10 @@ fn exposure_risk(port: u16) -> (Severity, &'static str) {
     }
 }
 
+fn exposed_id(m: &PortMapping) -> String {
+    format!("exposed-{}-{}", m.protocol.to_lowercase(), m.external_port)
+}
+
 fn mapping_finding(m: &PortMapping, devices: &[Device], shared_address: bool) -> Finding {
     let device = m.internal_ip.and_then(|ip| devices.iter().find(|d| d.ip == ip));
     let who = device.map_or_else(
@@ -329,8 +336,9 @@ fn mapping_finding(m: &PortMapping, devices: &[Device], shared_address: bool) ->
         |d| d.display_name().to_string(),
     );
     let (mut severity, what) = exposure_risk(m.internal_port);
-    // Unknown devices opening unknown ports deserve a closer look.
-    if severity == Severity::Low && device.is_none_or(|d| !d.trusted) {
+    // Whose device it is doesn't change how risky the opening is. Not being
+    // able to tell which device it leads to does.
+    if severity == Severity::Low && device.is_none() {
         severity = Severity::Medium;
     }
     let mut explanation = format!(
@@ -354,7 +362,7 @@ fn mapping_finding(m: &PortMapping, devices: &[Device], shared_address: bool) ->
         "If you don't know why this is open, turn off UPnP in your router's settings (often under Advanced or NAT) and restart the device. If you need remote access, a VPN (such as your router's built-in one or Tailscale) is much safer than an open port."
     };
     Finding {
-        id: format!("exposed-{}-{}", m.protocol.to_lowercase(), m.external_port),
+        id: exposed_id(m),
         severity,
         title: format!("{who} is reachable from the internet on port {}", m.external_port),
         explanation,
@@ -397,21 +405,99 @@ pub fn exposure_findings(exp: &RouterExposure, devices: &[Device]) -> Vec<Findin
     exp.mappings.iter().filter(|m| m.enabled).map(|m| mapping_finding(m, devices, exp.shared_address)).collect()
 }
 
-/// 100 minus penalties for the findings people haven't accepted.
-pub fn health_score<'a>(findings: impl Iterator<Item = &'a Finding>) -> u8 {
-    score_of(findings.filter(|f| !f.ignored))
+/// Points off for each connected device the owner said they don't recognise,
+/// and the most they take off together.
+const UNRECOGNISED_POINTS: u32 = 8;
+const UNRECOGNISED_MOST: u32 = 24;
+
+/// What a warning is about underneath, so one problem that shows up in two
+/// warnings is subtracted once: a service open on a device is the same
+/// service when the router also opens it to the internet.
+fn problem_of(f: &Finding, report: &ScanReport) -> String {
+    let service = |target: &str, port: u16| format!("service:{target}:{port}");
+    if let Some((port, device)) = port_of(&f.id) {
+        return service(device, port);
+    }
+    if let Some(device) = f.id.strip_prefix("router-http:") {
+        return service(device, 80);
+    }
+    // One router address used by several devices is one impersonation.
+    if f.id.starts_with("arp-spoof:") {
+        return "arp-spoof".into();
+    }
+    let mapping = report.exposure.iter().flat_map(|e| &e.mappings).find(|m| m.enabled && exposed_id(m) == f.id);
+    if let Some(m) = mapping {
+        let target = f.device_id.clone().or_else(|| m.internal_ip.map(|ip| ip.to_string()));
+        if let Some(target) = target {
+            return service(&target, m.internal_port);
+        }
+    }
+    f.id.clone()
 }
 
-fn score_of<'a>(findings: impl Iterator<Item = &'a Finding>) -> u8 {
-    let penalty: u32 = findings.map(|f| f.severity.penalty()).sum();
-    100u32.saturating_sub(penalty) as u8
+/// Everything the score takes into account. Rules: docs/scoring.md.
+/// `offline` holds known devices that aren't in this report.
+fn score_lines(report: &ScanReport, offline: &[Device]) -> Vec<ScoreLine> {
+    let mut lines = Vec::new();
+    let mut warnings: Vec<&Finding> = report.all_findings().filter(|f| f.severity.penalty() > 0).collect();
+    warnings.sort_by_key(|f| std::cmp::Reverse(f.severity));
+    let (mut listed, mut counted) = (HashSet::new(), HashSet::new());
+    for f in warnings {
+        if !listed.insert(&f.id) {
+            continue;
+        }
+        let first = counted.insert(problem_of(f, report));
+        lines.push(ScoreLine {
+            kind: ScoreKind::Warning,
+            title: f.title.clone(),
+            points: if first { f.severity.penalty() } else { 0 },
+            accepted: f.ignored,
+            uncounted: (!first).then_some(Uncounted::SameProblem),
+            finding_id: Some(f.id.clone()),
+            device_id: f.device_id.clone(),
+        });
+    }
+    let mut left = UNRECOGNISED_MOST;
+    let mut seen = HashSet::new();
+    for d in report.devices.iter().chain(offline) {
+        if d.review() != Review::Unrecognised || !seen.insert(&d.id) {
+            continue;
+        }
+        let points = if d.online { UNRECOGNISED_POINTS.min(left) } else { 0 };
+        left -= points;
+        lines.push(ScoreLine {
+            kind: ScoreKind::UnrecognisedDevice,
+            title: d.display_name().to_string(),
+            points,
+            accepted: false,
+            uncounted: match (d.online, points) {
+                (false, _) => Some(Uncounted::Offline),
+                (true, 0) => Some(Uncounted::DeviceLimit),
+                _ => None,
+            },
+            finding_id: None,
+            device_id: Some(d.id.clone()),
+        });
+    }
+    lines.sort_by_key(|l| std::cmp::Reverse(l.points));
+    lines
 }
 
-/// Fills in the score, and what it leaves out: accepted warnings, and
-/// things this scan didn't check (which look just like having no problems).
-pub fn rate(report: &mut ScanReport) {
-    report.health_score = health_score(report.all_findings());
-    report.score_with_dismissed = score_of(report.all_findings());
+/// Fills in how healthy the network is, what's waiting for the owner, and
+/// what this scan didn't check (which looks just like having no problems).
+pub fn rate(report: &mut ScanReport, offline: &[Device]) {
+    report.score_lines = score_lines(report, offline);
+    let off: u32 = report.score_lines.iter().map(|l| l.points).sum();
+    report.health_score = 100u32.saturating_sub(off) as u8;
+    let open = |s: Severity| report.all_findings().filter(|f| !f.ignored && f.severity == s).count();
+    let devices = |r: Review| report.devices.iter().filter(|d| d.online && d.review() == r).count();
+    report.outstanding = Outstanding {
+        high: open(Severity::High),
+        medium: open(Severity::Medium),
+        low: open(Severity::Low),
+        unrecognised: devices(Review::Unrecognised),
+        to_review: devices(Review::ToReview),
+    };
     let mut gaps = Vec::new();
     if !report.scope.ports {
         gaps.push("Open ports weren't checked in this scan.");
@@ -455,16 +541,154 @@ mod tests {
 
     #[test]
     fn the_page_explains_the_same_score() {
-        // The dashboard lists what each warning takes off.
+        // The dashboard shows the server's lines, and says the rules in words.
+        let page = include_str!("../web/js/security.js");
         let p = |s: Severity| s.penalty();
-        let want = format!(
-            "const PENALTY = {{ high: {}, medium: {}, low: {}, info: {} }};",
-            p(Severity::High),
-            p(Severity::Medium),
-            p(Severity::Low),
-            p(Severity::Info)
+        for want in [
+            format!(
+                "{} for a high risk, {} for a medium one, {} for a low one",
+                p(Severity::High),
+                p(Severity::Medium),
+                p(Severity::Low)
+            ),
+            format!("takes off {UNRECOGNISED_POINTS}, up to {UNRECOGNISED_MOST} together"),
+            format!("unrecognised devices take off {UNRECOGNISED_MOST} at most"),
+        ] {
+            assert!(page.contains(&want), "web/js/security.js should have: {want}");
+        }
+    }
+
+    fn scored(devices: Vec<Device>, exposure: Option<RouterExposure>) -> ScanReport {
+        let mut r = crate::demo::report(0);
+        r.devices = devices;
+        for d in &mut r.devices {
+            d.online = true;
+            d.findings = device_findings(d);
+        }
+        r.findings = exposure.iter().flat_map(|e| exposure_findings(e, &r.devices)).collect();
+        r.exposure = exposure;
+        rate(&mut r, &[]);
+        r
+    }
+
+    fn unknown(ip: u8) -> Device {
+        let mut d = dev(ip, &format!("00:00:00:00:00:{ip}"));
+        d.tags = vec![crate::model::UNRECOGNISED.into()];
+        d
+    }
+
+    #[test]
+    fn only_devices_said_to_be_unknown_take_points_off() {
+        let ids = |r: &ScanReport| r.score_lines.iter().map(|l| (l.points, l.uncounted)).collect::<Vec<_>>();
+        // New, unreviewed: nothing, however many.
+        let mut fresh: Vec<Device> = (20..30).map(|n| dev(n, &format!("00:00:00:00:00:{n}"))).collect();
+        fresh.iter_mut().for_each(|d| d.is_new = true);
+        let r = scored(fresh, None);
+        assert_eq!((r.health_score, r.outstanding.to_review), (100, 10));
+        assert!(r.score_lines.is_empty());
+
+        let r = scored(vec![unknown(20), unknown(21)], None);
+        assert_eq!((r.health_score, r.outstanding.unrecognised), (84, 2));
+        // 24 at most for all of them, and every one is still listed.
+        let r = scored((20..25).map(unknown).collect(), None);
+        assert_eq!((r.health_score, r.outstanding.unrecognised), (76, 5));
+        let limit = Some(Uncounted::DeviceLimit);
+        assert_eq!(ids(&r), [(8, None), (8, None), (8, None), (0, limit), (0, limit)]);
+
+        // Offline: listed, not subtracted, and nothing to do about it now.
+        let mut r = scored(vec![unknown(20)], None);
+        let mut gone = unknown(21);
+        gone.online = false;
+        rate(&mut r, &[gone]);
+        assert_eq!((r.health_score, r.outstanding.unrecognised), (92, 1));
+        assert_eq!(ids(&r), [(8, None), (0, Some(Uncounted::Offline))]);
+        // Marked as yours instead: back to 100.
+        let mut mine = unknown(20);
+        mine.trusted = true;
+        assert_eq!(scored(vec![mine], None).health_score, 100);
+    }
+
+    #[test]
+    fn warnings_on_an_unknown_device_count_besides_it() {
+        let mut d = unknown(20);
+        d.open_ports.push(port(23));
+        let r = scored(vec![d], None);
+        assert_eq!(r.health_score, 100 - 20 - 8, "two facts: Telnet, and nobody knows it");
+    }
+
+    #[test]
+    fn one_problem_is_subtracted_once() {
+        let open = |external: u16, internal: u16, ip: u8, protocol: &str| PortMapping {
+            external_port: external,
+            protocol: protocol.into(),
+            internal_ip: Some(Ipv4Addr::new(192, 168, 1, ip)),
+            internal_port: internal,
+            description: None,
+            remote_host: None,
+            enabled: true,
+            lease_seconds: None,
+        };
+        let exposed = |mappings| Some(RouterExposure { external_ip: None, shared_address: false, mappings });
+        let mut cam = dev(20, "00:00:00:00:00:20");
+        cam.open_ports.push(port(23));
+        // Telnet, and Telnet opened to the internet twice: one Telnet.
+        let r = scored(vec![cam.clone()], exposed(vec![open(23, 23, 20, "TCP"), open(2323, 23, 20, "TCP")]));
+        assert_eq!(r.health_score, 80, "{:#?}", r.score_lines);
+        assert_eq!(r.outstanding.high, 3, "each still needs doing");
+        assert_eq!(r.score_lines.iter().filter(|l| l.uncounted == Some(Uncounted::SameProblem)).count(), 2);
+        // The most serious one counts, whichever that is: FTP is medium
+        // inside the network, high from the internet.
+        let mut nas = dev(21, "00:00:00:00:00:21");
+        nas.open_ports.push(port(21));
+        assert_eq!(scored(vec![nas.clone()], None).health_score, 92);
+        assert_eq!(scored(vec![nas], exposed(vec![open(21, 21, 21, "TCP")])).health_score, 80);
+        // Another service, or the same one elsewhere, is another problem.
+        let r = scored(
+            vec![cam, dev(22, "00:00:00:00:00:22")],
+            exposed(vec![open(80, 80, 20, "TCP"), open(81, 80, 22, "TCP")]),
         );
-        assert!(include_str!("../web/js/security.js").contains(&want), "web/js/security.js should have: {want}");
+        assert_eq!(r.health_score, 100 - 20 - 8 - 8);
+    }
+
+    #[test]
+    fn not_being_reviewed_doesnt_raise_a_risk() {
+        let m = PortMapping {
+            external_port: 40000,
+            protocol: "TCP".into(),
+            internal_ip: Some(Ipv4Addr::new(192, 168, 1, 20)),
+            internal_port: 40000,
+            description: None,
+            remote_host: None,
+            enabled: true,
+            lease_seconds: None,
+        };
+        let mut mine = dev(20, "00:00:00:00:00:20");
+        mine.trusted = true;
+        for d in [mine, dev(20, "00:00:00:00:00:20"), unknown(20)] {
+            assert_eq!(mapping_finding(&m, &[d], false).severity, Severity::Low);
+        }
+        assert_eq!(mapping_finding(&m, &[], false).severity, Severity::Medium, "leads to who knows what");
+    }
+
+    #[test]
+    fn accepting_a_risk_changes_the_list_not_the_health() {
+        let mut cam = dev(20, "00:00:00:00:00:20");
+        cam.open_ports.push(port(23));
+        let mut r = scored(vec![cam], None);
+        assert_eq!((r.health_score, r.outstanding.high), (80, 1));
+        r.devices[0].findings[0].ignored = true;
+        rate(&mut r, &[]);
+        assert_eq!((r.health_score, r.outstanding), (80, Outstanding { to_review: 1, ..Default::default() }));
+        assert!(r.score_lines[0].accepted);
+        // No ceiling and no floor but 0.
+        let many: Vec<Device> = (20..30)
+            .map(|n| {
+                let mut d = dev(n, &format!("00:00:00:00:00:{n}"));
+                d.open_ports.push(port(23));
+                d
+            })
+            .collect();
+        assert_eq!(scored(many, None).health_score, 0);
     }
 
     #[test]
@@ -591,16 +815,8 @@ mod tests {
         cam.open_ports.push(OpenPort { port: 23, service: String::new(), banner: None });
         cam.findings = device_findings(&cam);
         let f = network_findings(&info, &[me, cam.clone()], None, None, None);
-        assert_eq!(f.iter().find(|f| f.id == "iot-mixed").unwrap().severity, Severity::Medium);
+        assert_eq!(f.iter().find(|f| f.id == "iot-mixed").unwrap().severity, Severity::Low, "Telnet counts for itself");
         assert!(!network_findings(&info, &[cam], None, None, None).iter().any(|f| f.id == "iot-mixed"));
-    }
-
-    #[test]
-    fn score_ignores_dismissed() {
-        let mut f = finding("x".into(), Severity::High, "t".into(), "", "", None);
-        assert_eq!(health_score([f.clone()].iter()), 80);
-        f.ignored = true;
-        assert_eq!(health_score([f].iter()), 100);
     }
 
     #[test]

@@ -152,7 +152,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 
 ### B-039 UX review of every screen
 - **Priority:** P1 · **Status:** done · **Evidence:** [ux-review.md](ux-review.md), R-01 to R-38 and V-01 to V-25
-- **Acceptance:** one definition per device state, used everywhere; accepted is never shown as fixed; the main journeys work on a phone and by keyboard. Open: two proposals that would change what the score means need the owner's decision.
+- **Acceptance:** one definition per device state, used everywhere; accepted is never shown as fixed; the main journeys work on a phone and by keyboard. The two open proposals about the score were decided; see B-044.
 
 ### B-040 History and incidents
 - **Priority:** P2 · **Status:** not started
@@ -188,3 +188,11 @@ Not started. Listed so they aren't forgotten; each needs its own design before c
 | B-066 | Agents and multi-site | After the core is reliable |
 | B-067 | Home Assistant / MQTT | Opt-in, redacted |
 | B-068 | Versioned API with OpenAPI | After the API settles |
+
+### B-044 Health score rules and network names
+- **Priority:** P1 · **Status:** done · **Evidence:** [scoring.md](scoring.md), V-23, COR-12
+- **Acceptance:** the owner's eight scoring decisions each have a test; the score, its lines and what's left to do are the same in the dashboard, command line, JSON and Markdown; a network keeps its name.
+
+### B-045 Findings from the release assessment
+- **Priority:** P1 · **Status:** open · **Evidence:** [release-readiness.md](release-readiness.md), RR-01 to RR-18
+- **Acceptance:** no P1 left on a platform before it's released there; RR-04 done before any binary is handed out.

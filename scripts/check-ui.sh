@@ -9,10 +9,14 @@ pids=""
 trap 'kill $pids 2>/dev/null || true' EXIT INT TERM
 port=${PORT:-7981}
 # The checks change things, so each has a demo of its own.
-for x in 0 1; do
+for x in 0 1 2; do
     target/debug/nattowok demo --no-open --listen 127.0.0.1:$((port + x)) >/dev/null &
     pids="$pids $!"
 done
 sleep 2
-node web/tests/journeys.js "$port"
-node web/tests/review.js "$((port + 1))"
+node web/tests/journeys.js "$port" & a=$!
+node web/tests/review.js "$((port + 1))" & b=$!
+node web/tests/score.js "$((port + 2))" & c=$!
+failed=0
+for t in $a $b $c; do wait "$t" || failed=1; done
+exit $failed

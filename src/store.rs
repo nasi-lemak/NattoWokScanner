@@ -203,6 +203,13 @@ pub struct Inventory {
     pub online: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_report: Option<ScanReport>,
+    /// What the owner calls this network. Not carried over when the router
+    /// changes: something impersonating the router mustn't get the name too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The Wi-Fi name it was last scanned over, kept for scans by cable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssid: Option<String>,
     /// Set when this network's router replaced one seen before on the same
     /// network (same address range, same devices): MAC of the old router.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -230,6 +237,9 @@ pub struct Inventory {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub known_findings: BTreeMap<String, DateTime<Utc>>,
 }
+
+/// Longest name a network can have, in characters.
+const MAX_NETWORK_NAME: usize = 60;
 
 /// Shown when a scan of another network wasn't saved.
 pub const OTHER_NETWORK_NOTE: &str =
@@ -366,6 +376,10 @@ pub(crate) struct LastNetwork {
 #[derive(Serialize, Clone, Debug)]
 pub struct NetworkSummary {
     pub key: String,
+    /// The owner's name for it, or else its Wi-Fi name.
+    pub name: Option<String>,
+    /// The owner chose the name.
+    pub named: bool,
     pub scan_range: String,
     pub gateway: Option<Ipv4Addr>,
     pub devices: usize,
@@ -498,6 +512,15 @@ impl Workspace {
         previous.last_report.as_ref().and_then(|r| r.devices.iter().find(|d| d.is_gateway)).and_then(|d| d.mac.clone())
     }
 
+    /// Names a remembered network. `key` must be one of [`Workspace::networks`].
+    pub fn rename_network(&self, key: &str, name: &str) -> Result<Option<Inventory>> {
+        // Compared with what's there, so a made-up key can't point elsewhere.
+        if !self.networks("").iter().any(|n| n.key == key) {
+            return Ok(None);
+        }
+        Ok(Some(self.update(key, |inv| inv.set_name(name))?.0))
+    }
+
     pub fn networks(&self, current: &str) -> Vec<NetworkSummary> {
         let Ok(entries) = std::fs::read_dir(self.root.join("networks")) else {
             return Vec::new();
@@ -510,6 +533,8 @@ impl Workspace {
                 let report = inv.last_report.as_ref();
                 Some(NetworkSummary {
                     current: key == current,
+                    name: inv.network_name().map(str::to_string),
+                    named: inv.name.is_some(),
                     scan_range: report.map(|r| r.network.scan_range.clone()).unwrap_or_default(),
                     gateway: report.and_then(|r| r.network.gateway),
                     devices: inv.devices.len(),
@@ -812,8 +837,10 @@ impl Inventory {
         }
 
         if first_scan {
-            let msg =
-                format!("First scan: found {} devices. From now on you'll see what changes.", report.devices.len());
+            let msg = match report.devices.len() {
+                1 => "First scan: found 1 device. From now on you'll see what changes.".to_string(),
+                n => format!("First scan: found {n} devices. From now on you'll see what changes."),
+            };
             events.push(self.push_event(at, EventKind::Baseline, None, msg));
         }
 
@@ -849,8 +876,7 @@ impl Inventory {
             .iter()
             .flat_map(|r| r.all_findings())
             .filter(|f| {
-                !f.ignored
-                    && f.severity >= crate::model::Severity::Low
+                f.severity >= crate::model::Severity::Low
                     && !now_seen.contains(&f.id)
                     && !(f.id.starts_with("flaw") && flawed.contains(&f.device_id))
                     && finding_checked(&f.id, report, &here, f.device_id.as_deref())
@@ -872,6 +898,9 @@ impl Inventory {
         for (old, new) in renamed {
             self.ignored_findings.remove(&old);
             self.ignored_findings.insert(new);
+        }
+        if let Some(ssid) = report.wifi.as_ref().and_then(|w| w.ssid.clone()).filter(|s| !s.trim().is_empty()) {
+            self.ssid = Some(ssid);
         }
         self.mark_ignored(report);
         report.router_guide = report.devices.iter().find(|d| d.is_gateway).map(crate::routers::guide);
@@ -910,7 +939,44 @@ impl Inventory {
             f.ignored = self.ignored_findings.contains(&f.id)
                 || crate::flaws::old_id(&f.id).is_some_and(|old| self.ignored_findings.contains(&old));
         }
-        security::rate(report);
+        // A device that's switched off takes its warnings with it. That's not
+        // the same as fixing them, so say so next to the score.
+        let offline: Vec<Device> = self
+            .devices
+            .values()
+            .filter(|k| !report.devices.iter().any(|d| d.id == k.id))
+            .map(|k| {
+                let mut d = k.snapshot.clone();
+                d.online = false;
+                self.decorate(&mut d);
+                d
+            })
+            .collect();
+        security::rate(report, &offline);
+        let away = offline
+            .iter()
+            .filter(|d| d.last_seen.is_some_and(|t| report.finished_at - t < chrono::Duration::days(30)))
+            .filter(|d| security::device_findings(d).iter().any(|f| f.severity > crate::model::Severity::Info))
+            .count();
+        match away {
+            0 => {}
+            1 => report.score_gaps.push("1 device that had warnings is offline, so they aren't counted.".into()),
+            n => report.score_gaps.push(format!("{n} devices that had warnings are offline, so those aren't counted.")),
+        }
+        report.network_name = self.network_name().map(str::to_string);
+    }
+
+    /// What the owner calls this network, or else the Wi-Fi name it was last
+    /// scanned over.
+    pub fn network_name(&self) -> Option<&str> {
+        let last = || self.last_report.as_ref()?.wifi.as_ref()?.ssid.as_deref();
+        self.name.as_deref().or(self.ssid.as_deref()).or_else(last).filter(|n| !n.trim().is_empty())
+    }
+
+    /// Names this network. An empty name goes back to the Wi-Fi name.
+    pub fn set_name(&mut self, name: &str) {
+        let name = crate::untrusted::clean(name.trim(), MAX_NETWORK_NAME);
+        self.name = (!name.is_empty()).then_some(name);
     }
 
     /// The last report with current labels, plus known devices that are offline.
@@ -982,23 +1048,6 @@ impl Inventory {
         offline.sort_by_key(|d| std::cmp::Reverse(d.last_seen));
         report.devices.extend(offline);
         let since = report.finished_at - chrono::Duration::days(PRESENCE_DAYS + 1);
-        // A device that's switched off takes its warnings with it. That's not
-        // the same as fixing them, so say so next to the score.
-        let away = report
-            .devices
-            .iter()
-            .filter(|d| !d.online && d.last_seen.is_some_and(|t| report.finished_at - t < chrono::Duration::days(30)))
-            .filter(|d| {
-                security::device_findings(d)
-                    .iter()
-                    .any(|f| f.severity > crate::model::Severity::Info && !self.ignored_findings.contains(&f.id))
-            })
-            .count();
-        match away {
-            0 => {}
-            1 => report.score_gaps.push("1 device that had warnings is offline, so they aren't counted.".into()),
-            n => report.score_gaps.push(format!("{n} devices that had warnings are offline, so those aren't counted.")),
-        }
         for d in &mut report.devices {
             d.review = Some(d.review());
             d.presence = self
@@ -1089,10 +1138,7 @@ impl Inventory {
             seen.findings = after.clone();
         }
         for f in before {
-            if f.severity >= crate::model::Severity::Low
-                && !self.ignored_findings.contains(&f.id)
-                && !after.iter().any(|a| a.id == f.id)
-            {
+            if f.severity >= crate::model::Severity::Low && !after.iter().any(|a| a.id == f.id) {
                 self.push_event(at, EventKind::FindingFixed, Some(id), format!("Fixed: {}", f.title));
             }
         }
@@ -1517,7 +1563,9 @@ mod tests {
             devices,
             findings: vec![],
             health_score: 100,
-            score_with_dismissed: 100,
+            score_lines: Vec::new(),
+            outstanding: Default::default(),
+            network_name: None,
             score_gaps: Vec::new(),
             notes: vec![],
             exposure: None,
@@ -1668,7 +1716,7 @@ mod tests {
 
         inv.ignored_findings.insert(r.devices[0].findings[0].id.clone());
         let view = inv.current_view().unwrap();
-        assert_eq!(view.health_score, 100);
+        assert_eq!(view.health_score, r.health_score, "accepting isn't fixing");
     }
 
     #[test]
@@ -1848,15 +1896,94 @@ mod tests {
         assert_eq!(inv.current_view().unwrap().health_score, 80);
         inv.apply_scan_with(&mut report(vec![other], 1), eager);
         let view = inv.current_view().unwrap();
-        assert_eq!(view.health_score, 100, "the arithmetic is unchanged");
+        assert_eq!(view.health_score, 100);
         assert!(
             view.score_gaps.iter().any(|g| g.contains("1 device that had warnings is offline")),
             "{:?}",
             view.score_gaps
         );
-        // An accepted warning was never counted, so its absence changes nothing.
+        // Accepted or not, its absence is why the score went up.
         inv.ignored_findings.insert(format!("port-23:{}", cam.id));
-        assert!(inv.current_view().unwrap().score_gaps.iter().all(|g| !g.contains("offline")));
+        assert!(inv.current_view().unwrap().score_gaps.iter().any(|g| g.contains("offline")));
+    }
+
+    #[test]
+    fn an_unrecognised_device_counts_only_while_connected() {
+        let mut inv = Inventory::default();
+        let (a, b) = (dev(9, "00:00:00:00:00:09"), dev(2, "00:00:00:00:00:02"));
+        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0, forget_after_days: 0 };
+        inv.apply_scan_with(&mut report(vec![a.clone(), b.clone()], 0), eager);
+        assert_eq!(inv.current_view().unwrap().health_score, 100, "not reviewed yet");
+        let unknown = DeviceUpdate { tags: Some(vec![UNRECOGNISED.into()]), ..Default::default() };
+        inv.update(&a.id, unknown);
+        assert_eq!(inv.current_view().unwrap().health_score, 92);
+
+        let mut scan = report(vec![b.clone()], 1);
+        inv.apply_scan_with(&mut scan, eager);
+        let view = inv.current_view().unwrap();
+        // What the command line prints and what the page shows are the same.
+        assert_eq!((scan.health_score, &scan.score_lines), (view.health_score, &view.score_lines));
+        assert_eq!((scan.outstanding, &scan.score_gaps), (view.outstanding, &view.score_gaps));
+        assert_eq!((view.health_score, view.outstanding.unrecognised), (100, 0));
+        assert_eq!(view.score_lines[0].uncounted, Some(crate::model::Uncounted::Offline));
+        let gone = view.devices.iter().find(|d| d.id == a.id).unwrap();
+        assert_eq!((gone.online, gone.review), (false, Some(crate::model::Review::Unrecognised)));
+        // Its history stays, even when tidying up, and it counts again later.
+        let years = Utc::now() + chrono::Duration::days(2000);
+        assert!(inv.long_gone(90, years).iter().all(|k| k.id != a.id));
+        inv.apply_scan_with(&mut report(vec![a, b], 2), eager);
+        assert_eq!(inv.current_view().unwrap().health_score, 92);
+    }
+
+    #[test]
+    fn networks_keep_their_names() {
+        let root = std::env::temp_dir().join(format!("nattowok-netname-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let ws = Workspace::new(root.clone());
+        let scan = |ssid: Option<&str>, minute: u32| {
+            let mut gw = dev(1, "00:00:00:00:00:01");
+            gw.is_gateway = true;
+            let mut r = report(vec![gw], minute);
+            r.wifi = ssid.map(|s| crate::wifi::WifiInfo { ssid: Some(s.into()), ..Default::default() });
+            r
+        };
+        let mut r = scan(Some("TP-LINK_5G"), 0);
+        let (key, ..) = ws.record_scan(&mut r).unwrap();
+        assert_eq!(r.network_name.as_deref(), Some("TP-LINK_5G"));
+        // By cable there's no Wi-Fi name to read; the last one is kept.
+        let mut r = scan(None, 1);
+        ws.record_scan(&mut r).unwrap();
+        assert_eq!(r.network_name.as_deref(), Some("TP-LINK_5G"));
+        // A chosen name wins, survives scans, and is seen from elsewhere.
+        ws.rename_network(&key, "  Mum's\u{202e} house ").unwrap().unwrap();
+        let mut r = scan(Some("Renamed"), 2);
+        let (_, inv, _) = ws.record_scan(&mut r).unwrap();
+        assert_eq!(r.network_name.as_deref(), Some("Mum's house"));
+        assert_eq!(inv.current_view().unwrap().network_name, r.network_name);
+        let listed = &ws.networks("somewhere-else")[0];
+        assert_eq!((listed.name.as_deref(), listed.named), (Some("Mum's house"), true));
+        // It isn't part of the anonymised export.
+        assert!(!crate::report::to_anonymised_json(&inv.current_view().unwrap()).contains("house"));
+        assert!(crate::report::to_markdown(&r).contains("Mum's house"));
+        let inv = ws.rename_network(&key, "").unwrap().unwrap();
+        assert_eq!(inv.network_name(), Some("Renamed"));
+        assert_eq!(inv.last_report.as_ref().unwrap().devices.len(), 1, "renaming changes nothing else");
+        // Files from before names and score lines existed still open.
+        let path = Inventory::path(&ws.dir(&key));
+        let mut old: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("ssid");
+        let r = old["last_report"].as_object_mut().unwrap();
+        for field in ["score_lines", "outstanding", "network_name"] {
+            r.remove(field);
+        }
+        r.insert("score_with_dismissed".into(), 61.into());
+        std::fs::write(&path, old.to_string()).unwrap();
+        let inv = Inventory::load(&ws.dir(&key)).unwrap();
+        assert_eq!(inv.current_view().unwrap().network_name.as_deref(), Some("Renamed"));
+        for bad in ["../..", "nope", ""] {
+            assert!(ws.rename_network(bad, "x").unwrap().is_none(), "{bad}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2182,15 +2309,18 @@ mod tests {
         cam.open_ports.push(OpenPort { port: 23, service: "telnet".into(), banner: None });
         let mut r = report(vec![cam], 0);
         inv.apply_scan(&mut r);
-        assert_eq!((r.score_with_dismissed, r.score_gaps.len()), (r.health_score, 0));
+        assert_eq!((r.health_score, r.score_gaps.len()), (80, 0));
         inv.ignored_findings.insert("port-23:00:00:00:00:00:09".into());
         let view = inv.current_view().unwrap();
-        assert_eq!(view.health_score, 100);
-        assert!(view.score_with_dismissed < 100, "dismissing isn't fixing");
+        assert_eq!((view.health_score, view.outstanding.high), (80, 0), "accepting isn't fixing");
+        let md = crate::report::to_markdown(&view);
+        assert!(
+            md.contains("**Health score:** 80/100") && md.contains("−20: ") && md.contains("accepted, still counts")
+        );
         // Nothing found because nothing was checked.
         let mut r = report(vec![], 1);
         r.scope.ports = false;
         inv.apply_scan(&mut r);
-        assert_eq!(r.score_gaps.len(), 2, "{:?}", r.score_gaps);
+        assert_eq!(r.score_gaps.len(), 3, "{:?}", r.score_gaps);
     }
 }

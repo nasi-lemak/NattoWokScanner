@@ -508,18 +508,114 @@ pub struct RouterExposure {
     pub mappings: Vec<PortMapping>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ScoreKind {
+    Warning,
+    UnrecognisedDevice,
+}
+
+/// Why something is listed under the score but takes nothing off.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Uncounted {
+    /// Another line is about the same problem and already counts.
+    SameProblem,
+    /// Unrecognised devices have taken off all they can together.
+    DeviceLimit,
+    Offline,
+}
+
+/// One thing the health score takes into account.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ScoreLine {
+    pub kind: ScoreKind,
+    /// The warning's title, or the device's name.
+    pub title: String,
+    /// Points it takes off.
+    pub points: u32,
+    /// The owner accepted this risk. It counts all the same.
+    #[serde(default)]
+    pub accepted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncounted: Option<Uncounted>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finding_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
+}
+
+impl ScoreLine {
+    /// The line in words, for the command line and the report.
+    pub fn describe(&self) -> String {
+        let mut out = match self.kind {
+            ScoreKind::Warning => self.title.clone(),
+            ScoreKind::UnrecognisedDevice => format!("You don't recognise {}", self.title),
+        };
+        let note = match self.uncounted {
+            Some(Uncounted::SameProblem) => Some("same problem as another warning, counted once"),
+            Some(Uncounted::DeviceLimit) => Some("unrecognised devices take off 24 at most"),
+            Some(Uncounted::Offline) => Some("offline, so not counted"),
+            None => self.accepted.then_some("accepted, still counts"),
+        };
+        if let Some(note) = note {
+            out.push_str(&format!(" ({note})"));
+        }
+        out
+    }
+}
+
+/// What's waiting for the owner: warnings not accepted, and devices.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct Outstanding {
+    pub high: usize,
+    pub medium: usize,
+    pub low: usize,
+    /// Connected devices the owner doesn't recognise.
+    pub unrecognised: usize,
+    /// Connected devices nobody has answered for.
+    pub to_review: usize,
+}
+
+impl Outstanding {
+    pub fn describe(&self) -> String {
+        let n = |n: usize, one: &str, many: &str| match n {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            n => Some(format!("{n} {many}")),
+        };
+        let parts: Vec<String> = [
+            n(self.high + self.medium + self.low, "warning", "warnings"),
+            n(self.unrecognised, "device you don't recognise", "devices you don't recognise"),
+            n(self.to_review, "device to review", "devices to review"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if parts.is_empty() { "nothing".to_string() } else { parts.join(", ") }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ScanReport {
     pub started_at: DateTime<Utc>,
     pub finished_at: DateTime<Utc>,
     pub network: NetworkInfo,
+    /// What the owner calls this network, or else its Wi-Fi name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_name: Option<String>,
     pub devices: Vec<Device>,
     /// Network-wide findings (per-device ones live on each device too).
     pub findings: Vec<Finding>,
+    /// How healthy the network is, 0 to 100. See docs/scoring.md.
     pub health_score: u8,
-    /// What the score would be if dismissed warnings still counted.
-    #[serde(default = "full_score")]
-    pub score_with_dismissed: u8,
+    /// Everything the score takes into account, most points first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub score_lines: Vec<ScoreLine>,
+    /// What's waiting for the owner. Separate from how healthy the network is.
+    #[serde(default)]
+    pub outstanding: Outstanding,
     /// Things the score can't take into account because they weren't checked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub score_gaps: Vec<String>,
@@ -537,10 +633,6 @@ pub struct ScanReport {
     /// What this scan could and couldn't check.
     #[serde(default)]
     pub scope: ScanScope,
-}
-
-fn full_score() -> u8 {
-    100
 }
 
 /// What a scan covered, so a partial scan isn't mistaken for a full one:

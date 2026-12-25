@@ -293,8 +293,19 @@ pub(crate) enum Command {
     Router,
     /// Who's home, going by when their phones are on the network
     Home,
-    /// List the networks NattoWok remembers (each has its own devices)
-    Networks,
+    /// List the networks NattoWok remembers (each has its own devices), or
+    /// name the one you're on
+    #[command(
+        after_help = "Examples:\n  nattowok networks                              # list them\n  nattowok networks --name Home                  # name the current one\n  nattowok networks --name Office --key router-… # name another one\n  nattowok networks --name \"\"                    # back to the Wi-Fi name"
+    )]
+    Networks {
+        /// What to call the network
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+        /// Which network to name: its key from the list (the current one if left out)
+        #[arg(long, requires = "name")]
+        key: Option<String>,
+    },
     /// Download the latest manufacturer list from the IEEE (about 4 MB)
     UpdateVendors,
     /// Download the latest list of security flaws attackers are using

@@ -26,7 +26,7 @@ function answerSection(d) {
   const yours = d.review === "yours";
   const unknown = isUnrecognised(d);
   const means = yours ? "NattoWok won't point it out again. That doesn't mean it's safe: security checks carry on as for any device."
-    : unknown ? "You don't recognise it, and it stays marked until you change that."
+    : unknown ? "It stays marked until you change that, and takes up to 8 points off the health score while it's connected."
     : "Not sure? The clues below may help.";
   return `<div class="section answer" role="group" aria-labelledby="answer-title">
       <h3 id="answer-title">Is it yours?</h3>

@@ -136,6 +136,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Scan { scan: args, json, no_save, fail_on } => {
             let mut report = scan::run(&scan_options(&cli.interface, &args), terminal_progress()).await?;
+            let mut unsaved = None;
             let events = if no_save && !report.scope.own_network {
                 let mut scratch = nattowok::store::Inventory::default();
                 scratch.apply_scan(&mut report);
@@ -146,14 +147,26 @@ async fn run(cli: Cli) -> Result<()> {
                 let (_, mut inv) = workspace.load_current(cli.interface.as_deref())?;
                 inv.apply_scan_with(&mut report, nattowok::settings::Settings::load(&data_dir).presence_policy())
             } else {
-                workspace
-                    .record_scan_with(&mut report, nattowok::settings::Settings::load(&data_dir).presence_policy())?
-                    .2
+                let policy = nattowok::settings::Settings::load(&data_dir).presence_policy();
+                let fresh = report.clone();
+                match workspace.record_scan_with(&mut report, policy) {
+                    Ok((_, _, events)) => events,
+                    // Still show what was found; a full disk isn't a reason to lose it.
+                    Err(e) => {
+                        unsaved = Some(e);
+                        report = fresh;
+                        let mut inv = workspace.load_current(cli.interface.as_deref()).map(|c| c.1).unwrap_or_default();
+                        inv.apply_scan_with(&mut report, policy)
+                    }
+                }
             };
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
                 print_report(&paint, &report, &events);
+            }
+            if let Some(e) = unsaved {
+                return Err(e.context("the scan finished but couldn't be saved"));
             }
             let serious = |s: Severity| fail_on.is_some_and(|at| s >= at.severity());
             let found = report.findings.iter().chain(report.devices.iter().flat_map(|d| &d.findings));
@@ -1144,8 +1157,20 @@ async fn run(cli: Cli) -> Result<()> {
             println!("\n  {}", paint.dim(&format!("As of the last scan, {}.", local(view.finished_at))));
             Ok(())
         }
-        Command::Networks => {
+        Command::Networks { name, key: which } => {
             let (key, _) = current()?;
+            if let Some(name) = name {
+                let which = which.unwrap_or_else(|| key.clone());
+                let inv = workspace.rename_network(&which, &name)?.with_context(|| {
+                    format!("no network called {which}; `nattowok networks` lists them (scan first if it's empty)")
+                })?;
+                match (&inv.name, inv.network_name()) {
+                    (Some(n), _) => println!("This network is now called {n}."),
+                    (None, Some(n)) => println!("Back to its Wi-Fi name, {n}."),
+                    (None, None) => println!("Name removed."),
+                }
+                return Ok(());
+            }
             let networks = workspace.networks(&key);
             if networks.is_empty() {
                 println!("No networks scanned yet. Run `nattowok scan`.");
@@ -1157,7 +1182,8 @@ async fn run(cli: Cli) -> Result<()> {
                     .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_default();
                 println!(
-                    "  {:<20} {:<18} router {:<15} {:>3} devices  last scan {when} {marker}",
+                    "  {:<20} {:<20} {:<18} router {:<15} {:>3} devices  last scan {when} {marker}",
+                    n.name.as_deref().unwrap_or("(no name)"),
                     n.key,
                     n.scan_range,
                     n.gateway.map(|g| g.to_string()).unwrap_or_default(),

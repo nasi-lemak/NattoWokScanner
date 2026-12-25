@@ -54,7 +54,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | COR-09 | P2 | Lost updates between CLI, dashboard and scanner | **fixed** (see SEC-05) |
 | COR-10 | P2 | Corrupt inventory stops the dashboard; `watch` dies on save error | fixed: corrupt files are set aside and the dashboard starts with a notice; `watch` reports a save error and carries on |
 | COR-11 | P2 | Job panics leave "running"; no cancellation | fixed: every job ends through a guard, so a panic ends it as failed; a panic under a lock no longer poisons the dashboard (locks recover); scans, room checks, speed tests and the doctor can be stopped (`POST /api/jobs/{name}/stop`, Stop button); a stopped scan saves nothing |
-| COR-12 | P2 | Health score ignores coverage; dismissing raises it | **fixed**: the score lists what wasn't checked (and isn't green then), and shows what it would be with dismissed warnings |
+| COR-12 | P2 | Health score ignores coverage; dismissing raises it | **fixed**: the score lists what wasn't checked (and isn't green then), and accepted warnings keep counting ([scoring.md](scoring.md)) |
 | COR-13 | P2 | KEV matching without version evidence | **partly**: dismissing covers the flaws listed today, not later ones; brand-wide matches are advice without a penalty; firmware versions still can't be read (B-063) |
 | COR-14 | P2 | False merges and identity swaps | **partly**: names built from the address (`PC-192-168-1-23`) don't count, factory names with a model number (`Galaxy-A54-5G`) count little, and any merge can be undone; MAC-NAT repeaters still open |
 | COR-15 | P2 | "Opened port" flapping | **fixed**: a port seen open in the last 7 days isn't announced again |

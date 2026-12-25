@@ -88,12 +88,14 @@ fn launch_agent_path() -> Result<PathBuf> {
     Ok(home()?.join("Library/LaunchAgents").join(format!("{LABEL}.plist")))
 }
 
-/// systemd splits ExecStart on spaces unless an argument is quoted.
+/// systemd splits ExecStart on spaces unless an argument is quoted, and
+/// gives `%` and `$` a meaning of their own.
 fn systemd_quote(arg: &str) -> String {
+    let arg = arg.replace('%', "%%").replace('$', "$$");
     if arg.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\') {
         format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
     } else {
-        arg.to_string()
+        arg
     }
 }
 
@@ -199,6 +201,8 @@ pub fn install(data_dir: &Path, interface: Option<&str>, listen: Option<SocketAd
         let tr = windows_task_command(&exe, &args);
         run(Command::new("schtasks")
             .args(["/Create", "/F", "/TN", TASK_NAME, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", &tr]))?;
+        // An older copy that's still running would keep the new one from starting.
+        let _ = Command::new("schtasks").args(["/End", "/TN", TASK_NAME]).output();
         run(Command::new("schtasks").args(["/Run", "/TN", TASK_NAME]))?;
         return Ok(format!("Created the scheduled task \"{TASK_NAME}\" (runs when you log in)"));
     }
@@ -206,7 +210,10 @@ pub fn install(data_dir: &Path, interface: Option<&str>, listen: Option<SocketAd
     std::fs::create_dir_all(path.parent().expect("has parent"))?;
     std::fs::write(&path, systemd_unit(&exe, &args))?;
     let started = run(Command::new("systemctl").args(["--user", "daemon-reload"]))
-        .and_then(|_| run(Command::new("systemctl").args(["--user", "enable", "--now", "nattowok.service"])));
+        .and_then(|_| run(Command::new("systemctl").args(["--user", "enable", "nattowok.service"])))
+        // Not `enable --now`: that leaves a running copy alone, so after an
+        // update the old version would carry on.
+        .and_then(|_| run(Command::new("systemctl").args(["--user", "restart", "nattowok.service"])));
     if let Err(e) = started {
         let _ = std::fs::remove_file(&path);
         return Err(e.context(
@@ -288,6 +295,8 @@ mod tests {
 
         let unit = systemd_unit(exe, &args);
         assert!(unit.contains("ExecStart=\"/opt/My Apps/nattowok\" --data-dir /home/kim/.local/share/nattowok --interface wlan0 ui --no-open --service"));
+
+        assert!(systemd_unit(Path::new("/a/100%/n$x"), &[]).contains("ExecStart=/a/100%%/n$$x\n"));
 
         let plist = launch_agent(exe, &args, Path::new("/tmp/a&b.log"));
         assert!(plist.contains("<string>/opt/My Apps/nattowok</string>"));

@@ -87,7 +87,7 @@ const ok = (n, v, x = "") => {
       await p.click("[data-tab=security]");
       ok(
         "13 headline counts all, and what is first",
-        /^4 warnings, 3 to fix first$/.test(await p.textContent(".score-hero h3")),
+        /^4 warnings, 2 to fix first$/.test(await p.textContent(".score-hero h3")),
         await p.textContent(".score-hero h3"),
       );
       ok("13 low risk not hidden among tips", await p.locator(".finding.low").first().isVisible());

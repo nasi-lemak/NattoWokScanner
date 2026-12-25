@@ -143,10 +143,10 @@ pub(crate) fn print_exposure(paint: &Paint, report: &ScanReport) {
 pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event]) {
     let n = &report.network;
     println!(
-        "\n  {} {} devices on {} {}\n",
+        "\n  {} {} on {} {}\n",
         paint.bold("Found"),
-        report.devices.len(),
-        n.scan_range,
+        if report.devices.len() == 1 { "1 device".into() } else { format!("{} devices", report.devices.len()) },
+        report.network_name.as_ref().map_or(n.scan_range.clone(), |name| format!("{name} ({})", n.scan_range)),
         paint.dim(&format!(
             "(took {:.1}s)",
             (report.finished_at - report.started_at).num_milliseconds() as f64 / 1000.0
@@ -172,10 +172,11 @@ pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event])
     for gap in &report.score_gaps {
         println!("  {}", paint.dim(gap));
     }
-    if report.score_with_dismissed < score {
-        let real = report.score_with_dismissed;
-        println!("  {}", paint.dim(&format!("It would be {real} if the warnings you accepted counted.")));
+    for l in &report.score_lines {
+        let points = if l.points == 0 { "0".to_string() } else { format!("−{}", l.points) };
+        println!("  {}", paint.dim(&format!("{points:>4}  {}", l.describe())));
     }
+    println!("\n  {} {}", paint.bold("Still to do:"), report.outstanding.describe());
     for f in findings {
         let sev = match f.severity {
             Severity::High => paint.red("HIGH  "),

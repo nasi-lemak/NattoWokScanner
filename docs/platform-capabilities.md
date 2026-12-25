@@ -4,7 +4,7 @@ What works where. "Degraded" means it works with less information or less
 reliably, and says why. Taken from the code (references point to the
 [engine audit](audit/engine.md#platform-capability-table)) and kept current
 as things change. Nothing here has been tested on real macOS or Windows
-machines in this round of work; the Linux column is the one exercised by the
+machines (see [release-readiness.md](release-readiness.md)); the Linux column is the one exercised by the
 test suite and by hand.
 
 | Capability | Linux | macOS | Windows |
@@ -19,7 +19,7 @@ test suite and by hand.
 | Nearby Wi-Fi networks (room check hotspots, channel advice) | with `nmcli` | yes | English `netsh` |
 | Coverage walk | as Wi-Fi | yes, but no mesh access-point advice (no BSSID) | as Wi-Fi |
 | Desktop notifications | `notify-send` (libnotify) | `osascript` | PowerShell toast |
-| Background service | systemd user unit (not on non-systemd distributions) | LaunchAgent | Scheduled task at log-in |
+| Background service | systemd user unit (not on non-systemd distributions) | LaunchAgent (never tried) | **degraded**: scheduled task at log-in, which Windows doesn't start on battery and stops after 72 hours (RR-01) |
 | Speed test, outage log, Doctor | yes | yes | yes (router ping as above) |
 | Wake-on-LAN | yes | yes | yes |
 | Private data files (`0600`/`0700`) | yes | yes | relies on the user-profile ACL |

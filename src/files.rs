@@ -156,8 +156,9 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
     let result = (|| -> Result<()> {
         let mut file = opts.open(&tmp).with_context(|| format!("couldn't write {}", tmp.display()))?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
+        file.write_all(bytes)
+            .and_then(|()| file.sync_all())
+            .with_context(|| format!("couldn't write {}", path.display()))?;
         drop(file);
         std::fs::rename(&tmp, path).with_context(|| format!("couldn't replace {}", path.display()))?;
         Ok(())

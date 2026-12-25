@@ -29,15 +29,12 @@ the command line.
   NattoWok stops pointing the device out as unknown, shows phones under "Who's
   home", keeps its entry when tidying up devices gone for months, and rates a
   port it opened to the internet that NattoWok can't name one step lower
-  (medium to low), as before.
+  (medium to low), as before. (Changed since: whose device it is no longer
+  matters; see [scoring.md](scoring.md).)
 
 ## The health score
 
-**The arithmetic isn't changed.** 100, minus 20 for each high-risk warning, 8
-for medium, 3 for low, 0 for information, never below 0. Warnings you accepted
-aren't subtracted.
-
-What changes is what's said about it:
+The review itself didn't change the arithmetic, only what is said about it:
 
 - "Dismissed" becomes "accepted": still there, your decision, not a fix.
   Fixed is only said when a scan or a check looked and the problem was gone.
@@ -45,11 +42,13 @@ What changes is what's said about it:
 - The score lists every subtraction, what was accepted, and what wasn't
   checked.
 
-Proposals that would change its meaning, **not implemented**; they need a
-decision:
+It left two proposals for the owner. **Decided and done since**; the rules
+are in [scoring.md](scoring.md):
 
-1. Count a connected device you don't recognise (for example −8).
-2. Cap the score (for example at 85) while a high-risk warning is accepted.
+1. A connected device you don't recognise takes off 8, up to 24 for all of
+   them. One you haven't reviewed takes off nothing.
+2. No cap on the score. Instead, accepted risks keep counting, and what's
+   left to do is shown separately.
 
 ## Findings
 
@@ -130,7 +129,7 @@ pressing keys.
 | V-20 | P2 | Devices | With many filters, sorting moved to a row of its own at 1280 px. | fixed |
 | V-21 | P3 | Details | Status and address were far down the panel. | fixed |
 | V-22 | P3 | Overview | "Also open" could mean open ports. | fixed: "Still to do" |
-| V-23 | P3 | Settings | Networks were listed by address range only; "Save a copy" had fewer choices than Export. | fixed for the current network; other networks still show their range, because their name isn't stored |
+| V-23 | P3 | Settings | Networks were listed by address range only; "Save a copy" had fewer choices than Export. | fixed. Networks keep their Wi-Fi name, and can be given one |
 | V-24 | P3 | Internet | The steps wrapped with broken lines on phones; "Speed D" explained nothing; the advice appeared twice. | fixed |
 | V-25 | P3 | Several | "It's a smart home", a progress bar that started half full, a 0/100 ring that looked neutral, "Show all devices" twice. | fixed |
 

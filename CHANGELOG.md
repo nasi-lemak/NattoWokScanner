@@ -12,7 +12,11 @@ change was checked, is in
 - **Room checks are deleted after 3 days** unless you change that.
 - **`nattowok doctor` and `nattowok why` exit with code 3** when something is broken, so scripts can tell.
 
+- **The health score counts differently, so yours may drop.** Risks you accepted now count, because they're still there, and each connected device you marked "I don't recognise it" takes off 8 points (24 at most). A device you haven't reviewed takes off nothing. [How it works](docs/scoring.md).
+- **For scripts:** in JSON, `score_with_dismissed` is gone; `health_score` is that number now. `score_lines` and `outstanding` are new.
+
 ### Added
+- Names for your networks: in Settings, or `nattowok networks --name Home`. Without one, the Wi-Fi name is shown, also when you're on a cable.
 - An Overview tab, a Settings page and a short getting-started list.
 - "Check again" on each warning, to confirm a fix.
 - Search and filters for what changed.
@@ -25,8 +29,9 @@ change was checked, is in
 
 ### Changed
 - Phones pair as "can only look" or "can make changes", and can be removed one by one.
-- The health score says what wasn't checked, and what it would be if the warnings you accepted counted. It lists every point it took off.
-- "Dismissed" warnings are now "accepted": still there, your decision, never listed together with fixed ones. The way the score is calculated hasn't changed.
+- The health score lists every point it took off and says what wasn't checked. What's left to do is shown separately, so "nothing left to do" can sit next to a score below 100.
+- One problem is subtracted once: a service that's open on a device and also to the internet counts at its most serious, not twice.
+- "Dismissed" warnings are now "accepted": still there, your decision, never listed together with fixed ones.
 - Each device is yours, not recognised, or to review, and every count, filter, badge, report and command agrees. Answers can be changed or undone at any time.
 - "They're all mine" is now a list that starts empty: you tick which ones, and only those change.
 - The device list starts right below the search box; its four cards became filters with counts. "Live" is now "Live view", at the top of the tab.
@@ -38,6 +43,9 @@ change was checked, is in
 - With `--json`, commands print nothing but JSON, errors included.
 
 ### Fixed
+- After an update, `nattowok service install` now starts the new version. On Linux the old one carried on until the next log-in.
+- `nattowok scan` shows what it found even when it can't be saved, for example on a full disk.
+- Libraries with known vulnerabilities were updated.
 - The name field in a device's details can be typed in. It ignored every key, and Tab couldn't leave it.
 - A router that didn't answer the scan is no longer shown as working, and a scan where nothing else answered says so instead of "Nothing needs you right now".
 - "Not on a network" says so, with what to do.
