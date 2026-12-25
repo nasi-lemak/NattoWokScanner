@@ -20,7 +20,7 @@ pub(super) fn lan_ip(state: &AppState) -> Result<std::net::Ipv4Addr> {
 
 /// The address other devices open, when they can.
 pub(super) fn lan_address(state: &AppState) -> Option<String> {
-    let port = *state.port.get()?;
+    let port = state.addr.get()?.port();
     let ip = lan_ip(state).ok()?;
     Some(format!("http://{ip}:{port}"))
 }
@@ -41,7 +41,7 @@ pub(super) async fn sync_phone(state: &Shared) {
         let s = settings(state).clone();
         s.phone_access && paused(state, &s).is_none()
     };
-    let Some(&port) = state.port.get() else { return };
+    let Some(port) = state.addr.get().map(SocketAddr::port) else { return };
     // With --listen on all addresses, the main listener already serves them.
     if state.remote {
         return;

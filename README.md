@@ -122,6 +122,7 @@ nattowok room-check                 # look for hidden cameras on a rental or hot
 nattowok phone                      # turn on phone access and pair a phone, view only (--admin: can make changes; --off)
 nattowok paired                     # paired phones (--remove ID, --all)
 nattowok pair                       # one more pairing code, e.g. for a dashboard on a computer without a screen
+nattowok forget --unseen-for 90     # clear out devices you never named that have been gone for 90 days
 nattowok networks                   # the networks NattoWok remembers
 nattowok info                       # this computer's network settings
 nattowok update-vendors             # fetch the latest manufacturer list from the IEEE
@@ -158,6 +159,8 @@ To find which object a device is, unplug things one at a time and check again: t
 
 A clean result is not a guarantee. A network check can't see cameras on another network (the host's private Wi-Fi, mobile data, memory-card only), Bluetooth trackers, phone stalkerware or audio bugs, and sees nothing at all on networks that hide devices from each other (common in hotels; NattoWok tells you when that's the case). The result always ends with the physical checks worth doing: where to look, the flashlight lens trick, your phone's tracker scan, and what to do if you find something.
 
+For scripts: most commands take `--json`, which prints nothing but JSON (a failure is `{"error": "…"}`). Exit codes are 0 for fine, 1 for a failed command, 2 for a typing mistake and 3 when the command worked and found a problem: `doctor` or `why` says something is broken, or `scan --fail-on high` found a serious warning.
+
 ### Keep watching in the background
 
 In the dashboard, open **Settings** (the gear) and press **Run in the background**: NattoWok sets itself up to start when you log in, hands over to that background copy, and the page reconnects. **Stop running in the background** undoes it. The same page has **Check for updated lists**, which downloads the latest device-maker and security-flaw lists; the running app starts using them straight away. From a terminal:
@@ -165,6 +168,7 @@ In the dashboard, open **Settings** (the gear) and press **Run in the background
 ```sh
 nattowok service install            # scan every 15 min, notify about new devices and issues
 nattowok service install --every 60 --no-notifications
+nattowok service install --listen 127.0.0.1:9000   # if port 7878 is taken
 nattowok service status
 nattowok service test-notification
 nattowok service uninstall
@@ -223,7 +227,7 @@ The dashboard is available in English, Bahasa Melayu, 简体中文, Bahasa Indon
 
 Everything on the dashboard is translated, including the explanations NattoWok writes about your network: security warnings and the steps to fix them, Internet doctor results, room-check and "why can't I print" results, and the reasons behind each device guess. A few things stay in English on purpose: names of devices, makers and models, menu names in router firmware (so they match what the router shows), and the descriptions in CISA's flaw catalog. The terminal commands, desktop notifications and exported reports are in English. The translations were written by an AI and would benefit from a native speaker's review.
 
-To change or add a translation, edit `web/i18n/strings.py` (the dashboard's own text) or `web/i18n/explanations.py` (text NattoWok writes), one row per English text, and run `python3 web/i18n/build.py`, which checks the rows and writes `web/js/lang-*.js`; `node web/i18n/check.js` checks that every row is reachable. The page translates text as it's shown, so render code doesn't change; anything marked `translate="no"` (device names, addresses, notes) is left alone. When you reword an English sentence in the Rust code, update its row in `explanations.py` too, or it shows in English. A new language needs a column in both tables and an entry in `NAMES` in `build.py`.
+To change or add a translation, edit `web/i18n/strings.py` (the dashboard's own text) or `web/i18n/explanations.py` (text NattoWok writes), one row per English text, and run `python3 web/i18n/build.py`, which checks the rows and writes `web/js/lang-*.js`; `node web/i18n/check.js` checks that every row is reachable. The page translates text as it's shown, so render code doesn't change; anything marked `translate="no"` (device names, addresses, notes) is left alone. When you reword an English sentence in the Rust code, update its row in `explanations.py` too, or it shows in English. A new language needs a column in both tables, an entry in `NAMES` in `build.py`, its name in `web/js/i18n.js`, and its file in `SCRIPTS` in `src/web.rs`.
 
 ## Privacy and safety
 

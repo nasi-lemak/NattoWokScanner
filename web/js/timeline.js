@@ -107,7 +107,25 @@ function presenceChart(d) {
   }
   const axis = `<div class="pres-row axis"><span class="pres-day"></span><div class="pres-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>`;
   const key = `<div class="pres-key"><span><i class="sw online"></i>Online</span><span><i class="sw watched"></i>Offline</span><span><i class="sw"></i>Not scanning</span></div>`;
-  return `<div class="presence" role="img" aria-label="${esc(presenceSummary(d))}">${rows.join("")}${axis}</div>${key}`;
+  return `<div class="presence" role="img" aria-label="${esc(presenceSummary(d))}">${rows.join("")}${axis}</div>${key}${presenceList(sessions, watched, today.getTime())}`;
+}
+
+// The same week in words, for keyboards, screen readers and small screens.
+function presenceList(sessions, watched, today) {
+  const rows = [];
+  for (let i = 0; i < 7; i++) {
+    const start = today - i * DAY;
+    const end = start + DAY;
+    const during = (list) => list.filter(([a, b]) => b >= start && a < end);
+    const times = during(sessions).map(([a, b]) => {
+      const [from, to] = [fmtTime(Math.max(a, start)), b >= end ? "24:00" : fmtTime(b)];
+      return from === to ? from : `${from}–${to}`;
+    });
+    const day = i === 0 ? "Today" : new Date(start).toLocaleDateString(LOCALE(), { weekday: "long" });
+    const what = times.length ? times.join(", ") : during(watched).length ? "Not seen" : "NattoWok wasn't scanning";
+    rows.push(`<div><dt>${esc(day)}</dt><dd>${esc(what)}</dd></div>`);
+  }
+  return `<details class="times"><summary>Times as a list</summary><dl>${rows.join("")}</dl></details>`;
 }
 
 const PERSON_KINDS = ["phone", "tablet", "wearable"];
@@ -147,7 +165,7 @@ async function loadAllEvents() {
   try {
     changes.all = await api("/api/events");
     changes.newest = newest;
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
   renderTimeline(state.data?.events || []);
 }
 

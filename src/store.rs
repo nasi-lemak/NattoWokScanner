@@ -24,7 +24,11 @@ pub const WATCH_GAP_HOURS: i64 = 6;
 /// How much history the dashboard shows.
 pub const PRESENCE_DAYS: i64 = 7;
 
-/// When a device that stopped answering counts as offline.
+/// How long a device must be gone before the dashboard offers to forget it.
+pub const LONG_GONE_DAYS: u32 = 90;
+
+/// When a device that stopped answering counts as offline, and when it's
+/// forgotten.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PresencePolicy {
     /// Scans in a row a device must miss before it's called offline (and a
@@ -33,11 +37,14 @@ pub struct PresencePolicy {
     /// Extra misses allowed for phones, tablets, watches and devices with a
     /// private address: they sleep to save battery and stop answering.
     pub extra_for_mobile: u32,
+    /// Forget devices not seen for this many days that nobody named or
+    /// wrote anything about. 0 keeps them for good.
+    pub forget_after_days: u32,
 }
 
 impl Default for PresencePolicy {
     fn default() -> Self {
-        PresencePolicy { offline_after_misses: 2, extra_for_mobile: 2 }
+        PresencePolicy { offline_after_misses: 2, extra_for_mobile: 2, forget_after_days: 0 }
     }
 }
 
@@ -462,6 +469,9 @@ impl Workspace {
             inv.previous_router = self.replaced_router(&key, report);
         }
         let events = inv.apply_scan_with(report, policy);
+        if policy.forget_after_days > 0 {
+            inv.forget_long_gone(policy.forget_after_days, report.finished_at);
+        }
         self.save(&key, &inv)?;
         self.remember(&key, &report.network)?;
         Ok((key, inv, events))
@@ -1077,6 +1087,27 @@ impl Inventory {
         Some(Forgotten { known, online, missed, in_report })
     }
 
+    /// Devices not seen for `days` days that carry nothing the person wrote:
+    /// mostly visitors, and phones that change their address. Longest gone first.
+    pub fn long_gone(&self, days: u32, now: DateTime<Utc>) -> Vec<&KnownDevice> {
+        let before = now - chrono::Duration::days(i64::from(days.max(1)));
+        let mut gone: Vec<&KnownDevice> = self
+            .devices
+            .values()
+            .filter(|k| k.last_seen < before && !self.online.contains(&k.id))
+            .filter(|k| !k.snapshot.is_self && !k.snapshot.is_gateway)
+            .filter(|k| k.custom_name.is_none() && k.notes.is_none() && k.tags.is_empty() && k.kind_override.is_none())
+            .collect();
+        gone.sort_by_key(|k| k.last_seen);
+        gone
+    }
+
+    /// Forgets the devices [`Inventory::long_gone`] lists.
+    pub fn forget_long_gone(&mut self, days: u32, now: DateTime<Utc>) -> Vec<Forgotten> {
+        let ids: Vec<String> = self.long_gone(days, now).into_iter().map(|k| k.id.clone()).collect();
+        ids.iter().filter_map(|id| self.forget(id)).collect()
+    }
+
     /// Brings back a device removed with [`Inventory::forget`]. If a scan
     /// found it again meanwhile, its name, notes and history return and what
     /// the scan saw stays.
@@ -1487,7 +1518,7 @@ mod tests {
         a2.ip = Ipv4Addr::new(192, 168, 1, 40);
         let c = dev(12, "00:00:00:00:00:0C");
         let mut r = report(vec![a2, c], 1);
-        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0 };
+        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0, forget_after_days: 0 };
         let ev = inv.apply_scan_with(&mut r, eager);
         let kinds: Vec<EventKind> = ev.iter().map(|e| e.kind).collect();
         assert!(kinds.contains(&EventKind::IpChanged));
@@ -1540,7 +1571,7 @@ mod tests {
         let mut inv = Inventory::default();
         let devices: Vec<Device> = (10..20).map(|i| dev(i, &format!("00:00:00:00:00:{i:02X}"))).collect();
         inv.apply_scan(&mut report(devices.clone(), 0));
-        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0 };
+        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0, forget_after_days: 0 };
         let mut r = report(devices[..1].to_vec(), 1);
         let ev = inv.apply_scan_with(&mut r, eager);
         assert!(!ev.iter().any(|e| e.kind == EventKind::WentOffline), "{ev:?}");
@@ -1561,7 +1592,7 @@ mod tests {
         let far = Device::new(Ipv4Addr::new(10, 0, 0, 5), Some("00:00:00:00:00:0F".into()));
         let near = dev(10, "00:00:00:00:00:0A");
         inv.apply_scan(&mut report(vec![far.clone(), near.clone()], 0));
-        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0 };
+        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0, forget_after_days: 0 };
         let ev = inv.apply_scan_with(&mut report(vec![near], 1), eager);
         assert!(!ev.iter().any(|e| e.kind == EventKind::WentOffline), "{ev:?}");
         assert!(inv.online.contains(&far.id));
@@ -1759,6 +1790,34 @@ mod tests {
         let d = r.devices.iter().find(|d| d.id == newcomer.id).unwrap();
         assert!(d.merged.is_none() && !d.trusted);
         assert!(inv.devices.contains_key(&kim.id), "Kim's entry stays put");
+    }
+
+    #[test]
+    fn forgets_only_long_gone_devices_nobody_wrote_about() {
+        let mut inv = Inventory::default();
+        let macs = ["b8:27:eb:00:00:01", "b8:27:eb:00:00:02", "b8:27:eb:00:00:03", "b8:27:eb:00:00:04"];
+        let all = macs.iter().zip(10u8..).map(|(m, n)| dev(n, m)).collect();
+        inv.apply_scan(&mut report(all, 0));
+        let ids: Vec<String> = macs
+            .iter()
+            .map(|m| inv.devices.values().find(|k| k.snapshot.mac.as_deref() == Some(m)).unwrap().id.clone())
+            .collect();
+        let name = |name: &str| DeviceUpdate { custom_name: Some(name.into()), ..Default::default() };
+        inv.update(&ids[1], name("Grandma's tablet"));
+        let note = DeviceUpdate { notes: Some("the old one".into()), ..Default::default() };
+        inv.update(&ids[2], note);
+        inv.online.clear();
+        inv.online.insert(ids[3].clone());
+        let scan = inv.devices[&ids[0]].last_seen;
+        assert!(inv.long_gone(90, scan + chrono::Duration::days(89)).is_empty());
+
+        let later = scan + chrono::Duration::days(91);
+        let gone = inv.forget_long_gone(90, later);
+        assert_eq!(gone.len(), 1);
+        assert!(!inv.devices.contains_key(&ids[0]) && inv.devices.len() == 3);
+        gone.into_iter().for_each(|g| inv.unforget(g));
+        assert_eq!(inv.devices.len(), 4);
+        assert_eq!(inv.long_gone(90, later).len(), 1);
     }
 
     #[test]

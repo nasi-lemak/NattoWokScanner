@@ -6,6 +6,9 @@ use crate::*;
 /// Runs entirely on this computer: no account, no cloud.
 #[derive(Parser)]
 #[command(name = "nattowok", version, about, long_about = None)]
+#[command(
+    after_help = "Exit codes: 0 fine, 1 the command failed, 2 it was typed wrong, 3 it worked and found a problem\n(`doctor` or `why` says something is broken, or `scan --fail-on` found a warning that serious).\nWith --json, stdout holds only JSON; a failure is {\"error\": \"...\"}."
+)]
 pub(crate) struct Cli {
     /// Where the device inventory is kept [default: your OS data folder, or $NATTOWOK_DATA]
     #[arg(long, global = true, value_name = "DIR")]
@@ -50,6 +53,9 @@ pub(crate) enum Command {
         /// Print JSON instead of a table
         #[arg(long)]
         json: bool,
+        /// Exit with code 3 when there's a warning at least this serious
+        #[arg(long, value_name = "SEVERITY")]
+        fail_on: Option<FailOn>,
         /// Don't remember the results
         #[arg(long)]
         no_save: bool,
@@ -72,14 +78,14 @@ pub(crate) enum Command {
         /// How many days to show
         #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i64).range(1..=90))]
         days: i64,
-        #[arg(long)]
+        #[arg(long, global = true)]
         json: bool,
     },
     /// Wi-Fi coverage walk: carry this laptop around and measure room by room
     Coverage {
         #[command(subcommand)]
         action: Option<CoverageAction>,
-        #[arg(long)]
+        #[arg(long, global = true)]
         json: bool,
     },
     /// Look for hidden cameras on the Wi-Fi of a rental or hotel room.
@@ -157,8 +163,19 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TYPE")]
         kind: Option<String>,
     },
-    /// Remove a device and its history
-    Forget { device: String },
+    /// Remove a device and its history, or every device that's long gone
+    Forget {
+        /// Device name, IP or MAC
+        #[arg(required_unless_present = "unseen_for")]
+        device: Option<String>,
+        /// Forget all devices not seen for this many days that you never
+        /// named, tagged or wrote a note about
+        #[arg(long, value_name = "DAYS", conflicts_with = "device", value_parser = clap::value_parser!(u32).range(30..=3650))]
+        unseen_for: Option<u32>,
+        /// Don't ask first
+        #[arg(long, short, requires = "unseen_for")]
+        yes: bool,
+    },
     /// Say two entries are one device (e.g. a phone that changed its private
     /// address); the older entry's name, notes and history move to the first
     #[command(
@@ -297,6 +314,45 @@ pub(crate) enum Command {
     },
 }
 
+impl Command {
+    /// Whether this command was asked for JSON. Then stdout holds JSON and
+    /// nothing else, errors included.
+    pub(crate) fn json(&self) -> bool {
+        match self {
+            Command::Scan { json, .. }
+            | Command::Devices { json }
+            | Command::Doctor { json }
+            | Command::Outages { json, .. }
+            | Command::Coverage { json, .. }
+            | Command::RoomCheck { json, .. }
+            | Command::Speed { json, .. }
+            | Command::Plan { json, .. }
+            | Command::Ports { json, .. }
+            | Command::Why { json, .. }
+            | Command::Paired { json, .. }
+            | Command::Info { json } => *json,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum FailOn {
+    Low,
+    Medium,
+    High,
+}
+
+impl FailOn {
+    pub(crate) fn severity(self) -> Severity {
+        match self {
+            FailOn::Low => Severity::Low,
+            FailOn::Medium => Severity::Medium,
+            FailOn::High => Severity::High,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 pub(crate) enum AlertAction {
     /// Show where alerts go
@@ -333,6 +389,9 @@ pub(crate) enum ServiceAction {
         /// Don't show desktop notifications
         #[arg(long)]
         no_notifications: bool,
+        /// Address for its dashboard [default: 127.0.0.1:7878]
+        #[arg(long)]
+        listen: Option<SocketAddr>,
     },
     /// Stop and remove the background service
     Uninstall,

@@ -23,6 +23,16 @@ pub(super) async fn forget_device(
     Ok(removed(&state, Removed::Device { network: cur.key.clone(), device }))
 }
 
+/// Forgets every device that hasn't been seen for months and that nobody
+/// named or wrote anything about. One undo brings them all back.
+pub(super) async fn forget_long_gone(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
+    let mut cur = current(&state);
+    let devices = cur.update(&state.workspace, |inv| inv.forget_long_gone(crate::store::LONG_GONE_DAYS, Utc::now()))?;
+    let count = devices.len();
+    let undo = state.undos.locked().keep(Removed::Devices { network: cur.key.clone(), devices });
+    Ok(Json(json!({ "undo": undo, "count": count })))
+}
+
 pub(super) async fn wake_device(
     State(state): State<Shared>,
     Path(id): Path<String>,

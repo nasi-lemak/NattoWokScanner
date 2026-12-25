@@ -179,10 +179,13 @@ pub(super) async fn background_service(
         "install" => {
             let root = state.workspace.root().to_path_buf();
             let interface = state.scan_opts.interface.clone();
-            let message = tokio::task::spawn_blocking(move || crate::service::install(&root, interface.as_deref()))
-                .await
-                .map_err(anyhow::Error::from)?
-                .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
+            // It takes over this address, so the page finds it again.
+            let listen = state.addr.get().copied();
+            let message =
+                tokio::task::spawn_blocking(move || crate::service::install(&root, interface.as_deref(), listen))
+                    .await
+                    .map_err(anyhow::Error::from)?
+                    .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, format!("{e:#}")))?;
             state.bg_installed.store(true, Ordering::Relaxed);
             // Watching in the background needs something to do.
             settings(&state).update(state.workspace.root(), |s| {

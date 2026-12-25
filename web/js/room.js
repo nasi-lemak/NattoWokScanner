@@ -36,7 +36,7 @@ function renderRoom(d) {
       <span><strong>Staying somewhere new?</strong> Join the place's Wi-Fi and check it for signs of hidden cameras. NattoWok only finds devices: it never logs in to them or opens their video, and a room check isn't added to your device list.</span>
       <button class="btn primary" id="room-btn" ${job.running ? "disabled" : ""}>${job.running ? "Checking…" : check ? "Check again" : "Check this room"}</button>
     </div>`;
-  const error = job.error ? `<p class="badge bad">${esc(job.error)}</p>` : "";
+  const error = job.error ? `<p class="badge bad">${esc(errorText(job.error))}</p>` : "";
   const keep = d.settings?.room_keep_hours ?? 72;
   const privacy = `<div class="check room-privacy">
       <h3>Room check history</h3>

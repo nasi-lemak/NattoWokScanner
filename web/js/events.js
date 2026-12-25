@@ -55,7 +55,7 @@ function setFilter(filter) {
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review],[data-open-settings],[data-open-phone],[data-hide-guide],[data-open-room],[data-set-auto],[data-set-notify],[data-check-finding]");
+  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review],[data-open-settings],[data-open-phone],[data-hide-guide],[data-open-room],[data-set-auto],[data-set-notify],[data-check-finding],[data-more-rows],[data-forget-gone]");
   if (!e.target.closest(".menu")) {
     if (!$("#export-menu").hidden) setExportMenu(false);
     if (!$("#phone-menu").hidden) setPhoneMenu(false);
@@ -64,6 +64,11 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.device) return openDrawer(t.dataset.device);
   if (t.dataset.tab) return selectTab(t.dataset.tab);
   if (t.dataset.internetSection) return selectInternetSection(t.dataset.internetSection);
+  if (t.dataset.moreRows) {
+    state.rows = { ...state.rows, [t.dataset.moreRows]: (state.rows?.[t.dataset.moreRows] || ROWS) + ROWS };
+    return renderDevices(state.data.report);
+  }
+  if ("forgetGone" in t.dataset) return forgetLongGone();
   if (t.dataset.background) return setBackground(t.dataset.background);
   if (t.id === "update-lists") return updateLists();
   if (t.id === "update-check") return checkUpdateNow();
@@ -90,7 +95,7 @@ document.addEventListener("click", async (e) => {
       a.download = (resp.headers.get("content-disposition") || "").match(/filename="([^"]+)"/)?.[1] || `network.${t.dataset.export}`;
       a.click();
       URL.revokeObjectURL(a.href);
-    } catch (err) { toast(err.message); }
+    } catch (err) { toastError(err.message); }
     return;
   }
   try {
@@ -145,7 +150,7 @@ document.addEventListener("click", async (e) => {
       return;
     }
     await refresh();
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
 });
 
 document.addEventListener("change", (e) => {
@@ -185,20 +190,25 @@ document.addEventListener("submit", async (e) => {
     await api("/api/coverage", { method: "POST", body: JSON.stringify({ room }) });
     toast(`Measured ${room}. Off to the next room!`);
     state.covRoom = "";
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
   state.covBusy = false;
   await refresh();
 });
 
 $("#scan-btn").onclick = async () => {
-  try { await api("/api/scan", { method: "POST" }); } catch (e) { toast(e.message); }
+  try { await api("/api/scan", { method: "POST" }); } catch (e) { toastError(e.message); }
   refresh();
 };
 $("#offline-retry").onclick = () => refresh();
+$("#error-close").onclick = () => { $("#error-toast").hidden = true; };
+$("#scan-error-close").onclick = () => {
+  state.hiddenError = $("#scan-error").dataset.at;
+  $("#scan-error").hidden = true;
+};
 $("#progress-stop").onclick = async (e) => {
   const job = e.currentTarget.dataset.job;
   if (!job) return;
-  try { await api(`/api/jobs/${job}/stop`, { method: "POST" }); } catch (err) { toast(err.message); }
+  try { await api(`/api/jobs/${job}/stop`, { method: "POST" }); } catch (err) { toastError(err.message); }
   refresh();
 };
 // ---------- phone access ----------
@@ -260,14 +270,14 @@ async function renderPhone(code) {
     try {
       const c = await api("/api/phone/code", { method: "POST", body: JSON.stringify({ role: $("#pair-role").value }) });
       await renderPhone(c);
-    } catch (e) { toast(e.message); }
+    } catch (e) { toastError(e.message); }
   });
   $("#pair-done")?.addEventListener("click", () => renderPhone());
   $("#phone-here")?.addEventListener("click", () => setPhone({ here: true }));
   $("#phone-off")?.addEventListener("click", () => setPhone({ enabled: false }));
   $("#unpair-all")?.addEventListener("click", async () => {
     if (!confirm(window.t("Remove every paired phone? Each will need a new code to open NattoWok again."))) return;
-    try { await api("/api/phone/sessions", { method: "DELETE" }); await renderPhone(); } catch (e) { toast(e.message); }
+    try { await api("/api/phone/sessions", { method: "DELETE" }); await renderPhone(); } catch (e) { toastError(e.message); }
   });
   wireUnpair(body);
 }
@@ -275,7 +285,7 @@ async function renderPhone(code) {
 function wireUnpair(body) {
   body.querySelectorAll("[data-unpair]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm(window.t("Unpair this phone? It will need a new code to open NattoWok again."))) return;
-    try { await api(`/api/phone/sessions/${encodeURIComponent(b.dataset.unpair)}`, { method: "DELETE" }); await renderPhone(); } catch (e) { toast(e.message); }
+    try { await api(`/api/phone/sessions/${encodeURIComponent(b.dataset.unpair)}`, { method: "DELETE" }); await renderPhone(); } catch (e) { toastError(e.message); }
   }));
 }
 
@@ -283,7 +293,7 @@ async function setPhone(change) {
   try {
     await api("/api/phone", { method: "POST", body: JSON.stringify(change) });
     await renderPhone();
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
 }
 
 $("#delete-data").onclick = async () => {
@@ -295,7 +305,7 @@ $("#delete-data").onclick = async () => {
       for (const k of Object.keys(localStorage)) if (k.startsWith("nattowok")) localStorage.removeItem(k);
     } catch (_) { /* storage off */ }
     location.replace("/");
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
 };
 
 if (ROLE !== "owner") {
@@ -386,7 +396,7 @@ async function saveSettings(patch) {
     await refresh();
     return true;
   } catch (e) {
-    toast(`Couldn't save: ${e.message}`);
+    toastError(`Couldn't save: ${e.message}`);
     return false;
   }
 }
@@ -395,7 +405,8 @@ $("#set-auto").onchange = (e) => saveSettings({ auto_scan_minutes: Number(e.targ
 $("#set-notify").onchange = (e) => saveSettings({ notifications: e.target.checked });
 $("#set-update").onchange = (e) => saveSettings({ update_check: e.target.checked }).then((ok) =>
   ok && toast(e.target.checked ? "NattoWok will check for a new version once a day" : "Daily version checks off"));
-// Each language is listed in its own name, so anyone can find theirs.
+$("#set-forget").onchange = (e) => saveSettings({ forget_after_days: Number(e.target.value) }).then((ok) =>
+  ok && toast(Number(e.target.value) ? "They'll be forgotten after a scan, once they've been gone that long" : "NattoWok keeps every device it has seen"));
 $("#set-lang").innerHTML = Object.entries(I18N.languages)
   .map(([code, label]) => `<option value="${esc(code)}" ${code === I18N.lang ? "selected" : ""}>${esc(label)}</option>`).join("");
 $("#set-lang").onchange = (e) => setLanguage(e.target.value);
@@ -427,7 +438,7 @@ $("#alert-kind").onchange = (e) => {
       $("#alert-fields").innerHTML = "";
       toast("Saved. Send a test to check it arrives.");
       await refresh();
-    } catch (err) { toast(err.message); }
+    } catch (err) { toastError(err.message); }
   });
 };
 $("#alert-list").onclick = async (e) => {
@@ -440,12 +451,13 @@ $("#alert-list").onclick = async (e) => {
     } else if (e.target.id === "alert-test") {
       const results = await api("/api/alerts/test", { method: "POST" });
       const failed = results.filter((r) => r.error);
-      toast(failed.length ? failed.map((r) => r.error).join(" · ") : "Test sent. Check your phone.");
+      if (failed.length) toastError(failed.map((r) => errorText(r.error)).join(" · "));
+      else toast("Test sent. Check your phone.");
     }
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
 };
 $("#set-test").onclick = async () => {
-  try { await api("/api/notify-test", { method: "POST" }); toast("Test notification sent"); } catch (e) { toast(e.message); }
+  try { await api("/api/notify-test", { method: "POST" }); toast("Test notification sent"); } catch (e) { toastError(e.message); }
 };
 // Export is a menu: arrow keys move between items, Escape or Tab closes it.
 function setExportMenu(open, focusItem = 0) {
@@ -482,8 +494,16 @@ $("#export-menu").addEventListener("keydown", (e) => {
   }
 });
 $("#scrim").onclick = closeDrawer;
+// A search replaces the folded group; it opens again if it was open.
+$("#device-list").addEventListener("toggle", (e) => {
+  if (e.target.dataset.key === "offline-fold" && e.target.isConnected) state.offlineOpen = e.target.open;
+}, true);
 // One shared tooltip for chart segments.
-document.addEventListener("mousemove", (e) => {
+document.addEventListener("mousemove", showChartTip);
+// Touch screens have no hover: a tap shows the same.
+document.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") showChartTip(e); });
+document.addEventListener("scroll", () => { $("#chart-tip").hidden = true; }, { passive: true, capture: true });
+function showChartTip(e) {
   const tip = $("#chart-tip");
   const target = e.target.closest?.("[data-tip]");
   if (!target) { tip.hidden = true; return; }
@@ -492,7 +512,7 @@ document.addEventListener("mousemove", (e) => {
   const x = Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 8);
   tip.style.left = `${x}px`;
   tip.style.top = `${e.clientY + 14}px`;
-});
+}
 $("#live-btn").onclick = () => setLive(!state.live.on);
 $("#live-stop").onclick = () => setLive(false);
 $("#search").oninput = (e) => { state.query = e.target.value.trim(); renderDevices(state.data?.report); };

@@ -51,6 +51,7 @@ Everything lives in one data folder (the OS data folder, `$NATTOWOK_DATA` or
 | `networks/<key>/inventory.json` | devices, events, presence, dismissed findings, last scan |
 | `networks/<key>/outages.json`, `coverage.json` | outage log and coverage readings per network |
 | `speedtests.json`, `room-checks.json`, `update-check.json` | speed history, recent room checks (one per network, kept 3 days by default), update check |
+| `dashboard.json` | the port the dashboard last opened on, when it isn't 7878 |
 | `oui.tsv.gz`, `flaws.json` | downloaded lists |
 | `.lock` | the cross-process lock file |
 
@@ -106,7 +107,9 @@ which the dashboard polls (every 20 s, faster while a job runs).
 Plain HTML, CSS and classic JavaScript files in `web/`, served from the
 binary. No framework or build step. `web/js/core.js` holds the API helper and
 shared state; each tab has its own file; `events.js` wires events and loads
-last.
+last. The files are compressed in memory the first time they're asked for and
+sent again only when they changed (ETag). `i18n.js` loads first and adds the
+one language file the page needs.
 
 Translations: `web/i18n/strings.py` (dashboard text) and
 `web/i18n/explanations.py` (text the Rust code writes) hold one row per

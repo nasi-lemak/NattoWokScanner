@@ -44,6 +44,9 @@ pub struct Settings {
     /// "went offline" alert is sent (phones and watches get two more, since
     /// they sleep). 0 means the default.
     pub offline_after_misses: u32,
+    /// Forget devices that haven't been seen for this many days and that
+    /// nobody named or wrote anything about. 0 keeps them for good.
+    pub forget_after_days: u32,
 }
 
 /// Room checks are kept for three days unless changed.
@@ -65,6 +68,7 @@ impl Default for Settings {
             update_check: false,
             room_keep_hours: ROOM_KEEP_HOURS,
             offline_after_misses: 2,
+            forget_after_days: 0,
         }
     }
 }
@@ -72,7 +76,10 @@ impl Default for Settings {
 impl Settings {
     /// When a device that stopped answering counts as offline.
     pub fn presence_policy(&self) -> crate::store::PresencePolicy {
-        crate::store::PresencePolicy::with_misses(self.offline_after_misses)
+        crate::store::PresencePolicy {
+            forget_after_days: self.forget_after_days,
+            ..crate::store::PresencePolicy::with_misses(self.offline_after_misses)
+        }
     }
 
     fn path(root: &Path) -> std::path::PathBuf {

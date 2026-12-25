@@ -62,9 +62,9 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | COR-17 | P2 | "DNS slow" when only a secondary server fails | **fixed**: judged by the first configured server that works; failing servers are reported separately |
 | COR-18 | P2 | Bufferbloat grade defaults to A without samples | **fixed**: no answer under load counts as the full 2-second wait |
 | COR-19 | P2 | Localized Windows breaks ping and Wi-Fi parsing | open (needs localized Windows fixtures) |
-| COR-20 | P2 | Heavy `/api/state` poll; no retention | **partly**: an unchanged poll is answered 304 with no body, and only `/api/jobs` is polled while something runs. The server still builds the whole answer for each full poll; no retention limit yet |
+| COR-20 | P2 | Heavy `/api/state` poll; no retention | **partly**: an unchanged poll is answered 304 with no body, and only `/api/jobs` is polled while something runs. Devices gone for months can be forgotten together, or on their own after a time set in Settings (off by default). The server still builds the whole answer for each full poll |
 | COR-21 | P2 | mDNS reflectors absorb other devices' names | open (suspected) |
-| COR-22 | P3 | CLI JSON purity and exit codes | open |
+| COR-22 | P3 | CLI JSON purity and exit codes | **fixed**: with `--json`, stdout holds only JSON, errors included; exit codes 0 to 3 are documented in `nattowok --help`; `scan --fail-on` sets when warnings count |
 | COR-23 | P3 | Ctrl+C ignored during scans in `watch`/`live` | fixed: both loops listen for Ctrl+C while scanning too; a stopped scan isn't saved |
 | COR-24 | P3 | Port-only findings severity | **partly**: a service that names itself (SSH, HTTP, VNC) on the Telnet or FTP port isn't reported as Telnet or FTP; the file-sharing rule needs a device type at least 60% certain; no protocol handshakes yet |
 | COR-25 | P3 | Flaw model matching boundaries | **fixed**: whole names within one text; hostnames aren't used |
@@ -87,22 +87,22 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-05 | P1 | Drawer not modal, stays in tab order | fixed: the drawer is a modal dialog: the page behind it is inert while open, the closed drawer is inert and emptied, focus returns to the row |
 | UX-06 | P1 | Full re-renders destroy focus and state | fixed: panels update in place (`setHTML` in core.js changes only what differs, comparing against the translated text), so focus, open sections, selections and typing survive polls; an idle poll changes no text; the port-check button's state is kept in app state |
 | UX-07 | P2 | Heavy polling | **fixed**: unchanged polls carry no data, running jobs poll only their progress, and a hidden tab doesn't poll |
-| UX-08 | P2 | No pagination; inventory grows without bound | open |
+| UX-08 | P2 | No pagination; inventory grows without bound | **fixed**: more than 10 offline devices are folded into one line, long lists show 150 rows at a time, and "Forget them" (with undo) or a setting clears devices gone for 3 months that nobody named |
 | UX-09 | P2 | "They're all mine" without confirm or undo | **fixed**: "They're all mine" lists the devices and asks first. Forgetting a device and removing an alert or a coverage room can be undone for 10 minutes; unpairing one phone and stopping the background service ask first |
 | UX-10 | P2 | Menus lack semantics and keyboard handling | **fixed**: Export is a menu (arrow keys, Home/End, Escape and Tab close, focus returns); the phone panel is a disclosure (Escape closes and returns focus); Settings is now a page |
 | UX-11 | P2 | Controls without accessible names | **fixed**: labels for tags and notes, "Remove {room}" names translated, the theme button says what it will do, the progress bar is a `progressbar` with its value (its text was already announced only on phase changes) |
-| UX-12 | P2 | Status by colour or tooltip only | **mostly fixed**: Internet check hops say their state in words; the invalid `role="table"` lists are real lists with the bars hidden from screen readers (the values are in the text); live-status colour darkened; reduced motion stops animations too. Chart segments in the presence and outage timelines still show exact values only on hover |
-| UX-13 | P2 | Thin error, loading and empty states | open |
+| UX-12 | P2 | Status by colour or tooltip only | **fixed**: Internet check hops say their state in words; the invalid `role="table"` lists are real lists with the bars hidden from screen readers (the values are in the text); live-status colour darkened; reduced motion stops animations too. A device's week can be read as a list of times, the outage panel lists its outages, and a tap shows a chart value on touch screens |
+| UX-13 | P2 | Thin error, loading and empty states | **fixed**: a failed scan stays on screen with "Try again" until the next one works; other errors stay until closed and are announced as alerts; the page says "Loading…" before its first data; Security offers a scan when there is none. A few low-level causes (for example from the operating system) still show in English |
 | UX-14 | P2 | Phone link gives full admin control | **fixed** (see SEC-01); the phone UI hides what its role can't do |
 | UX-15 | P2 | i18n design gaps (English sentence keys) | open |
-| UX-16 | P2 | All language packs load on every page | open |
+| UX-16 | P2 | All language packs load on every page | **fixed**: a page loads only the language it shows, compressed, and only again when it changed: about 60 to 70 KB of scripts instead of about 920 KB |
 | UX-17 | P2 | Settings buried under the bell; no network switcher | **fixed**: a Settings page (gear button) with grouped sections; it lists every network NattoWok knows and explains that it picks one by its router |
 | UX-18 | P2 | Corrupt data blocks startup or loses settings | **fixed** (see COR-06) |
 | UX-19 | P2 | Packaging gaps | open |
-| UX-20 | P2 | Project docs missing | **partly**: this audit, the backlog, architecture, security model and platform pages, SECURITY.md and CONTRIBUTING.md; no changelog yet |
+| UX-20 | P2 | Project docs missing | **fixed**: this audit, the backlog, architecture, security model and platform pages, SECURITY.md, CONTRIBUTING.md and CHANGELOG.md |
 | UX-21 | P3 | Privacy claims broader than the app | **fixed** in the dashboard and README: "stays on this computer unless you set up alerts"; Settings → Privacy lists each outside service and when it is contacted; the alert hint says names, addresses and (for webhooks) hardware addresses are sent. The release notes file is untracked and not changed |
 | UX-22 | P3 | README drifted from code | **partly**: phone access, room check and storage sections rewritten |
-| UX-23 | P3 | Port and listen assumptions | open |
+| UX-23 | P3 | Port and listen assumptions | **fixed**: the background service keeps the address the dashboard was opened on, and `phone`, `pair` and `service status` use the port that is really running |
 | UX-24 | P3 | Speed results from another network | **fixed**: speed results and the last diagnosis are shown only on the network they came from (results from before networks were recorded show everywhere) |
 | UX-25 | P3 | Room-check result kept indefinitely | **fixed**: one check per network, kept 3 days by default (none to 30 days), delete button and `--forget` |
 | UX-26 | P3 | Smaller packaging gaps | open |

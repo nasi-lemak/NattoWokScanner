@@ -46,7 +46,7 @@ for i, lang in enumerate(LANGS):
         '"use strict";\n'
         f"// {NAMES[lang]} translations of the dashboard. Generated from web/i18n/strings.py\n"
         "// by web/i18n/build.py; edit those, not this file.\n\n"
-        f"registerLanguage({json.dumps(lang)}, {json.dumps(NAMES[lang], ensure_ascii=False)}, {{\n{body},\n}});\n"
+        f"registerLanguage({json.dumps(lang)}, {{\n{body},\n}});\n"
     )
     with open(os.path.join(out_dir, f"lang-{lang}.js"), "w", encoding="utf-8") as f:
         f.write(text)

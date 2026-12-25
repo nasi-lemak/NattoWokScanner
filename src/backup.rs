@@ -37,6 +37,7 @@ const OTHER_FILES: &[&str] = &[
     "room-checks.json",
     "room-check.json",
     "update-check.json",
+    "dashboard.json",
     crate::oui::UPDATED_FILE,
     crate::flaws::UPDATED_FILE,
     "service.log",

@@ -11,6 +11,7 @@ const MOST: usize = 20;
 
 pub(super) enum Removed {
     Device { network: String, device: Box<crate::store::Forgotten> },
+    Devices { network: String, devices: Vec<crate::store::Forgotten> },
     Room { network: String, spot: Box<crate::coverage::Spot> },
     Alert(alerts::AlertTarget),
 }
@@ -61,6 +62,15 @@ pub(super) async fn undo(State(state): State<Shared>, Path(id): Path<String>) ->
                 cur.update(&state.workspace, |inv| inv.unforget(*device))?;
             } else {
                 state.workspace.update(&network, |inv| inv.unforget(*device))?;
+            }
+        }
+        Removed::Devices { network, devices } => {
+            let back = |inv: &mut Inventory| devices.into_iter().rev().for_each(|d| inv.unforget(d));
+            let mut cur = current(&state);
+            if cur.key == network {
+                cur.update(&state.workspace, back)?;
+            } else {
+                state.workspace.update(&network, back)?;
             }
         }
         Removed::Room { network, spot } => {

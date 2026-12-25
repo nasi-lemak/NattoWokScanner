@@ -59,6 +59,12 @@
   <button class="btn small" id="offline-retry" type="button">Try now</button>
 </div>
 
+<div class="offline-bar error-bar" id="scan-error" role="alert" hidden>
+  <span id="scan-error-text"></span>
+  <span class="actions"><button class="btn small primary changes" type="button" data-scan-now>Try again</button>
+  <button class="btn small" id="scan-error-close" type="button">Hide</button></span>
+</div>
+
 <nav aria-label="Sections">
 <div class="tabs" role="tablist" aria-label="Sections">
   <button role="tab" id="tabbtn-overview" aria-controls="tab-overview" data-tab="overview" aria-selected="true" tabindex="0"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span class="tab-long">Overview</span><span class="tab-short">Home</span></button>
@@ -71,7 +77,7 @@
 
 <main>
   <div id="update-banner" class="banner update-banner" role="status" hidden></div>
-  <section id="tab-overview" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-overview"><h2 class="sr-only">Overview</h2><div id="tab-overview-body"></div></section>
+  <section id="tab-overview" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-overview"><h2 class="sr-only">Overview</h2><div id="tab-overview-body"><p class="loading">Loading…</p></div></section>
   <section id="tab-devices" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-devices" hidden>
     <h2 class="sr-only">Devices</h2>
     <div class="stats" id="stats"></div>
@@ -100,7 +106,7 @@
       <button class="btn small" id="live-stop">Stop</button>
     </div>
     <div id="review-banner" class="banner" hidden></div>
-    <div id="device-list" class="device-list"></div>
+    <div id="device-list" class="device-list"><p class="loading">Loading…</p></div>
   </section>
 
   <section id="tab-security" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-security" hidden><h2 class="sr-only">Security</h2><div id="tab-security-body"></div></section>
@@ -218,6 +224,13 @@
         <button type="button" class="btn small ghost" id="guide-show">Show the getting-started guide</button>
         <div class="set-block owner-only">
           <h4>Your data</h4>
+          <label for="set-forget">Forget devices you never named, once they've been gone for</label>
+          <select id="set-forget">
+            <option value="0">Never forget them</option>
+            <option value="90">3 months</option>
+            <option value="180">6 months</option>
+            <option value="365">1 year</option>
+          </select>
           <p class="hint">To save everything to one file or bring it back, run these on this computer:</p>
           <p class="mono" translate="no">nattowok backup<br>nattowok restore &lt;file&gt;</p>
           <button type="button" class="btn small danger" id="delete-data">Delete everything</button>
@@ -233,15 +246,12 @@
 <div class="scrim" id="scrim" hidden></div>
 <dialog class="review" id="review" aria-label="Review devices"></dialog>
 <div class="chart-tip" id="chart-tip" hidden></div>
+<div id="errors" role="alert"><div class="toast error" id="error-toast" hidden><span id="error-text"></span><button type="button" class="btn small" id="error-close">Close</button></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span><button class="btn small" id="toast-action" hidden></button></div>
 
 <footer>NattoWok Scanner __VERSION__ · Your network data stays on this computer unless you set up alerts. No account, no cloud.</footer>
 <!-- Loaded in order; they share one scope, and events.js starts things up. -->
 <script src="/js/i18n.js"></script>
-<script src="/js/lang-ms.js"></script>
-<script src="/js/lang-zh-CN.js"></script>
-<script src="/js/lang-id.js"></script>
-<script src="/js/lang-ta.js"></script>
 <script src="/js/core.js"></script>
 <script src="/js/devices.js"></script>
 <script src="/js/review.js"></script>

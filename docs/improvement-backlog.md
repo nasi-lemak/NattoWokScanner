@@ -126,7 +126,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** polling recovers after errors and restarts, with a visible "reconnecting" state; renders keep focus and open sections; stale data labelled on every tab; lighter state endpoint.
 
 ### B-033 Accessibility to WCAG 2.2 AA
-- **Priority:** P2 · **Status:** mostly done (menus, names, landmarks and an axe pass on every tab, both themes and phone size; hover-only chart values remain, see UX-12)
+- **Priority:** P2 · **Status:** done (menus, names, landmarks, chart values without a mouse, and an axe pass on every tab, both themes and phone size); not tried with real screen reader users
 - **Evidence:** UX-04, UX-05, UX-10, UX-11, UX-12, UX-28.
 - **Acceptance:** all controls keyboard-reachable; drawer is a modal dialog with focus trap and return; menus follow the menu-button pattern; no status by colour alone; axe reports no serious violations on every tab.
 
@@ -146,6 +146,10 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Priority:** P2 · **Status:** done · **Evidence:** UX-29 to UX-32
 - **Acceptance:** a fix can be confirmed from its warning; setup steps are done where they're listed; the first scan shows devices as they answer; the change history can be searched.
 
+### B-038 Lasting errors, long lists, scripts
+- **Priority:** P2 · **Status:** done · **Evidence:** UX-08, UX-13, UX-23, COR-22
+- **Acceptance:** an error can be read at any speed and says what to do; hundreds of old devices don't bury the current ones; `--json` output always parses and exit codes are documented.
+
 ### B-040 History and incidents
 - **Priority:** P2 · **Status:** not started
 - **Acceptance:** latency, loss, DNS and speed history with 1h/24h/7d/30d views; monitoring gaps distinguished from outages; correlated incidents (many devices at once, DNS-only failures, evening congestion) with acknowledge and resolve.
@@ -160,8 +164,8 @@ else is exposed to phones), then correctness of what the dashboard says.
 
 ### B-043 Localisation structure
 - **Priority:** P2 · **Status:** partly · **Evidence:** UX-15, UX-16
-- **Done:** all new text translated into the four languages (AI-written, not reviewed by native speakers).
-- **Acceptance:** load only the chosen language; plural forms; locale formatting of numbers and dates everywhere; a checker that fails on dashboard text without a row.
+- **Done:** all new text translated into the four languages (AI-written, not reviewed by native speakers); a page loads only its language.
+- **Acceptance:** plural forms; locale formatting of numbers and dates everywhere; a checker that fails on dashboard text without a row.
 
 ---
 

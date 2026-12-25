@@ -47,7 +47,8 @@ use settings_api::*;
 use undo::*;
 
 const INDEX: &str = include_str!("../web/index.html");
-/// The dashboard's scripts, in the order index.html loads them.
+/// The dashboard's scripts, in the order they load. Of the languages, a page
+/// only asks for the one it shows (see i18n.js).
 const SCRIPTS: &[(&str, &str)] = &[
     ("i18n.js", include_str!("../web/js/i18n.js")),
     ("lang-ms.js", include_str!("../web/js/lang-ms.js")),
@@ -67,9 +68,9 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("pair.js", include_str!("../web/js/pair.js")),
 ];
 
-async fn script(Path(name): Path<String>) -> Response {
+async fn script(Path(name): Path<String>, headers: HeaderMap) -> Response {
     match SCRIPTS.iter().find(|(n, _)| *n == name) {
-        Some((_, body)) => asset("text/javascript; charset=utf-8", body),
+        Some((_, body)) => asset(&headers, "text/javascript; charset=utf-8", body),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -197,7 +198,8 @@ pub struct AppState {
     /// The extra listener on the local network for phones, when on.
     phone: Mutex<Option<PhoneListener>>,
     /// The port the dashboard listens on, once bound.
-    port: std::sync::OnceLock<u16>,
+    /// Where the dashboard really listens, once it does.
+    addr: std::sync::OnceLock<SocketAddr>,
     /// Started by `nattowok service install` rather than by hand.
     service_mode: bool,
     /// Whether the background service is installed (checked every 20 s;
@@ -556,19 +558,59 @@ fn html_escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
-fn asset(content_type: &'static str, body: &'static str) -> Response {
-    ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "no-cache")], body).into_response()
+/// A file built into the program, compressed once, the first time it's asked for.
+struct Packed {
+    tag: String,
+    gzip: Vec<u8>,
+}
+
+fn packed(body: &'static str) -> Arc<Packed> {
+    static PACKED: Mutex<Vec<(usize, Arc<Packed>)>> = Mutex::new(Vec::new());
+    // The files never move or change while the program runs.
+    let place = body.as_ptr() as usize;
+    if let Some((_, p)) = PACKED.locked().iter().find(|(at, _)| *at == place) {
+        return p.clone();
+    }
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let gzip = std::io::Write::write_all(&mut enc, body.as_bytes()).and_then(|()| enc.finish()).unwrap_or_default();
+    let p = Arc::new(Packed { tag: format!("W/{}", etag(body.as_bytes())), gzip });
+    PACKED.locked().push((place, p.clone()));
+    p
+}
+
+/// The browser asks each time whether its copy is current (a new version of
+/// NattoWok shows at once) and gets the file again only when it isn't.
+fn asset(headers: &HeaderMap, content_type: &'static str, body: &'static str) -> Response {
+    let file = packed(body);
+    let says = |name, what: &str| {
+        headers.get(name).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(',').any(|x| x.trim() == what))
+    };
+    let common = [
+        (header::ETAG, file.tag.clone()),
+        (header::CACHE_CONTROL, "no-cache".into()),
+        (header::VARY, "accept-encoding".into()),
+    ];
+    if says(header::IF_NONE_MATCH, &file.tag) {
+        return (StatusCode::NOT_MODIFIED, common).into_response();
+    }
+    if says(header::ACCEPT_ENCODING, "gzip") && !file.gzip.is_empty() {
+        let kind = [(header::CONTENT_TYPE, content_type), (header::CONTENT_ENCODING, "gzip")];
+        return (common, kind, file.gzip.clone()).into_response();
+    }
+    (common, [(header::CONTENT_TYPE, content_type)], body).into_response()
+}
+
+fn etag(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    let hash = sha2::Sha256::digest(bytes);
+    format!("\"{}\"", hash[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
 /// Everything the dashboard shows. Answers 304 without a body when nothing
 /// changed since the version the page already has, which is most polls.
 async fn state_json(State(state): State<Shared>, headers: HeaderMap) -> ApiResult<Response> {
     let body = serde_json::to_vec(&state_view(&state)).map_err(anyhow::Error::from)?;
-    let tag = {
-        use sha2::Digest;
-        let hash = sha2::Sha256::digest(&body);
-        format!("\"{}\"", hash[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
-    };
+    let tag = etag(&body);
     let known = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok());
     if known == Some(tag.as_str()) {
         return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response());
@@ -605,12 +647,14 @@ fn state_view(state: &AppState) -> serde_json::Value {
         "update_check": settings.update_check,
         "room_keep_hours": settings.room_keep_hours,
         "offline_after_misses": settings.presence_policy().offline_after_misses,
+        "forget_after_days": settings.forget_after_days,
         "alerts": settings.alerts.iter().map(|a| json!({ "id": a.id(), "description": a.describe() })).collect::<Vec<_>>(),
     });
     json!({
         "settings": settings_view,
         "recovered": crate::files::recoveries(),
         "scan_log": scan_log,
+        "long_gone": cur.inv.long_gone(crate::store::LONG_GONE_DAYS, Utc::now()).len(),
         "watch_gap_hours": crate::store::WATCH_GAP_HOURS,
         "next_scan_at": next_scan_at,
         "service_mode": state.service_mode,
@@ -779,8 +823,8 @@ pub fn router(state: Shared, access: Access) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/js/{name}", get(script))
-        .route("/style.css", get(|| async { asset("text/css; charset=utf-8", STYLE) }))
-        .route("/icon.svg", get(|| async { asset("image/svg+xml", ICON) }))
+        .route("/style.css", get(|h: HeaderMap| async move { asset(&h, "text/css; charset=utf-8", STYLE) }))
+        .route("/icon.svg", get(|h: HeaderMap| async move { asset(&h, "image/svg+xml", ICON) }))
         .route("/icons/{name}", get(png_icon))
         .route("/apple-touch-icon.png", get(|| png_icon(Path("apple-touch-icon.png".into()))))
         .route("/manifest.webmanifest", get(manifest))
@@ -802,6 +846,7 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/coverage/{room}", axum::routing::delete(remove_coverage))
         .route("/api/outages/report", get(outage_report))
         .route("/api/trust-all", post(trust_all))
+        .route("/api/forget-long-gone", post(forget_long_gone))
         .route("/api/devices/{id}", patch(update_device).delete(forget_device))
         .route("/api/devices/{id}/wake", post(wake_device))
         .route("/api/devices/{id}/deep-scan", post(deep_scan))
@@ -842,13 +887,6 @@ pub struct ServeOptions {
 }
 
 /// Whether a NattoWok dashboard is already answering at `addr`.
-async fn already_running(addr: SocketAddr) -> bool {
-    let probe_addr = if addr.ip().is_unspecified() { SocketAddr::from(([127, 0, 0, 1], addr.port())) } else { addr };
-    crate::http::get(probe_addr, &format!("localhost:{}", addr.port()), "/", Duration::from_secs(2))
-        .await
-        .is_ok_and(|r| r.body.contains("nattowok-token"))
-}
-
 pub async fn serve(opts: ServeOptions) -> Result<()> {
     let workspace = Workspace::new(opts.data_dir);
     let (key, inventory) = if opts.scan_opts.demo {
@@ -881,7 +919,7 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         scan_opts: opts.scan_opts,
         settings: Mutex::new(settings),
         phone: Mutex::new(None),
-        port: std::sync::OnceLock::new(),
+        addr: std::sync::OnceLock::new(),
         service_mode: opts.service_mode,
         bg_installed: std::sync::atomic::AtomicBool::new(crate::service::installed()),
         shutdown: tokio::sync::Notify::new(),
@@ -898,7 +936,7 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
     let listener = match tokio::net::TcpListener::bind(opts.listen).await {
         Ok(l) => l,
         // Most likely the background service: just open that one.
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && already_running(opts.listen).await => {
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && crate::service::answers(opts.listen).await => {
             let url = format!("http://localhost:{}/", opts.listen.port());
             println!("NattoWok is already running (probably in the background): {url}");
             if opts.open_browser {
@@ -912,7 +950,10 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         ),
     };
     let addr = listener.local_addr()?;
-    let _ = state.port.set(addr.port());
+    let _ = state.addr.set(addr);
+    if !demo && let Err(e) = crate::service::remember_port(state.workspace.root(), addr.port()) {
+        eprintln!("warning: {e:#}");
+    }
     let url = if remote {
         // A wildcard address isn't something to type into a phone.
         let shown = if addr.ip().is_unspecified() {
@@ -963,6 +1004,7 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         .with_graceful_shutdown(async move {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {}
+                _ = terminated() => {}
                 _ = stop.shutdown.notified() => {}
             }
         })
@@ -977,6 +1019,16 @@ pub async fn serve(opts: ServeOptions) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The system asking the program to stop (`kill`, logging out).
+async fn terminated() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        term.recv().await;
+        return;
+    }
+    std::future::pending::<()>().await
 }
 
 fn open_browser(url: &str) {
@@ -1034,6 +1086,34 @@ mod tests {
         assert!(j.error.unwrap().starts_with("Stopped."));
     }
 
+    #[tokio::test]
+    async fn scripts_are_compressed_and_only_sent_again_when_they_change() {
+        let ask = |headers: &[(&str, &str)]| {
+            let mut req = HttpRequest::get("/js/lang-ta.js").header("host", "localhost:7878");
+            for (k, v) in headers {
+                req = req.header(*k, *v);
+            }
+            router(test_state(), Access::Local).oneshot(req.body(Body::empty()).unwrap())
+        };
+        let body = |r: Response| async { axum::body::to_bytes(r.into_body(), 10 << 20).await.unwrap() };
+        let plain = ask(&[]).await.unwrap();
+        assert!(!plain.headers().contains_key(header::CONTENT_ENCODING));
+        let tag = plain.headers()[header::ETAG].to_str().unwrap().to_string();
+        let plain = body(plain).await;
+
+        let small = ask(&[("accept-encoding", "gzip, deflate, br")]).await.unwrap();
+        assert_eq!(small.headers()[header::CONTENT_ENCODING], "gzip");
+        let small = body(small).await;
+        assert!(small.len() * 3 < plain.len(), "{} of {}", small.len(), plain.len());
+        let mut back = Vec::new();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&small[..]), &mut back).unwrap();
+        assert_eq!(back, plain);
+
+        let same = ask(&[("if-none-match", &tag)]).await.unwrap();
+        assert_eq!(same.status(), StatusCode::NOT_MODIFIED);
+        assert!(body(same).await.is_empty());
+    }
+
     #[test]
     fn one_job_at_a_time_and_the_flag_clears_on_failure() {
         let flag = std::sync::atomic::AtomicBool::new(false);
@@ -1062,7 +1142,7 @@ mod tests {
             current: Mutex::new(Current { key: "test".into(), inv: Inventory::default(), mtime: None }),
             settings: Mutex::new(SettingsCell { value: Settings::default(), mtime: None }),
             phone: Mutex::new(None),
-            port: std::sync::OnceLock::new(),
+            addr: std::sync::OnceLock::new(),
             service_mode: false,
             bg_installed: std::sync::atomic::AtomicBool::new(false),
             shutdown: tokio::sync::Notify::new(),

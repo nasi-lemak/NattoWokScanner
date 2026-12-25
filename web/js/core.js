@@ -143,10 +143,17 @@ function esc(value) {
 }
 
 async function api(path, options = {}) {
-  return answer(await fetch(path, {
-    ...options,
-    headers: { "x-nattowok-token": TOKEN, ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) },
-  }));
+  let resp;
+  try {
+    resp = await fetch(path, {
+      ...options,
+      headers: { "x-nattowok-token": TOKEN, ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) },
+    });
+  } catch (_) {
+    // The browser's own words for this ("Failed to fetch") explain nothing.
+    throw new Error("Can't reach NattoWok. Is it still running?");
+  }
+  return answer(resp);
 }
 
 // The JSON in a response, or an error saying what the server said.
@@ -178,6 +185,21 @@ function toast(message, action) {
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (el.hidden = true), action ? 9000 : 3200);
+}
+
+// What went wrong stays on screen until it's closed: it may take a while to
+// read, and nothing else says it.
+function toastError(message) {
+  setText($("#error-text"), errorText(message));
+  $("#error-toast").hidden = false;
+}
+
+// Server errors often end in their cause ("couldn't save: disk full"): when
+// the whole isn't known, each part is translated on its own.
+function errorText(message) {
+  const s = String(message);
+  const tr = t(s);
+  return I18N.lang === "en" || tr !== s ? tr : s.split(": ").map((part) => t(part)).join(": ");
 }
 
 function secondsAgo(ms) {
@@ -403,7 +425,7 @@ function removedToast(message, r) {
       try {
         await api(`/api/undo/${encodeURIComponent(r.undo)}`, { method: "POST" });
         toast(t("Undone"));
-      } catch (e) { toast(e.message); }
+      } catch (e) { toastError(e.message); }
       refresh();
     },
   });

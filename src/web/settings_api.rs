@@ -13,6 +13,7 @@ pub(super) struct SettingsUpdate {
     update_check: Option<bool>,
     room_keep_hours: Option<u32>,
     offline_after_misses: Option<u32>,
+    forget_after_days: Option<u32>,
 }
 
 pub(super) async fn update_settings(
@@ -45,6 +46,10 @@ pub(super) async fn update_settings(
         }
         if let Some(u) = update.update_check {
             s.update_check = u;
+        }
+        if let Some(days) = update.forget_after_days {
+            // Shorter than a month would forget people on holiday.
+            s.forget_after_days = if days == 0 { 0 } else { days.clamp(30, 3650) };
         }
         if let Some(m) = update.offline_after_misses {
             s.offline_after_misses = m.clamp(1, 20);

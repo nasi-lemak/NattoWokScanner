@@ -4,6 +4,24 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Lighter pages, lasting errors, long lists, script-friendly commands
+
+**Backlog:** B-033, B-038, B-043 (partly) · **Findings:** COR-20 (partly), COR-22, UX-08, UX-12, UX-13, UX-16, UX-20, UX-23
+
+Changed:
+- A page loads only the language it shows (`i18n.js` adds that one script). The built-in files are sent compressed, with an ETag, so they're only sent again when they changed: about 60 to 70 KB of scripts instead of about 920 KB. If a language file doesn't arrive, the page is in English.
+- A failed scan stays on screen with "Try again" until a scan works or it's hidden. Other errors stay until closed. When the server can't be reached the message says so, instead of the browser's "Failed to fetch".
+- More than 10 offline devices are folded into one line; long lists show 150 rows at a time. Devices gone for 3 months that have no name, note, tag or chosen type can be forgotten together, with undo (`POST /api/forget-long-gone`, `nattowok forget --unseen-for DAYS`). A setting does it after each scan (`forget_after_days`, off by default).
+- A device's week can be opened as a list of times. A tap shows a chart value on touch screens.
+- With `--json`, stdout is only JSON: `[]` for no devices, `{"error": …}` for a failure, notes on stderr. Exit code 3 means the command worked and found a problem.
+- The dashboard's port is remembered in `dashboard.json`. `phone`, `pair` and `service status` use it, and "Run in the background" passes the address on to the service.
+- The demo deletes its data when the system stops it too, not only on Ctrl+C.
+- CHANGELOG.md.
+
+Checked: 185 tests (175 without default features); clippy with and without default features; 1443 translation strings; every `--json` command on an empty data folder; `scan --fail-on high` and `doctor` in an isolated network namespace with a Telnet listener and no internet (both exit 3); a dashboard on port 7999 found by `service status` and `pair`; a browser run with 320 made-up old devices (fold, paging, search, forget, undo), failed scans, lost connections and all five languages at phone size; axe on every tab, desktop, dark and phone: no violations.
+
+Not checked: installing the background service on another port on a real desktop (only the command it writes is tested).
+
 ## Accuracy: no claims beyond what was checked
 
 **Backlog:** B-036 · **Findings:** COR-08, COR-12, COR-13, COR-15 to COR-18, COR-24, COR-25, COR-27, COR-31, UX-27

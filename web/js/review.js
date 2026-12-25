@@ -26,11 +26,11 @@ async function trustAllShown() {
         try {
           for (const id of r.ids) await api(`/api/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ trusted: false }) });
           toast(t("Undone"));
-        } catch (e) { toast(e.message); }
+        } catch (e) { toastError(e.message); }
         refresh();
       },
     });
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
 }
 
 function kindOptions(d) {
@@ -98,14 +98,14 @@ function renderReview() {
       await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: "PATCH", body: JSON.stringify(patch) });
       review.mine += 1;
       nextReview();
-    } catch (e) { toast(`Couldn't save: ${e.message}`); }
+    } catch (e) { toastError(`Couldn't save: ${e.message}`); }
   };
   $("#rv-no").onclick = async () => {
     try {
       await api(`/api/devices/${encodeURIComponent(d.id)}`, { method: "PATCH", body: JSON.stringify({ tags: [...(d.tags || []), "unrecognised"] }) });
       review.unknown.push(name(d));
       nextReview();
-    } catch (e) { toast(`Couldn't save: ${e.message}`); }
+    } catch (e) { toastError(`Couldn't save: ${e.message}`); }
   };
   $("#rv-find").onclick = () => {
     dlg.close();

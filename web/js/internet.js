@@ -16,7 +16,7 @@ function speedPanel(d) {
   const button = `<button class="btn ${last ? "" : "primary"}" id="speed-btn" ${job.running ? "disabled" : ""}>${job.running ? "Testing…" : last ? "Test again" : "Test my speed"}</button>`;
   const head = `<div class="speed-head"><div><h3>Speed and lag under load</h3>
     <p class="hint">Measures download and upload speed, and how much delay grows while the line is busy (the reason calls stutter while someone streams). Uses Cloudflare's speed test: about 15 seconds and up to ~450 MB of data.</p></div>${button}</div>`;
-  if (job.error && !job.running) return `<div class="panel">${head}<p class="badge bad">${esc(job.error)}</p></div>`;
+  if (job.error && !job.running) return `<div class="panel">${head}<p class="badge bad">${esc(errorText(job.error))}</p></div>`;
   if (!last) return `<div class="panel">${head}${planSection(d)}</div>`;
   const busyMs = Math.max(last.loaded_down_ms, last.loaded_up_ms);
   const gradeClass = { A: "good", B: "good", C: "warn", D: "bad", F: "bad" }[last.grade];
@@ -270,7 +270,7 @@ function diagnoseSection(d) {
       <span><strong>Is the internet slow or broken?</strong> The doctor tests each step between you and the internet and tells you which one is the problem, and what to try.</span>
       <button class="btn primary" id="doctor-btn" ${running ? "disabled" : ""}>${running ? "Diagnosing…" : diag ? "Run again" : "Diagnose my connection"}</button>
     </div>`;
-  if (!diag) return intro + (d.doctor.error ? `<p class="badge bad">${esc(d.doctor.error)}</p>` : "");
+  if (!diag) return intro + (d.doctor.error ? `<p class="badge bad">${esc(errorText(d.doctor.error))}</p>` : "");
   const byId = Object.fromEntries(diag.checks.map((c) => [c.id, c]));
   const hops = HOPS.filter((h) => h.id !== "wifi" || byId.wifi);
   const configuredDns = diag.dns.find((x) => x.configured)?.median_ms;

@@ -117,7 +117,7 @@ function whySection(d) {
   const intro = `<div class="why-head"><div><h3>Can't print, cast or connect to it?</h3>
       <p class="hint">Checks whether it's on, where it went, whether its service answers, and whether phones can find it.</p></div>
       <button class="btn small ${w && !w.running ? "" : "primary"}" id="act-why" ${w?.running ? "disabled" : ""}>${w?.running ? "Checking…" : w ? "Check again" : "Find out why"}</button></div>`;
-  if (!w || w.running || !w.help) return `<div class="section why">${intro}${w?.error ? `<p class="badge bad">${esc(w.error)}</p>` : ""}</div>`;
+  if (!w || w.running || !w.help) return `<div class="section why">${intro}${w?.error ? `<p class="badge bad">${esc(errorText(w.error))}</p>` : ""}</div>`;
   const h = w.help;
   const tone = { pass: "pass", skip: "pass", warn: "warn", fail: "fail" }[h.status];
   const checks = h.checks.map((c) => `<div class="check">
@@ -154,7 +154,7 @@ async function undoMerge(d) {
     const r = await api(`/api/devices/${encodeURIComponent(d.id)}/undo-merge`, { method: "POST" });
     toast(t("Separated: {name} is its own device again.", { name: r.earlier }));
     await refresh();
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
 }
 
 async function saveDevice(id, patch) {
@@ -162,7 +162,7 @@ async function saveDevice(id, patch) {
     await api(`/api/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
     await refresh();
   } catch (e) {
-    toast(`Couldn't save: ${e.message}`);
+    toastError(`Couldn't save: ${e.message}`);
   }
 }
 
@@ -174,7 +174,7 @@ function wireDrawer(d) {
       const r = await api(`/api/devices/${encodeURIComponent(d.id)}/merge`, { method: "POST", body: JSON.stringify({ other: d.possible_match.id }) });
       toast(t("Got it: this is {name}. Its name and history carry over.", { name: r.name }), { label: t("Undo"), run: () => undoMerge(d) });
       await refresh();
-    } catch (e) { toast(e.message); }
+    } catch (e) { toastError(e.message); }
   };
   const mergedYes = $("#merged-yes");
   if (mergedYes) mergedYes.onclick = async () => {
@@ -182,7 +182,7 @@ function wireDrawer(d) {
       const r = await api(`/api/devices/${encodeURIComponent(d.id)}/confirm-match`, { method: "POST" });
       toast(t("Confirmed: this is {name}.", { name: r.name }));
       await refresh();
-    } catch (e) { toast(e.message); }
+    } catch (e) { toastError(e.message); }
   };
   const mergedUndo = $("#merged-undo");
   if (mergedUndo) mergedUndo.onclick = () => undoMerge(d);
@@ -193,7 +193,7 @@ function wireDrawer(d) {
       toast("Noted. Give this one its own name.");
       await refresh();
       $("#dev-name")?.focus();
-    } catch (e) { toast(e.message); }
+    } catch (e) { toastError(e.message); }
   };
   const nameInput = $("#dev-name");
   nameInput.onchange = () => {
@@ -210,7 +210,7 @@ function wireDrawer(d) {
   };
   const wake = $("#act-wake");
   if (wake) wake.onclick = async () => {
-    try { await api(`/api/devices/${encodeURIComponent(d.id)}/wake`, { method: "POST" }); toast("Wake-up packet sent. Give it a minute to boot."); } catch (e) { toast(e.message); }
+    try { await api(`/api/devices/${encodeURIComponent(d.id)}/wake`, { method: "POST" }); toast("Wake-up packet sent. Give it a minute to boot."); } catch (e) { toastError(e.message); }
   };
   const why = $("#act-why");
   if (why) why.onclick = async () => {
@@ -233,7 +233,7 @@ function wireDrawer(d) {
     try {
       const ports = await api(`/api/devices/${encodeURIComponent(d.id)}/deep-scan`, { method: "POST" });
       toast(`${ports.length} open port${ports.length === 1 ? "" : "s"} found`);
-    } catch (e) { toast(e.message); }
+    } catch (e) { toastError(e.message); }
     state.deepScan = null;
     await refresh();
   };
@@ -245,7 +245,7 @@ function wireDrawer(d) {
       closeDrawer();
       removedToast(t("Forgot {name}", { name: name(d) }), r);
       await refresh();
-    } catch (e) { toast(e.message); }
+    } catch (e) { toastError(e.message); }
   };
 }
 

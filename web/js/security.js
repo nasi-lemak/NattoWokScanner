@@ -34,7 +34,7 @@ async function checkFinding(id) {
     }
   } catch (e) {
     state.checking = state.recheck = null;
-    toast(e.message);
+    toastError(e.message);
   }
   await refresh();
 }
@@ -137,7 +137,7 @@ function scoreTone(report) {
 function renderSecurity(report) {
   const el = $("#tab-security-body");
   if (!report) {
-    setHTML(el, `<div class="empty"><h3>Run a scan first</h3></div>`);
+    setHTML(el, `<div class="empty"><h3>Run a scan first</h3><p>A scan looks for open doors, known flaws and risky settings on your devices.</p>${state.data?.scan?.running ? "" : `<button type="button" class="btn primary changes" data-scan-now>Scan now</button>`}</div>`);
     return;
   }
   const all = [...report.findings, ...report.devices.flatMap((d) => d.findings || [])];

@@ -227,6 +227,9 @@ a.btn { display: inline-block; text-decoration: none; color: var(--text); }
 .demo-bar { padding: 8px 24px; background: var(--info-soft); color: var(--info-text); font-size: 14px; border-bottom: 1px solid var(--border); }
 .offline-bar { display: flex; align-items: center; gap: 12px; padding: 10px 24px; background: var(--warn-soft); color: var(--warn-text); font-size: 14px; }
 #offline-retry { margin-left: auto; }
+.error-bar { background: var(--bad-soft); color: var(--text); flex-wrap: wrap; }
+.error-bar .actions { margin-left: auto; display: flex; gap: 8px; }
+.loading { color: var(--muted); padding: 24px 0; text-align: center; }
 
 .tabs { display: flex; gap: 4px; padding: 12px 24px 0; overflow-x: auto; border-bottom: 1px solid var(--border); }
 .tabs button {
@@ -509,6 +512,8 @@ textarea { min-height: 70px; resize: vertical; }
   display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px);
 }
 .toast .btn { background: var(--bg); color: var(--text); border-color: transparent; }
+/* Above the ordinary one, so both can be read. */
+.toast.error { bottom: 84px; background: var(--bad-soft); color: var(--text); border: 1px solid var(--bad); overflow-wrap: anywhere; }
 
 @media (max-width: 720px) {
   .topbar, main, .tabs, .progress { padding-left: 16px; padding-right: 16px; }
@@ -608,6 +613,16 @@ textarea { min-height: 70px; resize: vertical; }
 .device-list.grouped { display: block; }
 .device-group { margin-bottom: 18px; }
 .group-head { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.sec-more > summary .group-head::before { content: "▸"; font-size: 12px; transition: transform .15s; }
+.sec-more[open] > summary .group-head::before { transform: rotate(90deg); }
+.tidy { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin: 0 0 10px; padding: 10px 14px; border-radius: var(--radius); background: var(--surface-2); font-size: 14px; }
+.more-rows { justify-self: center; margin: 10px auto; display: block; }
+.times { margin-top: 10px; font-size: 14px; }
+.times summary { cursor: pointer; color: var(--muted); }
+.times dl { margin: 8px 0 0; display: grid; gap: 4px; }
+.times dl div { display: grid; grid-template-columns: 110px 1fr; gap: 10px; }
+.times dt { color: var(--muted); }
+.times dd { margin: 0; }
 .badge.to-review { background: var(--warn-soft); color: var(--warn-text); }
 
 /* First launch */
@@ -663,6 +678,7 @@ textarea { min-height: 70px; resize: vertical; }
     overflow-y: auto; overscroll-behavior: contain;
   }
   .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .toast.error { bottom: calc(136px + env(safe-area-inset-bottom)); }
   /* Summary tiles in one compact row. */
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .stat { padding: 8px 8px 9px; }

@@ -35,6 +35,10 @@ function renderSettings(d) {
     }
     auto.value = String(s.auto_scan_minutes || 0);
     $("#set-notify").checked = !!s.notifications;
+    const forget = $("#set-forget");
+    const days = s.forget_after_days || 0;
+    if (![...forget.options].some((o) => Number(o.value) === days)) forget.add(new Option(new Intl.NumberFormat(LOCALE(), { style: "unit", unit: "day", unitDisplay: "long" }).format(days), days));
+    forget.value = String(days);
   }
   $("#settings-dot").hidden = !s.auto_scan_minutes;
   const alerts = s.alerts || [];
@@ -74,7 +78,7 @@ async function waitForServer() {
     await new Promise((r) => setTimeout(r, 1000));
   }
   state.reconnecting = false;
-  toast("The background copy didn't start. Open NattoWok again, or run `nattowok service status` in a terminal.");
+  toastError("The background copy didn't start. Open NattoWok again, or run `nattowok service status` in a terminal.");
 }
 
 async function setBackground(action) {
@@ -91,7 +95,7 @@ async function setBackground(action) {
     }
     toast(action === "install" ? "NattoWok now runs in the background" : "NattoWok no longer runs in the background");
   } catch (e) {
-    toast(`Couldn't change that: ${e.message}`);
+    toastError(`Couldn't change that: ${e.message}`);
   }
   state.bgBusy = false;
   await refresh();
@@ -137,7 +141,7 @@ async function checkUpdateNow() {
     const st = await api("/api/update-check", { method: "POST" });
     toast(st.newer ? t("NattoWok {v} is out.", { v: st.latest }) : "You have the latest version.");
   } catch (e) {
-    toast(`Couldn't check: ${e.message}`);
+    toastError(`Couldn't check: ${e.message}`);
   }
   state.updateBusy = false;
   await refresh();
@@ -151,7 +155,7 @@ async function updateLists() {
     const failed = [r.vendors, r.flaws].filter((x) => !x.ok).map((x) => x.message);
     toast(failed.length ? `Some lists couldn't be updated: ${failed.join("; ")}` : "Lists updated. The next scan uses them.");
   } catch (e) {
-    toast(`Couldn't update: ${e.message}`);
+    toastError(`Couldn't update: ${e.message}`);
   }
   state.listsBusy = false;
   await refresh();
@@ -185,9 +189,24 @@ function renderHeader(d) {
     const found = jobName === "scan" ? (scan.found || []).length : 0;
     setText($("#progress-text"), found ? `${t(`${job.phase}…`)} · ${t("{n} found", { n: found })}` : `${job.phase}…`);
   }
-  if (scan.error && !scan.running && state.lastError !== scan.error) {
-    state.lastError = scan.error;
-    toast(scan.error);
+  renderScanError(scan);
+}
+
+// A scan that failed is said until the next one works, or it's hidden. One
+// that someone stopped only gets a short word.
+function renderScanError(scan) {
+  const error = !scan.running && scan.error;
+  const stopped = error && error.startsWith("Stopped.");
+  if (stopped && state.stoppedAt && state.stoppedAt !== scan.finished_at) toast(error);
+  state.stoppedAt = stopped ? scan.finished_at : state.stoppedAt || "none";
+  const show = !!error && !stopped && state.hiddenError !== scan.finished_at;
+  const bar = $("#scan-error");
+  bar.dataset.at = scan.finished_at || "";
+  if (show) setText($("#scan-error-text"), t("The last scan didn't work: {t_error}", { t_error: errorText(error) }));
+  if (bar.hidden !== !show) {
+    bar.hidden = !show;
+    // Scrolled down, the bar is out of sight above.
+    if (show && bar.getBoundingClientRect().bottom < 80) toastError(bar.firstElementChild.textContent);
   }
 }
 
@@ -262,10 +281,41 @@ function groupedRows(devices) {
   for (const d of devices) byGroup.get(groupOf(d)).push(d);
   return order.filter((id) => byGroup.get(id).length).map((id) => {
     const list = byGroup.get(id).sort((a, b) => (b.is_gateway - a.is_gateway) || name(a).localeCompare(name(b)));
-    return `<section class="device-group" aria-labelledby="group-${id}">
-      <h3 class="group-head" id="group-${id}">${label[id]} <span class="count">${list.length}</span></h3>
-      <div class="device-list">${list.map(deviceRow).join("")}</div></section>`;
+    const head = `<h3 class="group-head" id="group-${id}">${label[id]} <span class="count">${list.length}</span></h3>`;
+    const rows = `<div class="device-list">${someRows(list, id)}</div>`;
+    if (id !== "offline") return `<section class="device-group" aria-labelledby="group-${id}">${head}${rows}</section>`;
+    // Everything that ever visited adds up; folded, it doesn't bury the rest.
+    const fold = list.length > FOLD_OVER && state.filter === "all" && !state.query;
+    return fold
+      ? `<details class="device-group sec-more" data-key="offline-fold" ${state.offlineOpen ? "open" : ""}><summary>${head}</summary>${longGoneNote()}${rows}</details>`
+      : `<section class="device-group" data-key="offline-group" aria-labelledby="group-${id}">${head}${longGoneNote()}${rows}</section>`;
   }).join("");
+}
+
+const FOLD_OVER = 10;
+const ROWS = 150;
+
+// The first rows of a long list, and a button for more.
+function someRows(list, id) {
+  const most = state.rows?.[id] || ROWS;
+  const left = list.length - most;
+  return list.slice(0, most).map(deviceRow).join("")
+    + (left > 0 ? `<button type="button" class="btn more-rows" data-more-rows="${esc(id)}">${esc(t("Show {n} more", { n: Math.min(left, ROWS) }))}</button>` : "");
+}
+
+function longGoneNote() {
+  const n = state.data?.long_gone || 0;
+  if (!n || state.query) return "";
+  return `<p class="tidy changes"><span>${esc(n === 1 ? t("One of these hasn't been seen for 3 months, and you never named it.") : t("{n} of these haven't been seen for 3 months, and you never named them.", { n }))}</span>
+    <button type="button" class="btn small" data-forget-gone>${n === 1 ? "Forget it" : "Forget them"}</button></p>`;
+}
+
+async function forgetLongGone() {
+  try {
+    const r = await api("/api/forget-long-gone", { method: "POST" });
+    removedToast(r.count === 1 ? t("Forgot 1 device") : t("Forgot {n} devices", { n: r.count }), r);
+  } catch (e) { toastError(e.message); }
+  await refresh();
 }
 
 function sorted(devices) {
@@ -352,7 +402,7 @@ async function livePoll() {
     }
     if (state.data) renderDevices(state.data.report);
   } catch (e) {
-    toast(`Live check failed: ${e.message}`);
+    toastError(`Live check failed: ${e.message}`);
   }
   if (state.live.on) state.live.timer = setTimeout(livePoll, 2000);
 }
@@ -394,7 +444,7 @@ function renderDevices(report) {
   list.classList.toggle("grouped", state.sort === "group");
   setHTML(list, !shown.length
     ? `<div class="empty"><h3>No devices match</h3><p>Try another filter or search.</p></div>`
-    : state.sort === "group" ? groupedRows(shown) : sorted(shown).map(deviceRow).join(""));
+    : state.sort === "group" ? groupedRows(shown) : (state.filter === "offline" ? longGoneNote() : "") + someRows(sorted(shown), "all"));
 
   const unreviewed = report.devices.filter(needsReview).length;
   const banner = $("#review-banner");

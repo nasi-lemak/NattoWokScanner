@@ -7,6 +7,8 @@ const ctx = { localStorage: { getItem: () => null }, navigator: { languages: ['e
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(`${repo}/web/js/i18n.js`, 'utf8') + '\n;this.I18N=I18N;this.lookup=lookup;this.compileDictionary=compileDictionary;', ctx);
 let bad = 0;
+const listed = Object.keys(ctx.I18N.languages).join();
+if (listed !== 'en,ms,zh-CN,id,ta') { console.log(`i18n.js lists ${listed}`); bad++; }
 for (const lang of ['ms', 'zh-CN', 'id', 'ta']) {
   vm.runInContext(fs.readFileSync(`${repo}/web/js/lang-${lang}.js`, 'utf8'), ctx);
   const dict = ctx.I18N.dicts[lang];
