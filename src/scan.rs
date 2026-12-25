@@ -187,7 +187,7 @@ pub async fn run_showing(opts: &ScanOptions, progress: Progress, on_found: OnFou
     ips.extend(mdns_hosts.keys().filter(|ip| in_range.contains(ip)));
     ips.extend(ssdp_hosts.keys().filter(|ip| in_range.contains(ip)));
     ips.extend(onvif_hosts.keys().filter(|ip| in_range.contains(ip)));
-    if let Some(gw) = info.gateway.filter(|g| in_range.contains(g)) {
+    if let Some(gw) = quiet_router(&info, &arp).filter(|g| in_range.contains(g)) {
         ips.insert(gw);
     }
     if in_range.contains(&info.ip) {
@@ -415,6 +415,15 @@ fn hostname_of_this_machine() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// The router, when only its hardware address shows that it's there.
+///
+/// Being set as the way out isn't enough: a router that's off, or that keeps
+/// this computer away from everything, would be listed as answering. One the
+/// neighbour table knows is confirmed with the other silent devices.
+fn quiet_router(info: &crate::model::NetworkInfo, arp: &HashMap<Ipv4Addr, String>) -> Option<Ipv4Addr> {
+    info.gateway.filter(|gw| info.gateway_mac.is_some() && !arp.contains_key(gw))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,5 +432,18 @@ mod tests {
     fn shortens_hostnames() {
         assert_eq!(short_hostname("kims-iphone.lan."), "kims-iphone");
         assert_eq!(short_hostname("printer"), "printer");
+    }
+
+    #[test]
+    fn a_router_nobody_heard_from_is_not_listed() {
+        let gw: Ipv4Addr = "10.77.0.1".parse().unwrap();
+        let mut info = crate::demo::report(0).network;
+        info.gateway = Some(gw);
+        info.gateway_mac = None;
+        assert_eq!(quiet_router(&info, &HashMap::new()), None);
+        info.gateway_mac = Some("02:DE:00:00:00:01".into());
+        assert_eq!(quiet_router(&info, &HashMap::new()), Some(gw));
+        // Known to the neighbour table: confirmed with the other silent devices.
+        assert_eq!(quiet_router(&info, &HashMap::from([(gw, "02:DE:00:00:00:01".into())])), None);
     }
 }

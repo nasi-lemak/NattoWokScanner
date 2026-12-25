@@ -91,3 +91,55 @@ decision:
 | R-34 | P3 | Wide screens | Header and tabs ran to the edges while the content stayed centred. | fixed |
 | R-35 | P3 | Security, phone | The score panel overflowed. | fixed |
 | R-36 | P3 | Demo, phone | The demo note took four lines on every screen. | fixed |
+| R-37 | P1 | Security | When a device with warnings went offline, its warnings left the score, which went up without a word. The arithmetic is the same; the score now says that devices with warnings weren't checked. | fixed |
+| R-38 | P3 | Header | A green dot on the settings button that nothing explained. | removed |
+
+## Part 2: second review
+
+Done after the changes above were finished, by two reviewers: the author, and
+a separate AI agent that was given the running app, not the author's list or
+reasoning. Neither is a study with real people. Both used five points of
+view (first-time, returning, frustrated, technical, small screen or keyboard
+only) and the same fifteen questions per screen.
+
+The most serious finding, V-01, had been there since the first version. The
+browser tests missed it because they set the text directly instead of
+pressing keys.
+
+| ID | | Screen | Finding | Result |
+|---|---|---|---|---|
+| V-01 | P0 | Details | Typing in the name field did nothing, and Tab couldn't leave it: the key handler cancelled every key but Enter. | fixed |
+| V-02 | P0 | Overview, Security | A router that never answered was listed as online because the system knows its address: "Working", 100/100 and "UPnP is off, which is good" on a network where nothing answered. | fixed; a router that answers normally, or only at the ARP level, is still listed |
+| V-03 | P1 | Overview | When nothing else answered, the headline was "Nothing needs you right now". | fixed |
+| V-04 | P1 | Review | "Choose several" started with everything ticked: 75 of 76 devices were one click from being marked as yours. | fixed: starts empty, "Tick all" is a choice |
+| V-05 | P1 | Live view | "Help me find it" scrolled its own instructions out of sight, and its highlight disappeared with the first update. | fixed |
+| V-06 | P1 | Live view | It told you to unplug things until the device stops answering, even when it wasn't answering to begin with. | fixed |
+| V-07 | P1 | Overview | The Internet card and "See what's failing" opened whichever Internet section was used last. | fixed |
+| V-08 | P1 | Settings | "Scheduled speed tests: Change" led to a page without a schedule until a plan had been saved. | fixed |
+| V-09 | P1 | Settings | Said NattoWok "keeps watching" with automatic scans off. Didn't say that running in the background also turns on scans every 15 minutes. | fixed |
+| V-10 | P1 | Scan | "Couldn't find a connected network interface with an IPv4 address": jargon, and no way forward. | fixed |
+| V-11 | P2 | Overview | A green "Working" right below "The last scan didn't work". | fixed |
+| V-12 | P2 | Details | Warnings weren't in order of severity. | fixed |
+| V-13 | P2 | Security | A port opened on the router offered the camera's page, not the router's steps. | fixed |
+| V-14 | P2 | Internet | "Nothing wrong here" included steps that weren't checked. | fixed |
+| V-15 | P2 | Security | The tab said 4, the headline 3, and the fourth was hidden among tips. | fixed |
+| V-16 | P2 | Details | "Usually online between 02:00 and 05:00" after one day. | fixed: needs three days |
+| V-17 | P2 | Review | Didn't mention that a device has warnings. | fixed |
+| V-18 | P2 | Overview | Later getting-started steps were titles only. | fixed |
+| V-19 | P2 | Internet | Its sections had no address, so a reload or a bookmark couldn't return to them. | fixed |
+| V-20 | P2 | Devices | With many filters, sorting moved to a row of its own at 1280 px. | fixed |
+| V-21 | P3 | Details | Status and address were far down the panel. | fixed |
+| V-22 | P3 | Overview | "Also open" could mean open ports. | fixed: "Still to do" |
+| V-23 | P3 | Settings | Networks were listed by address range only; "Save a copy" had fewer choices than Export. | fixed for the current network; other networks still show their range, because their name isn't stored |
+| V-24 | P3 | Internet | The steps wrapped with broken lines on phones; "Speed D" explained nothing; the advice appeared twice. | fixed |
+| V-25 | P3 | Several | "It's a smart home", a progress bar that started half full, a 0/100 ring that looked neutral, "Show all devices" twice. | fixed |
+
+Left as it is:
+
+- About 9 seconds pass before "Can't reach NattoWok" appears. Shorter would
+  show it during ordinary Wi-Fi hiccups.
+- After a failed first scan, three buttons start a scan. They do the same thing.
+
+Not reviewed: use with a real screen reader, real phones and their keyboards,
+Firefox and Safari, and results from real slow or broken connections (the
+Internet pages were checked with made-up results).

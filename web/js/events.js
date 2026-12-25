@@ -23,7 +23,7 @@ function selectTab(tab, focus = false, remember = true) {
   $$(".tab-panel").forEach((p) => (p.hidden = p.id !== `tab-${tab}`));
   $("#settings-btn").setAttribute("aria-pressed", String(tab === "settings"));
   // The tab is in the address, so Back works and a tab can be bookmarked.
-  if (remember && location.hash.slice(1) !== tab) history.pushState(null, "", `#${tab}`);
+  if (remember && location.hash.slice(1).split("/")[0] !== tab) history.pushState(null, "", `#${tab}`);
   // Each tab keeps its own place; pressing the current one goes to its top.
   window.scrollTo(0, from === tab ? 0 : state.scroll[tab] || 0);
 }
@@ -34,7 +34,8 @@ history.scrollRestoration = "manual";
 if (history.state?.device) history.replaceState(null, "", location.href);
 
 function tabFromHash() {
-  const tab = location.hash.slice(1);
+  const [tab, section] = location.hash.slice(1).split("/");
+  if (tab === "doctor" && section) state.internetSection = section;
   return /^[a-z]+$/.test(tab) && document.getElementById(`tab-${tab}`) ? tab : null;
 }
 function showTabFromHash() {
@@ -42,7 +43,7 @@ function showTabFromHash() {
   if (device && device !== state.openDevice) return openDrawer(device, false);
   if (!device) closeDrawer(false);
   const tab = tabFromHash() || "overview";
-  if (tab === state.tab) return;
+  if (tab === state.tab) return tab === "doctor" ? renderDoctor(state.data) : undefined;
   // Back, Forward and opening a link follow the address; they don't add to it.
   if (tab === "settings") openSettings(false);
   else if (tab === "room") openRoom(false);
@@ -399,8 +400,8 @@ async function renderNetworks() {
   let nets;
   try { nets = await api("/api/networks"); } catch (e) { setHTML(el, `<p class="hint">${esc(e.message)}</p>`); return; }
   setHTML(el, nets.length
-    ? `<ul class="net-list">${nets.map((n) => `<li data-key="${esc(n.key)}"><span class="net-name"><strong translate="no">${esc(n.scan_range || n.key)}</strong>${n.current ? ` <span class="badge">${esc(t("This network"))}</span>` : ""}</span>
-        <span class="hint">${esc(t("{n} devices", { n: n.devices }))} · ${n.last_scan ? esc(t("scanned {t_ago}", { t_ago: ago(n.last_scan) })) : esc(t("Not scanned yet"))}</span></li>`).join("")}</ul>`
+    ? `<ul class="net-list">${nets.map((n) => `<li data-key="${esc(n.key)}"><span class="net-name"><strong translate="no">${esc((n.current && state.data?.report?.wifi?.ssid) || n.scan_range || n.key)}</strong>${n.current ? ` <span class="badge">${esc(t("This network"))}</span>` : ""}</span>
+        <span class="hint">${n.current && state.data?.report?.wifi?.ssid ? `<span translate="no">${esc(n.scan_range)}</span> · ` : ""}${esc(t("{n} devices", { n: n.devices }))} · ${n.last_scan ? esc(t("scanned {t_ago}", { t_ago: ago(n.last_scan) })) : esc(t("Not scanned yet"))}</span></li>`).join("")}</ul>`
     : `<p class="hint">No networks scanned yet.</p>`);
 }
 async function saveSettings(patch) {
@@ -617,4 +618,5 @@ addEventListener("appinstalled", () => { installPrompt = null; toast("NattoWok w
 renderAppSection();
 
 if (tabFromHash()) showTabFromHash();
-refresh();
+// Opened on Settings, the network's name is only known once the data is here.
+refresh().then(() => state.tab === "settings" && renderNetworks());

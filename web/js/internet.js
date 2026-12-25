@@ -55,7 +55,7 @@ function planSection(d) {
     <p class="hint">${n && !s.speed_tests_here ? "Scheduled tests were set up on another network, so they don't run on this one. Choose again to run them here." : "At different times of day, only on this network and only while NattoWok runs. Each test uses up to ~450 MB, so leave this off on capped plans."}</p>`;
   if (!p) {
     return `<div class="plan"><h4>Are you getting what you pay for?</h4>
-      <p class="hint">Enter the speed your plan promises and NattoWok compares every test with it, by time of day.</p>${form}</div>`;
+      <p class="hint">Enter the speed your plan promises and NattoWok compares every test with it, by time of day.</p>${form}${schedule}</div>`;
   }
   const rows = p.windows.map((w) => {
     const cls = w.down_pct >= 80 ? "good" : w.down_pct >= 50 ? "warn" : "bad";
@@ -220,6 +220,8 @@ function internetSection() {
 function selectInternetSection(id) {
   state.internetSection = id;
   try { localStorage.setItem("nattowok-internet-section", id); } catch (_) { /* storage blocked */ }
+  // Its own address, so it can be bookmarked and comes back after a reload.
+  if (state.tab === "doctor") history.replaceState(null, "", `#doctor/${id}`);
   renderDoctor(state.data);
 }
 
@@ -237,7 +239,8 @@ function sectionStatus(id, d) {
   }
   if (id === "speed") {
     if (d.speed?.running) return "running";
-    return d.speed_history?.[0]?.grade || "";
+    const g = d.speed_history?.[0]?.grade;
+    return g ? t("grade {g}", { g }) : "";
   }
   if (id === "wifi") return d.coverage?.spots.length ? String(d.coverage.spots.length) : "";
   return "";
@@ -288,15 +291,17 @@ function diagnoseSection(d) {
   const card = (c) => `<div class="check">
       <div class="head"><strong>${esc(c.title)}</strong><span class="badge ${{ pass: "good", warn: "warn", fail: "bad", skip: "" }[c.status]}">${esc(CHECK_WORDS[c.status])}</span></div>
       <p>${esc(c.detail)}</p>
-      ${c.advice ? `<p class="advice"><strong>What to try:</strong> <span>${esc(c.advice)}</span></p>` : ""}
+      ${c.advice && c.advice !== diag.summary ? `<p class="advice"><strong>What to try:</strong> <span>${esc(c.advice)}</span></p>` : ""}
       ${routerHelp(c.topic)}
       ${c.latency && c.latency.received ? `<details class="fold" data-key="lat-${esc(c.id)}"><summary>Measurements</summary><p class="mono">min ${c.latency.min_ms} · avg ${c.latency.avg_ms} · max ${c.latency.max_ms} ms · jitter ${c.latency.jitter_ms} ms · loss ${c.latency.loss_pct}%</p></details>` : ""}
     </div>`;
   // What needs doing first; what works is one line until it's opened.
   const wrong = diag.checks.filter((c) => ["warn", "fail"].includes(c.status));
-  const fine = diag.checks.filter((c) => !wrong.includes(c));
+  const fine = diag.checks.filter((c) => c.status === "pass");
+  const skipped = diag.checks.filter((c) => c.status === "skip");
   const checks = wrong.map(card).join("") + (fine.length
-    ? `<details class="sec-more" data-key="fine" ${wrong.length ? "" : "open"}><summary><h3 class="sec-head">Nothing wrong here <span class="count">${fine.length}</span></h3></summary>${fine.map(card).join("")}</details>` : "");
+    ? `<details class="sec-more" data-key="fine" ${wrong.length ? "" : "open"}><summary><h3 class="sec-head">Nothing wrong here <span class="count">${fine.length}</span></h3></summary>${fine.map(card).join("")}</details>` : "") + (skipped.length
+    ? `<details class="sec-more" data-key="skipped"><summary><h3 class="sec-head">Not checked <span class="count">${skipped.length}</span></h3></summary>${skipped.map(card).join("")}</details>` : "");
   const maxMs = Math.max(1, ...diag.dns.map((x) => x.median_ms || 0));
   const dns = diag.dns.length ? `<details class="sec-more" data-key="dns"><summary><h3 class="sec-head">DNS speed comparison</h3></summary>
     <p class="hint">DNS looks up website names. A few milliseconds make no difference you'd notice; consider switching only if yours is much slower than the others, or fails.</p><table class="dns-table"><thead><tr><th>Server</th><th>Answer time</th><th style="width:40%"><span class="sr-only">Compared with the others</span></th></tr></thead><tbody>

@@ -4,6 +4,24 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## UX review of every screen, and a second review of the result
+
+**Backlog:** B-039, B-034 · **Findings:** [ux-review.md](ux-review.md) R-01 to R-38, V-01 to V-25
+
+Changed:
+- `Device::review` (yours, unrecognised, to review, later) is worked out once on the server. Counts, filters, badges, the review queue, exports and the command line all read it. An answer replaces the previous one and can be taken back.
+- Review: back, skip, change an answer, a summary at the end. Several at once starts with nothing ticked.
+- Security: accepted, active and fixed are told apart; the score lists each subtraction, what was accepted and what wasn't checked. **The arithmetic is unchanged.**
+- Devices: filters with counts instead of four cards; Live view separate from filters; Back closes the details; scroll position kept per tab; Internet sections have addresses.
+- First run: no network, nothing answered, failed, stopped and finished scans each say what happened and what to do.
+- `scan.rs`: the router is only listed when it was heard from.
+- The details panel's name field accepts typing again.
+- `scripts/check-ui.sh` runs the journeys and the second review's findings in a browser (optional; needs Playwright).
+
+Checked: 189 tests (179 without default features); clippy with and without default features; 1582 translation strings; in a browser, 14 journeys, the second review's findings with real key presses, 300 devices at four sizes, and an axe pass on every tab (0 violations); a real scan with no network, with an empty network, and with a router that answers normally or only to ARP.
+
+Not checked: real screen readers and phones, Firefox and Safari, Windows and macOS, translations by native speakers.
+
 ## Lighter pages, lasting errors, long lists, script-friendly commands
 
 **Backlog:** B-033, B-038, B-043 (partly) · **Findings:** COR-20 (partly), COR-22, UX-08, UX-12, UX-13, UX-16, UX-20, UX-23

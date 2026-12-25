@@ -330,7 +330,8 @@ function name(d) {
 // router forwards to it).
 function deviceFindings(d) {
   const network = (state.data?.report?.findings || []).filter((f) => f.device_id === d.id);
-  return [...(d.findings || []), ...network];
+  const order = ["high", "medium", "low", "info"];
+  return [...(d.findings || []), ...network].sort((a, b) => !!a.ignored - !!b.ignored || order.indexOf(a.severity) - order.indexOf(b.severity));
 }
 
 function activeFindings(d) {
@@ -361,6 +362,11 @@ function sureness(d) {
 function worstSeverity(findings) {
   const order = ["info", "low", "medium", "high"];
   return findings.reduce((w, f) => (order.indexOf(f.severity) > order.indexOf(w) ? f.severity : w), "info");
+}
+
+function warningBadge(d) {
+  const n = activeFindings(d);
+  return n.length ? `<span class="badge ${worstSeverity(n)}">${n.length} warning${n.length > 1 ? "s" : ""}</span>` : "";
 }
 
 // ---------- data ----------

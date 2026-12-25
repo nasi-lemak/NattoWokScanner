@@ -31,7 +31,7 @@ fn pick_interface(name: Option<&str>) -> Result<Interface> {
     all.into_iter()
         .filter(|i| i.is_up() && !i.is_loopback() && !i.ipv4.is_empty())
         .find(|i| i.gateway.is_some())
-        .context("couldn't find a connected network interface with an IPv4 address")
+        .context("this computer doesn't seem to be on a network. Connect it to Wi-Fi or a cable, then try again")
 }
 
 fn resolv_conf_servers() -> Vec<IpAddr> {

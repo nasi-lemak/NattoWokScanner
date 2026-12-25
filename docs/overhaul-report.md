@@ -3,7 +3,7 @@
 Status of the "Comprehensive Product, Architecture, Security and UX
 Overhaul" on branch `claude/exciting-hopper-5yykv7`. Pull request #2 merged its first
 five commits into `main` on 2026-12-10; everything after that (from
-031ccc7) is on the branch only. Written 2026-12-10, updated 2026-12-24. Details per change are in
+031ccc7) is on the branch only. Written 2026-12-10, updated 2026-12-25. Details per change are in
 [implementation-progress.md](implementation-progress.md); findings in
 [audit.md](audit.md); open work in
 [improvement-backlog.md](improvement-backlog.md).
@@ -61,8 +61,8 @@ the phone connection is still plain HTTP inside the network (B-014).
 ## Test results
 
 - `scripts/check.sh` (formatting, translation build and engine check,
-  clippy with and without default features, all tests): passes; 185 Rust
-  tests, 1443 translation strings.
+  clippy with and without default features, all tests): passes; 189 Rust
+  tests, 1582 translation strings.
 - New tests cover: pairing and sessions, atomic files and locks, identity
   and merge undo, scan scope, finding memory, input cleaning, request
   smuggling, webhook address rules, job panic/stop, one-at-a-time guards,
@@ -73,8 +73,10 @@ the phone connection is still plain HTTP inside the network (B-014).
   containment (40 Tab presses stay inside); keyboard-reachable export menu;
   Stop button; recovery and self-reload after a server restart; trust-all
   confirm, cancel and undo; demo pages on desktop and phone; no page errors.
+- A UX review of every screen and a second review of the result:
+  [ux-review.md](ux-review.md). An axe pass on every tab found no violations.
 - Not run: real-device scans on varied networks, Windows and macOS runs,
-  screen-reader testing, an automated accessibility audit of every tab.
+  screen-reader testing.
 
 ## Performance measurements
 
@@ -96,10 +98,10 @@ that needs a benchmark harness on the demo seam (B-002).
 ## Limitations
 
 - IPv4 only; Windows parsing assumes English output (COR-19).
-- Presence relies on ARP and answers; stale ARP entries can still count as
-  online (COR-08).
-- The health score ignores scan coverage (COR-12); flaw matching has no
-  version evidence (COR-13).
+- Presence relies on ARP and answers. Stale ARP entries are confirmed first
+  on Linux only (COR-08).
+- Flaw matching has no version evidence (COR-13). The health score says what
+  wasn't checked, but still counts from 100 (COR-12).
 - The server builds the whole state for each full poll, even when the
   answer is "nothing changed", and data has no retention limit (COR-20).
 - JSON files, not SQLite; fine at household scale, documented in

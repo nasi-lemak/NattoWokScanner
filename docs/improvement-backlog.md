@@ -132,7 +132,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 
 ### B-034 Safer bulk actions
 - **Priority:** P2 · **Status:** done · **Evidence:** UX-09
-- **Acceptance:** "They're all mine" confirms with the list and can be undone; forget and merge confirm and offer undo.
+- **Acceptance:** marking several devices as yours starts from an empty list, changes only the ticked ones and can be undone; forget and merge confirm and offer undo.
 
 ### B-035 Settings page and onboarding
 - **Priority:** P2 · **Status:** done (Settings page; getting-started checklist on Overview) · **Evidence:** UX-17
@@ -149,6 +149,10 @@ else is exposed to phones), then correctness of what the dashboard says.
 ### B-038 Lasting errors, long lists, scripts
 - **Priority:** P2 · **Status:** done · **Evidence:** UX-08, UX-13, UX-23, COR-22
 - **Acceptance:** an error can be read at any speed and says what to do; hundreds of old devices don't bury the current ones; `--json` output always parses and exit codes are documented.
+
+### B-039 UX review of every screen
+- **Priority:** P1 · **Status:** done · **Evidence:** [ux-review.md](ux-review.md), R-01 to R-38 and V-01 to V-25
+- **Acceptance:** one definition per device state, used everywhere; accepted is never shown as fixed; the main journeys work on a phone and by keyboard. Open: two proposals that would change what the score means need the owner's decision.
 
 ### B-040 History and incidents
 - **Priority:** P2 · **Status:** not started

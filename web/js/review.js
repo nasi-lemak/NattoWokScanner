@@ -88,12 +88,12 @@ function renderReview() {
   dlg.innerHTML = `
     <div class="review-head"><h2 id="rv-title" tabindex="-1">Is this yours?</h2>
       <button class="btn ghost icon-only" id="rv-close" aria-label="Close review">✕</button></div>
-    <div class="review-progress"><div class="meter" aria-hidden="true"><div style="width:${Math.round(((review.i + 1) / n) * 100)}%"></div></div>
+    <div class="review-progress"><div class="meter" aria-hidden="true"><div style="width:${Math.round((review.i / n) * 100)}%"></div></div>
       <span class="hint">Device ${review.i + 1} of ${n}</span></div>
     <div class="review-card">
       <div class="kind-icon">${icon(d.kind)}</div>
       <div>
-        <strong class="rv-name" translate="no">${esc(name(d))}</strong>
+        <strong class="rv-name" translate="no">${esc(name(d))}</strong> ${warningBadge(d)}
         <p class="rv-meta">${kind}${kind ? " · " : ""}<span translate="no">${esc([d.model, d.vendor || (d.private_mac ? t("private Wi-Fi address") : null), d.ip].filter(Boolean).join(" · "))}</span></p>
         ${clues ? `<ul class="clues">${clues}</ul>` : `<p class="hint">It didn't reveal much about itself.</p>`}
         <details class="rv-edit" ${review.editing ? "open" : ""}><summary>Change its name or type</summary>
@@ -150,7 +150,6 @@ function findByUnplugging(d) {
   setLive(true);
   const row = $$("#device-list .device").find((el) => el.dataset.device === d.id);
   row?.scrollIntoView({ block: "center" });
-  row?.classList.add("flash-up");
 }
 
 function backToReview() {
@@ -202,7 +201,7 @@ function chooseSeveral() {
     <ul class="pick">${shown.map((d, i) => `<li><label>
         <input type="checkbox" value="${i}">
         <span class="kind-icon small">${icon(d.kind)}</span>
-        <span class="pick-main"><strong translate="no">${esc(name(d))}</strong>
+        <span class="pick-main"><strong translate="no">${esc(name(d))}</strong> ${warningBadge(d)}
           <span class="hint"><span>${esc(t(KIND_LABELS[d.kind]))}${d.kind !== "unknown" && sureness(d) === "Best guess" ? ` (${esc(t("best guess"))})` : ""}</span> · <span translate="no">${esc([d.vendor, d.ip].filter(Boolean).join(" · "))}</span></span></span>
       </label></li>`).join("")}</ul>
     <div class="dialog-actions"><button class="btn primary" id="pick-ok"></button><button class="btn" id="pick-cancel">Cancel</button></div>

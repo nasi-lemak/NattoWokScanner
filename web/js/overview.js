@@ -13,7 +13,7 @@ function overviewNext(d) {
   }
   const live = d.outages?.live;
   if (d.outages?.enabled && live?.down) {
-    return { tone: "bad", title: "Your internet is down", text: t("Since {t_ago}", { t_ago: ago(live.down.started) }), action: `<button type="button" class="btn primary" data-goto-tab="doctor">See what's failing</button>` };
+    return { tone: "bad", title: "Your internet is down", text: t("Since {t_ago}", { t_ago: ago(live.down.started) }), action: `<button type="button" class="btn primary" data-goto-internet="outages">See what's failing</button>` };
   }
   const fresh = report.devices.filter((x) => FILTERS.new(x) && needsReview(x));
   if (fresh.length === 1) {
@@ -25,6 +25,9 @@ function overviewNext(d) {
   const urgent = activeAll(report).filter((f) => f.severity === "high");
   if (urgent.length) {
     return { key: "security", tone: "bad", title: t("Fix first: {title}", { title: urgent[0].title }), text: urgent.length > 1 ? t("And {n} more things to fix.", { n: urgent.length - 1 }) : urgent[0].fix, action: `<button type="button" class="btn primary" data-goto-tab="security">See how</button>` };
+  }
+  if (aloneOn(report) && !staleReport(report)) {
+    return { key: "alone", tone: "warn", title: "No other devices answered", text: "Usually a guest network, a VPN or a firewall is in the way.", action: `<button type="button" class="btn primary" data-goto-filter="all">What to try</button>` };
   }
   const unreviewed = report.devices.filter(needsReview).length;
   if (unreviewed) {
@@ -50,12 +53,12 @@ function activeAll(report) {
 }
 
 // Network: did the router answer the last scan?
-function overviewNetwork(report) {
+function overviewNetwork(report, d) {
   if (!report) return { tone: "", value: "Not scanned yet", sub: "" };
   const router = report.devices.find((x) => x.is_gateway);
   const routerOk = router?.online;
   // An old scan can't say what's working now.
-  if (staleReport(report)) return { tone: "", value: routerOk ? "Worked at the last scan" : "Router didn't answer", sub: t("Scanned {t_ago}", { t_ago: ago(report.finished_at) }) };
+  if (staleReport(report) || d.scan?.error) return { tone: "", value: routerOk ? "Worked at the last scan" : "Router didn't answer", sub: t("Scanned {t_ago}", { t_ago: ago(report.finished_at) }) };
   return {
     tone: routerOk ? "good" : "warn",
     value: routerOk ? "Working" : "Router didn't answer",
@@ -186,10 +189,11 @@ function renderGuide(d, next) {
   // Finished steps shrink to a line, and only the current one is explained.
   const firstOpen = required.findIndex((x) => !x.done);
   const extra = steps.filter((x) => x.optional && !x.done);
+  const body = (x) => `<p class="hint">${esc(t(x.text))}</p>${x.action ? `<div class="actions">${x.action}</div>` : ""}`;
   const step = (x, key, mark, open) => `<li class="${x.done ? "done" : open ? "now" : ""}" data-key="${key}">
       <span class="guide-mark" aria-hidden="true">${mark}</span>
-      <div><strong>${esc(t(x.title))}</strong>${x.done ? ` <span class="sr-only">${esc(t("Done"))}</span>` : ""}
-        ${open ? `<p class="hint">${esc(t(x.text))}</p>${x.action ? `<div class="actions">${x.action}</div>` : ""}` : ""}</div>
+      <div>${x.done || open ? `<strong>${esc(t(x.title))}</strong>${x.done ? ` <span class="sr-only">${esc(t("Done"))}</span>` : ""}
+        ${open ? body(x) : ""}` : `<details data-key="${key}-more"><summary>${esc(t(x.title))}</summary>${body(x)}</details>`}</div>
     </li>`;
   return `<section class="panel guide" id="guide" data-key="guide" aria-labelledby="guide-title">
     <div class="guide-head">
@@ -217,21 +221,20 @@ function renderOverview(d) {
   const el = $("#tab-overview-body");
   if (!el) return;
   const next = overviewNext(d);
-  const net = overviewNetwork(d.report);
+  const net = overviewNetwork(d.report, d);
   const internet = overviewInternet(d);
   const conn = overviewConnected(d.report);
   const report = d.report;
   const unreviewed = report ? report.devices.filter(needsReview).length : 0;
   const findings = report ? activeAll(report).filter((f) => f.severity !== "info") : [];
   const unknown = report ? report.devices.filter((x) => x.online && isUnrecognised(x)).length : 0;
-  const alone = report && !report.devices.some((x) => x.online && !x.is_self && !x.is_gateway);
   // What else is open, besides the main message.
   const item = (attr, text) => `<li><button type="button" class="linklike" ${attr}>${esc(text)}</button></li>`;
   const attention = [
     unreviewed && next.key !== "review" ? item('data-goto-filter="unreviewed"', unreviewed === 1 ? t("1 device to review") : t("{n} devices to review", { n: unreviewed })) : "",
     findings.length > (next.key === "security" ? 1 : 0) ? item('data-goto-tab="security"', findings.length === 1 ? t("1 security warning") : t("{n} security warnings", { n: findings.length })) : "",
     unknown && next.key !== "unknown" ? item('data-goto-filter="unknown"', unknown === 1 ? t("1 device you don't recognise") : t("{n} devices you don't recognise", { n: unknown })) : "",
-    alone ? item('data-goto-filter="all"', t("No other devices answered")) : "",
+    report && aloneOn(report) && next.key !== "alone" ? item('data-goto-filter="all"', t("No other devices answered")) : "",
     report && staleReport(report) && next.key !== "stale" ? item("data-scan-now", t("Results are from {t_ago}. Scan again", { t_ago: ago(report.finished_at) })) : "",
   ].join("");
   const tile = (key, label, v, goto) => `<button type="button" class="ov-tile ${v.tone || ""}" data-key="${key}" ${goto}>
@@ -243,14 +246,14 @@ function renderOverview(d) {
     </div>
     ${report ? `<div class="ov-tiles">
       ${tile("net", "Network", net, 'data-goto-tab="devices"')}
-      ${tile("internet", "Internet", internet, 'data-goto-tab="doctor"')}
+      ${tile("internet", "Internet", internet, `data-goto-internet="${d.outages?.enabled ? "outages" : "diagnose"}"`)}
       ${tile("connected", staleReport(report) ? "Connected at the last scan" : "Devices connected", { ...conn, tone: "" }, 'data-goto-filter="online"')}
       ${tile("score", "Health score", { tone: report ? scoreTone(report) : "", value: report ? `${report.health_score}/100` : "–", sub: report ? (report.score_gaps || []).length ? t(report.score_gaps[0]) : (report.score_with_dismissed ?? 100) < report.health_score ? t("Not counting what you accepted") : findings.length === 1 ? t("1 warning") : findings.length ? t("{n} warnings", { n: findings.length }) : t("No warnings") : "" }, 'data-goto-tab="security"')}
     </div>` : foundList(d)}
     ${renderGuide(d, next)}
     <div class="ov-cols">
       ${report ? `
-      ${attention ? `<section class="panel" data-key="attention"><h3>Also open</h3><ul class="ov-list">${attention}</ul></section>` : ""}
+      ${attention ? `<section class="panel" data-key="attention"><h3>Still to do</h3><ul class="ov-list">${attention}</ul></section>` : ""}
       <section class="panel" data-key="changes"><h3>What changed this week</h3>${overviewChanges(d.events)}
         <button type="button" class="btn small ghost" data-goto-tab="timeline">See everything</button></section>` : ""}
       ${roomCard(d)}

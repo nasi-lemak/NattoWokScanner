@@ -53,11 +53,12 @@ function renderSettings(d) {
   ].map(([id, label, value]) => `<li><span>${label}: <strong>${esc(value)}</strong></span><button type="button" class="btn small ghost" data-goto-internet="${id}">Change</button></li>`).join(""));
   const bg = d.background || {};
   const busy = state.bgBusy ? "disabled" : "";
-  setHTML($("#set-bg"), bg.service_mode || bg.installed
-    ? `<p class="hint">✓ NattoWok runs in the background: it keeps watching after you close this tab and starts again when you log in.</p>
+  const watching = !!s.auto_scan_minutes;
+  setHTML($("#set-bg"), `${watching ? "" : `<p>Automatic scans are off, so NattoWok won't notice new devices on its own.</p>`}${bg.service_mode || bg.installed
+    ? `<p class="hint">${watching ? "✓ NattoWok runs in the background: it keeps watching after you close this tab and starts again when you log in." : "✓ NattoWok runs in the background and starts again when you log in."}</p>
        <button class="btn small" data-background="uninstall" ${busy}>Stop running in the background</button>`
-    : `<p class="hint">Right now NattoWok only watches while it's open. Run it in the background to keep watching after you close it, and after restarts.</p>
-       <button class="btn small primary" data-background="install" ${busy}>${state.bgBusy ? "Setting up…" : "Run in the background"}</button>`);
+    : `<p class="hint">${watching ? "Right now NattoWok only watches while it's open. Run it in the background to keep watching after you close it, and after restarts." : "Running in the background keeps NattoWok going after you close it and after restarts. It also turns on a scan every 15 minutes."}</p>
+       <button class="btn small primary" data-background="install" ${busy}>${state.bgBusy ? "Setting up…" : "Run in the background"}</button>`}`);
   const lists = d.lists || {};
   setHTML($("#set-lists"), `<p class="hint">Device makers: ${esc(lists.vendors || "")}<br>Security flaws: ${esc(lists.flaws || "")}</p>
     ${lists.can_update ? `<button class="btn small" id="update-lists" ${state.listsBusy ? "disabled" : ""}>${state.listsBusy ? "Downloading…" : "Check for updated lists"}</button>` : ""}`);
@@ -352,12 +353,11 @@ function sorted(devices) {
 }
 
 function deviceRow(d) {
-  const issues = activeFindings(d);
   const badges = [];
   if (d.is_self) badges.push('<span class="badge good">This computer</span>');
   if (d.is_gateway) badges.push('<span class="badge info">Router</span>');
   if (d.is_new) badges.push('<span class="badge new">New</span>');
-  if (issues.length) badges.push(`<span class="badge ${worstSeverity(issues)}">${issues.length} warning${issues.length > 1 ? "s" : ""}</span>`);
+  if (activeFindings(d).length) badges.push(warningBadge(d));
   // Yours is the normal case, so it isn't badged; what still needs a look is.
   if (isUnrecognised(d)) badges.push('<span class="badge bad">Not recognised</span>');
   else if (needsReview(d)) badges.push('<span class="badge to-review">To review</span>');
@@ -374,7 +374,8 @@ function deviceRow(d) {
     : `<span>seen ${esc(ago(d.last_seen))}</span>`;
   const right = `<span class="mono">${esc(d.ip)}</span>${status}`;
   const live = state.live.status[d.id];
-  const flash = state.live.on && live?.changed && Date.now() - live.changed < 15000 ? (live.up ? "flash-up" : "flash-down") : "";
+  const flash = state.live.on && live?.changed && Date.now() - live.changed < 15000 ? (live.up ? "flash-up" : "flash-down")
+    : state.live.on && review.lookingFor === d.id ? "looking-for" : "";
   // Buttons may only hold phrasing content, so the row is built from spans.
   // Its name is the device name; the rest is read as its description.
   const rid = `dev-${String(d.id).replace(/[^A-Za-z0-9_-]/g, "-")}`;
@@ -424,6 +425,7 @@ async function livePoll() {
       prev.rtt = rtt;
       prev.everUp ||= up;
     }
+    renderLiveBanner();
     if (state.data) renderDevices(state.data.report);
   } catch (e) {
     toastError(`Live check failed: ${e.message}`);
@@ -433,7 +435,11 @@ async function livePoll() {
 
 function renderLiveBanner() {
   const d = review.lookingFor && reviewDevice(review.lookingFor);
-  setHTML($("#live-banner"), `<span>${d ? `<strong>${esc(t("Looking for {name}.", { name: name(d) }))}</strong> <span>Unplug or switch off things one at a time. When it stops answering, you've found it.</span>`
+  const seen = d && state.live.status[d.id];
+  const hint = !seen || seen.up ? "Unplug or switch off things one at a time. When it stops answering, you've found it."
+    : seen.everUp ? "It stopped answering: it's what you just switched off."
+    : "It isn't answering right now, so switch it on or wake it first.";
+  setHTML($("#live-banner"), `<span role="status">${d ? `<strong>${esc(t("Looking for {name}.", { name: name(d) }))}</strong> <span>${hint}</span>`
     : `<strong>Live view is on.</strong> <span>Every device is checked every 2 seconds. Unplug or switch off something and watch which one stops answering.</span>`}</span>
     <span class="actions">${review.paused ? `<button class="btn small primary" id="live-review">Back to review</button>` : ""}<button class="btn small" id="live-stop">Stop live view</button></span>`);
 }
@@ -496,8 +502,10 @@ function nothingShown() {
 }
 
 // Nobody else answered: usually something stands between them, not an empty home.
+const aloneOn = (report) => !report.devices.some((d) => d.online && !d.is_self && !d.is_gateway);
+
 function aloneNote(report) {
-  if (state.filter !== "all" || state.query || report.devices.some((d) => d.online && !d.is_self && !d.is_gateway)) return "";
+  if (state.filter !== "all" || state.query || !aloneOn(report)) return "";
   return `<section class="panel" data-key="alone"><h3>No other devices answered</h3>
     <p>If you expected some, one of these is the usual reason:</p>
     <ul><li>This computer is on a guest network, which keeps devices from seeing each other.</li>

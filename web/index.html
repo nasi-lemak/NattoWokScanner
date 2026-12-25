@@ -167,7 +167,7 @@
         </select>
         <div class="owner-only set-block">
           <div id="set-bg" class="set-block"></div>
-          <h4>Also running</h4>
+          <h4>Other checks</h4>
           <ul class="alert-list" id="bg-list"></ul>
         </div>
       </section>
@@ -224,12 +224,14 @@
           <li><strong>Version check:</strong> <span>GitHub, once a day if it's on.</span></li>
         </ul>
         <div class="set-block">
-          <h4>Save a copy</h4>
+          <h4>Export</h4>
           <div class="actions">
             <button type="button" class="btn small" data-export="md">Report for tech support (.md)</button>
             <button type="button" class="btn small" data-export="csv">Spreadsheet (.csv)</button>
             <button type="button" class="btn small" data-export="json">Raw data (.json)</button>
+            <button type="button" class="btn small" data-export="anonymised">Anonymised, to help improve detection</button>
           </div>
+          <p class="hint">Names, notes, IP addresses and the unique part of hardware addresses removed</p>
         </div>
         <div class="set-block owner-only">
           <h4>Your data</h4>

@@ -28,7 +28,7 @@ change was checked, is in
 - The health score says what wasn't checked, and what it would be if the warnings you accepted counted. It lists every point it took off.
 - "Dismissed" warnings are now "accepted": still there, your decision, never listed together with fixed ones. The way the score is calculated hasn't changed.
 - Each device is yours, not recognised, or to review, and every count, filter, badge, report and command agrees. Answers can be changed or undone at any time.
-- "They're all mine" is now a list where you tick which ones. Only the ticked ones change.
+- "They're all mine" is now a list that starts empty: you tick which ones, and only those change.
 - The device list starts right below the search box; its four cards became filters with counts. "Live" is now "Live view", at the top of the tab.
 - Internet check results show the problem first and use words instead of "pass" and "fail".
 - The phone's Back button closes a device's details instead of leaving the page.
@@ -38,6 +38,9 @@ change was checked, is in
 - With `--json`, commands print nothing but JSON, errors included.
 
 ### Fixed
+- The name field in a device's details can be typed in. It ignored every key, and Tab couldn't leave it.
+- A router that didn't answer the scan is no longer shown as working, and a scan where nothing else answered says so instead of "Nothing needs you right now".
+- "Not on a network" says so, with what to do.
 - Devices marked "I don't recognise it" no longer come back as "not reviewed" after a finished review.
 - "Working" is only shown for something checked recently.
 - "Saved" is only said when it was saved.

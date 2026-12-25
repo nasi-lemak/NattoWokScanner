@@ -149,7 +149,10 @@ a.btn { display: inline-block; text-decoration: none; color: var(--text); }
 /* The tabs stay in reach under the header (phones have them at the bottom). */
 @media (min-width: 641px) {
   nav { position: sticky; top: var(--topbar, 66px); z-index: 9; background: var(--bg); }
+  #live-banner { --navbar: 54px; }
 }
+/* What to do stays in sight while the list moves to the device. */
+#live-banner { position: sticky; top: calc(var(--topbar, 66px) + var(--navbar, 0px) + 8px); z-index: 8; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .page-head h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
 .filter-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0 0 12px; font-size: 14px; }
@@ -201,6 +204,8 @@ a.btn { display: inline-block; text-decoration: none; color: var(--text); }
 .guide-steps li { display: flex; gap: 12px; align-items: flex-start; }
 .guide-steps li > div { display: grid; gap: 4px; justify-items: start; min-width: 0; }
 .guide-steps .hint { margin: 0; }
+.guide-steps summary { font-weight: 600; cursor: pointer; }
+.guide-steps details[open] summary { margin-bottom: 4px; }
 .guide-mark { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; border: 1.5px solid var(--border); color: var(--muted); }
 .guide-steps li.now .guide-mark { border-color: var(--accent); color: var(--accent); }
 .guide-steps li.done .guide-mark { background: var(--good); border-color: var(--good); color: var(--surface); }
@@ -352,7 +357,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px
 .drawer-id { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .section > p { margin: 0 0 8px; font-size: 14px; }
 .field-label { display: block; margin: 8px 0 4px; font-size: 13px; font-weight: 600; }
-.state-line { margin: 0 0 14px; font-size: 14px; }
+.state-line { margin: 0; font-size: 14px; }
 .actions.spaced { margin-top: 8px; }
 .close { margin-left: auto; }
 /* The answer a device has: the pressed one is filled in. */
@@ -563,6 +568,7 @@ button.where:hover { text-decoration: underline; }
 .live.on { color: var(--good-text); }
 .live.off { color: var(--bad); font-weight: 600; }
 .device.flash-down { background: var(--bad-soft); box-shadow: inset 4px 0 0 var(--bad); }
+.device.looking-for { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
 .device.flash-up { background: var(--good-soft); box-shadow: inset 4px 0 0 var(--good); }
 .match-card { background: var(--info-soft); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 14px; font-size: 14px; }
 .match-card p { margin: 6px 0; }
@@ -588,9 +594,12 @@ button.where:hover { text-decoration: underline; }
   .device .chev { grid-column: 3; grid-row: 1; }
   .device .right { display: none; }
   .live-on .device .right { display: flex; grid-column: 2; flex-direction: row; gap: 10px; align-items: baseline; }
-  .chain { grid-template-columns: repeat(2, 1fr); row-gap: 16px; }
-  .chain { grid-template-columns: repeat(2, 1fr) !important; }
-  .hop:nth-child(2n)::after, .hop:last-child::after { display: none; }
+  /* One step under the other, joined on the left. */
+  .chain { grid-template-columns: 1fr !important; row-gap: 14px; }
+  .hop { display: grid; grid-template-columns: 54px 1fr auto auto; gap: 0 12px; align-items: center; text-align: left; padding-top: 0; }
+  .hop .dot { width: 44px; height: 44px; margin: 0 5px; }
+  .hop:not(:last-child)::after { top: 44px; bottom: -14px; left: 25px; right: auto; width: 3px; height: auto; }
+  .speed-head { flex-wrap: wrap; row-gap: 10px; margin-bottom: 14px; }
   .kv { grid-template-columns: 110px minmax(0, 1fr); }
   .evidence .src { width: 90px; }
 }

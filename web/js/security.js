@@ -68,7 +68,9 @@ function findingCard(f, devices, owner = null) {
   const on = dev || owner;
   // The quickest way to its settings, when it has a web page (a router's own
   // steps already link there).
-  const page = on && !on.is_gateway && !on.is_self && !f.ignored ? webLinks(on)[0] || "" : "";
+  // Whatever is set on the router needs the router's page, not the device's.
+  const guide = !on || on.is_gateway || f.topic !== "firmware" ? routerHelp(f.topic) : "";
+  const page = on && !on.is_gateway && !on.is_self && !f.ignored && !guide ? webLinks(on)[0] || "" : "";
   const last = state.checked?.[f.id];
   const checking = state.checking === f.id;
   const counted = f.severity !== "info";
@@ -79,7 +81,7 @@ function findingCard(f, devices, owner = null) {
     <h3>${esc(f.title)}</h3>
     <p>${esc(f.explanation)}</p>
     <p class="fix"><strong>What to do:</strong> ${esc(f.fix)}</p>
-    ${!on || on.is_gateway ? routerHelp(f.topic) : ""}
+    ${guide}
     ${last && last.result !== "fixed" && !checking ? `<p class="hint">${esc(last.result === "still" ? t("Still there when checked {t_ago}.", { t_ago: ago(last.at) }) : t("Didn't answer when checked {t_ago}.", { t_ago: ago(last.at) }))}</p>` : ""}
     <div class="actions finding-actions">${page}
       ${counted ? `<button type="button" class="btn small changes" data-check-finding="${esc(f.id)}" ${state.checking || state.data?.scan?.running ? "disabled" : ""}>${checking ? "Checking…" : "Fixed it? Check again"}</button>` : ""}
@@ -109,7 +111,7 @@ function exposurePanel(report) {
   const exp = report.exposure;
   if (!exp) {
     return `<div class="panel"><h3>Open to the internet</h3>
-      <p>Your router didn't share a list of open ports. Usually that means automatic port opening (UPnP) is off, which is good.</p>
+      <p>${report.devices.some((d) => d.is_gateway && d.online) ? "Your router didn't share a list of open ports. Usually that means automatic port opening (UPnP) is off, which is good." : "Your router didn't answer, so NattoWok couldn't ask it which ports are open."}</p>
       <p>Ports forwarded by hand in the router's settings can't be seen from inside your network by any scanner; check the router's "Port forwarding" page for those.</p></div>`;
   }
   const mappings = exp.mappings.filter((m) => m.enabled);
@@ -191,12 +193,14 @@ function renderSecurity(report) {
   const color = tone ? `var(--${tone})` : "var(--muted)";
   const caveats = scoreCaveats(report);
   const first = active.filter((f) => f.severity === "high" || f.severity === "medium");
-  const later = active.filter((f) => f.severity === "low" || f.severity === "info");
+  const low = active.filter((f) => f.severity === "low");
+  const later = active.filter((f) => f.severity === "info");
   const month = 30 * 86400000;
   const fixed = (state.data?.events || []).filter((e) => e.kind === "finding_fixed" && Date.now() - new Date(e.at) < month);
-  const headline = first.length
-    ? `${first.length} thing${first.length > 1 ? "s" : ""} to fix first`
-    : later.some((f) => f.severity !== "info") ? "Nothing urgent, a few things worth knowing"
+  const headline = first.length && low.length
+    ? t("{n} warnings, {m} to fix first", { n: first.length + low.length, m: first.length })
+    : first.length ? `${first.length} thing${first.length > 1 ? "s" : ""} to fix first`
+    : low.length ? "Nothing urgent, a few things worth knowing"
     : accepted.some((f) => f.severity !== "info") ? "Nothing left except what you accepted"
     : (report.score_gaps || []).length ? "No problems found, but not everything was checked" : "No problems found in the checks NattoWok runs";
   // Port-forwarding details only belong at the top when something is forwarded.
@@ -212,8 +216,9 @@ function renderSecurity(report) {
       </div>
     </div>
     ${first.length ? `<h3 class="sec-head">Fix these first</h3>${first.map((f) => findingCard(f, report.devices)).join("")}` : ""}
+    ${low.length ? `<h3 class="sec-head">Lower risk</h3>${low.map((f) => findingCard(f, report.devices)).join("")}` : ""}
     ${exposure ? exposurePanel(report) : ""}
-    ${later.length || !exposure ? `<details class="sec-more" data-key="later" ${first.length ? "" : "open"}>
+    ${later.length || !exposure ? `<details class="sec-more" data-key="later" ${first.length || low.length ? "" : "open"}>
       <summary><h3 class="sec-head">Also worth knowing <span class="count">${later.length}</span></h3></summary>
       ${exposure ? "" : exposurePanel(report)}
       ${later.map((f) => findingCard(f, report.devices)).join("")}

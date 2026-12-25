@@ -68,9 +68,11 @@ function presenceSummary(d) {
     while (len < 24 && usual[(start + len) % 24]) len++;
     if (len > best.len) best = { start, len };
   }
-  const hh = (h) => `${String(h % 24).padStart(2, "0")}:00`;
+  const hh = (h) => fmtTime(new Date(2026, 0, 1, h % 24).getTime());
   let pattern;
-  if (!sessions.length) pattern = "Not seen online in the last week.";
+  // One or two days say nothing about habits.
+  if (days.size < 3 && sessions.length) pattern = "Not enough days yet to show a pattern.";
+  else if (!sessions.length) pattern = "Not seen online in the last week.";
   else if (usual.every(Boolean)) pattern = "Online around the clock.";
   else if (!best.len) pattern = "Online now and then, with no regular pattern.";
   else pattern = `Usually online between ${hh(best.start)} and ${hh(best.start + best.len)}.`;

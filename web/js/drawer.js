@@ -88,10 +88,11 @@ function renderDrawer(d) {
       <div class="drawer-id">
         <input class="name-input" id="dev-name" value="${esc(name(d))}" aria-label="Device name" placeholder="${esc(d.name)}" autocomplete="off" ${locked}>
         <div class="kind-line"><select id="dev-kind" aria-label="Device type" ${locked}>${kindOptions(d)}</select></div>
+        <p class="state-line"><strong>${esc(t(STATUS_LABELS[status]))}</strong> · <span class="mono" translate="no">${esc(d.ip)}</span> <button type="button" class="linklike" id="act-copy">Copy IP</button></p>
       </div>
       <button class="btn ghost icon-only close" id="drawer-close" aria-label="Close">✕</button>
     </div>
-    ${status === "online" ? "" : `<p class="state-line"><strong>${esc(t(STATUS_LABELS[status]))}.</strong> <span>${esc(t(STATUS_HINTS[status] || ""))}</span></p>`}
+    ${status !== "online" && STATUS_HINTS[status] ? `<p class="hint">${esc(t(STATUS_HINTS[status]))}</p>` : ""}
     ${d.possible_match ? `<div class="match-card">
       <strong>Is this ${esc(d.possible_match.name)}?</strong>
       <p>It looks like a device you've seen before that's now offline. Devices can come back under a new hardware address, for example when a phone changes its private Wi-Fi address.</p>
@@ -105,7 +106,7 @@ function renderDrawer(d) {
     ${!d.is_self && CONNECT_KINDS.includes(d.kind) ? whySection(d) : ""}
 
     <div class="section">
-      <h3>${d.kind === "unknown" ? "What we know about it" : `Why we think it's ${withArticle((KIND_LABELS[d.kind] || "").split(" /")[0].toLowerCase())}`}</h3>
+      <h3>${d.kind === "unknown" ? "What we know about it" : `Why we think it's ${d.kind === "smart_home" ? "a smart-home device" : withArticle((KIND_LABELS[d.kind] || "").split(" /")[0].toLowerCase())}`}</h3>
       ${d.kind === "unknown"
         ? `<p>This device didn't reveal much about itself. That's common for small gadgets, and not a sign of trouble. Try “Check all ports” below, or open its web page if it has one.</p>`
         : `<p><strong>${esc(sure)}</strong>${d.detected_kind ? "" : ` <span class="hint">${d.confidence}% sure</span>`}${sure === "Best guess" ? `<br><span class="hint">Few clues, so this may be wrong. You can pick the right type at the top.</span>` : ""}</p>`}
@@ -136,7 +137,6 @@ function renderDrawer(d) {
     <div class="section">
       <h3>Actions</h3>
       <div class="actions">
-        <button class="btn small" id="act-copy">Copy IP</button>
         ${d.mac && !d.is_self ? `<button class="btn small changes" id="act-wake" title="Send a Wake-on-LAN packet">Wake up</button>` : ""}
         ${d.online ? `<button class="btn small changes" id="act-deep" ${state.deepScan === d.id ? "disabled" : ""}>${state.deepScan === d.id ? "Checking ~1,100 ports…" : "Check all ports"}</button>` : ""}
         ${!d.is_self ? `<button class="btn small danger changes" id="act-forget">Forget device</button>` : ""}
@@ -238,7 +238,8 @@ function wireDrawer(d) {
     const v = nameInput.value.trim();
     saveDevice(d.id, { custom_name: v === d.name ? "" : v }, "Name saved");
   };
-  nameInput.onkeydown = (e) => e.key === "Enter" && nameInput.blur();
+  // Braces matter: a handler that returns false cancels the key.
+  nameInput.onkeydown = (e) => { if (e.key === "Enter") nameInput.blur(); };
   for (const [id, answer] of [["#dev-mine", "yours"], ["#dev-unknown", "unrecognised"], ["#dev-clear", ""]]) {
     const b = $(id);
     if (b) b.onclick = () => { if (b.getAttribute("aria-pressed") !== "true") answerFor(d, answer); };

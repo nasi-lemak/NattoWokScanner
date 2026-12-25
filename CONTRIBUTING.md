@@ -39,6 +39,10 @@ feature sets (warnings are errors) and all tests. There is no hosted CI
 that runs automatically; this script is the check, so run it before you
 push or open a pull request.
 
+After changing the dashboard, also run `scripts/check-ui.sh`. It goes through
+the main journeys in a real browser, on the demo network. It needs Node and
+Playwright, which is why it's separate.
+
 For dashboard changes, also try the change in a browser, at phone width
 too, with a keyboard, and in dark mode.
 
