@@ -19,7 +19,7 @@ test suite and by hand.
 | Nearby Wi-Fi networks (room check hotspots, channel advice) | with `nmcli` | yes | English `netsh` |
 | Coverage walk | as Wi-Fi | yes, but no mesh access-point advice (no BSSID) | as Wi-Fi |
 | Desktop notifications | `notify-send` (libnotify) | `osascript` | PowerShell toast |
-| Background service | systemd user unit (not on non-systemd distributions) | LaunchAgent (never tried) | **degraded**: scheduled task at log-in, which Windows doesn't start on battery and stops after 72 hours (RR-01) |
+| Background service | systemd user unit (not on non-systemd distributions) | LaunchAgent (never tried) | scheduled task at log-in, also on battery and without a time limit (never tried on real Windows, RR-01) |
 | Speed test, outage log, Doctor | yes | yes | yes (router ping as above) |
 | Wake-on-LAN | yes | yes | yes |
 | Private data files (`0600`/`0700`) | yes | yes | relies on the user-profile ACL |

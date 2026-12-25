@@ -45,6 +45,7 @@ change was checked, is in
 - With `--json`, commands print nothing but JSON, errors included.
 
 ### Fixed
+- On Windows the background service no longer stops after 3 days or stays off on battery power. Not yet tried on a real Windows computer.
 - After an update, `nattowok service install` now starts the new version. On Linux the old one carried on until the next log-in.
 - `nattowok scan` shows what it found even when it can't be saved, for example on a full disk.
 - Libraries with known vulnerabilities were updated.

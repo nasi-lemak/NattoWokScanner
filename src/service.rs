@@ -154,15 +154,108 @@ pub fn launch_agent(exe: &Path, args: &[String], log: &Path) -> String {
     )
 }
 
-/// Windows quoting for a command line inside schtasks' /TR.
+/// Quotes an argument the way Windows programs split their command line: a
+/// backslash only needs doubling in front of a quote, the closing one too.
 fn windows_quote(arg: &str) -> String {
-    if arg.contains([' ', '\t', '"']) { format!("\"{}\"", arg.replace('"', "\\\"")) } else { arg.to_string() }
+    if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+        return arg.to_string();
+    }
+    let mut out = String::from("\"");
+    let mut slashes = 0;
+    for c in arg.chars() {
+        if c == '"' {
+            out.push_str(&"\\".repeat(slashes + 1));
+        }
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
+        out.push(c);
+    }
+    out.push_str(&"\\".repeat(slashes));
+    out.push('"');
+    out
 }
 
-/// `conhost --headless` keeps a console window from popping up at log-on.
-pub fn windows_task_command(exe: &Path, args: &[String]) -> String {
-    let parts: Vec<String> = std::iter::once(exe.display().to_string()).chain(args.iter().cloned()).collect();
-    format!("conhost.exe --headless {}", parts.iter().map(|a| windows_quote(a)).collect::<Vec<_>>().join(" "))
+/// The log-on task, as Task Scheduler's XML. `schtasks` can only set most of
+/// this through a file, and its defaults don't suit something that watches:
+/// a task isn't started on battery power and is stopped after 72 hours.
+///
+/// `user` is the account it's for. Without administrator rights, Windows
+/// only accepts a log-on trigger that names the person registering it.
+pub fn windows_task(exe: &Path, args: &[String], user: &str) -> String {
+    let command: Vec<String> = std::iter::once(exe.display().to_string()).chain(args.iter().cloned()).collect();
+    let command = command.iter().map(|a| windows_quote(a)).collect::<Vec<_>>().join(" ");
+    let (user, command) = (xml_escape(user), xml_escape(&command));
+    // `conhost --headless` keeps a console window from popping up at log-on.
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Watches your network in the background. Turn it off in NattoWok's Settings.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{user}</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{user}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>StopExisting</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>3</Count>
+    </RestartOnFailure>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>conhost.exe</Command>
+      <Arguments>--headless {command}</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"#
+    )
+}
+
+/// UTF-16 with a byte-order mark, which `schtasks` reads in any language.
+fn utf16_file(text: &str) -> Vec<u8> {
+    std::iter::once(0xFEFF).chain(text.encode_utf16()).flat_map(u16::to_le_bytes).collect()
+}
+
+/// The security ID (`S-1-5-21-…`) in what `whoami /user` prints. Unlike the
+/// name it's plain ASCII, whatever the account is called.
+fn windows_sid(whoami: &str) -> Option<String> {
+    whoami
+        .split(|c: char| c.is_whitespace() || c == ',' || c == '"')
+        .find(|w| w.strip_prefix("S-1-").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '-')))
+        .map(str::to_string)
+}
+
+fn windows_user() -> Result<String> {
+    // By its full path: Git for Windows has a `whoami` of its own.
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let sid = Command::new(Path::new(&system).join("System32").join("whoami.exe"))
+        .args(["/user", "/fo", "csv", "/nh"])
+        .output()
+        .ok()
+        .and_then(|o| windows_sid(&String::from_utf8_lossy(&o.stdout)));
+    if let Some(sid) = sid {
+        return Ok(sid);
+    }
+    let name = std::env::var("USERNAME").context("couldn't find out which account this is")?;
+    Ok(std::env::var("USERDOMAIN").map_or(name.clone(), |d| format!(r"{d}\{name}")))
 }
 
 fn run(cmd: &mut Command) -> Result<String> {
@@ -198,10 +291,12 @@ pub fn install(data_dir: &Path, interface: Option<&str>, listen: Option<SocketAd
         }
     }
     if cfg!(windows) {
-        let tr = windows_task_command(&exe, &args);
-        run(Command::new("schtasks")
-            .args(["/Create", "/F", "/TN", TASK_NAME, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", &tr]))?;
-        // An older copy that's still running would keep the new one from starting.
+        let file = data_dir.join("service-task.xml");
+        crate::files::write_private(&file, &utf16_file(&windows_task(&exe, &args, &windows_user()?)))?;
+        let created = run(Command::new("schtasks").args(["/Create", "/F", "/TN", TASK_NAME, "/XML"]).arg(&file));
+        let _ = std::fs::remove_file(&file);
+        created?;
+        // Replaces a copy that's still running, so an update takes effect.
         let _ = Command::new("schtasks").args(["/End", "/TN", TASK_NAME]).output();
         run(Command::new("schtasks").args(["/Run", "/TN", TASK_NAME]))?;
         return Ok(format!("Created the scheduled task \"{TASK_NAME}\" (runs when you log in)"));
@@ -302,8 +397,37 @@ mod tests {
         assert!(plist.contains("<string>/opt/My Apps/nattowok</string>"));
         assert!(plist.contains("<string>--service</string>"));
         assert!(plist.contains("/tmp/a&amp;b.log"));
+    }
 
-        let tr = windows_task_command(Path::new(r"C:\Program Files\NattoWok\nattowok.exe"), &args);
-        assert!(tr.starts_with(r#"conhost.exe --headless "C:\Program Files\NattoWok\nattowok.exe" --data-dir"#));
+    #[test]
+    fn the_windows_task_keeps_watching() {
+        let exe = Path::new(r"C:\Program Files\NattoWok\nattowok.exe");
+        let args = service_args(Path::new(r"C:\Users\Kim & Sam\nw\"), Some("Wi-Fi"), None);
+        let xml = windows_task(exe, &args, "S-1-5-21-1-2-3-1001");
+        for part in [
+            // Not Windows' defaults, which would stop it.
+            "<DisallowStartIfOnBatteries>false<",
+            "<StopIfGoingOnBatteries>false<",
+            "<ExecutionTimeLimit>PT0S<",
+            "<RunLevel>LeastPrivilege<",
+            // The closing quote isn't swallowed by the path's last backslash.
+            r"--headless &quot;C:\Program Files\NattoWok\nattowok.exe&quot; --data-dir &quot;C:\Users\Kim &amp; Sam\nw\\&quot; --interface Wi-Fi ui",
+        ] {
+            assert!(xml.contains(part), "{part}\n{xml}");
+        }
+        // Both the trigger and the account: needed without administrator rights.
+        assert_eq!(xml.matches("<UserId>S-1-5-21-1-2-3-1001</UserId>").count(), 2);
+    }
+
+    #[test]
+    fn reads_and_writes_what_windows_expects() {
+        assert_eq!(windows_quote("plain"), "plain");
+        assert_eq!(windows_quote(""), r#""""#);
+        assert_eq!(windows_quote(r#"a "b" c"#), r#""a \"b\" c""#);
+        assert_eq!(windows_quote(r#"x\" y"#), r#""x\\\" y""#);
+        assert_eq!(windows_sid("\"pc\\kim\",\"S-1-5-21-1-2-3-1001\"\r\n").as_deref(), Some("S-1-5-21-1-2-3-1001"));
+        assert_eq!(windows_sid("User Name SID\n==== ====\npc\\kim S-1-5-21-9\n").as_deref(), Some("S-1-5-21-9"));
+        assert_eq!(windows_sid("kim\n"), None, "another program called whoami");
+        assert_eq!(utf16_file("aé"), [0xFF, 0xFE, b'a', 0, 0xE9, 0]);
     }
 }

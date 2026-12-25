@@ -196,7 +196,7 @@ nattowok service test-notification
 nattowok service uninstall
 ```
 
-This installs a per-user service (a systemd user unit on Linux, a LaunchAgent on macOS, a log-on task on Windows) that runs the dashboard and scans on schedule. On Windows it isn't reliable yet: by default Windows doesn't start such a task on battery power and stops it after 3 days. Opening `nattowok` afterwards just opens the running dashboard. The interval and notifications can also be changed in **Settings**. Notifications use what your OS already has: `notify-send` on Linux, Notification Center on macOS, toast notifications on Windows.
+This installs a per-user service (a systemd user unit on Linux, a LaunchAgent on macOS, a log-on task on Windows) that runs the dashboard and scans on schedule. On Windows it's meant to keep running on battery power too, but that hasn't been tried on a real Windows computer yet. Opening `nattowok` afterwards just opens the running dashboard. The interval and notifications can also be changed in **Settings**. Notifications use what your OS already has: `notify-send` on Linux, Notification Center on macOS, toast notifications on Windows.
 
 ### Alerts on your phone
 

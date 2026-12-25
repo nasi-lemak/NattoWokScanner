@@ -5,8 +5,7 @@ B-044. Nothing has been released.
 
 **Recommendation: don't release for all platforms yet.** Linux is ready for
 a first release, best after a few days on a real home network (RR-10). Windows
-and macOS aren't: the Windows background service has a known serious problem
-(RR-01), and neither system has ever run NattoWok for real (RR-02).
+and macOS aren't: neither has ever run NattoWok for real (RR-02).
 
 ## What was checked
 
@@ -60,6 +59,16 @@ Fixed right after it:
   This is a careful collection, not legal advice.
 - RR-06: Settings has **Quit NattoWok**, for a copy opened from the app menu.
 - RR-17: the build scripts follow a custom Cargo target folder.
+- RR-01, **not yet tried on real Windows**: the background service was a
+  scheduled task with Windows' default settings, which
+  [doesn't start on battery power](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskschedulerschema-disallowstartifonbatteries-settingstype-element)
+  and [is stopped after 72 hours](https://learn.microsoft.com/windows/win32/taskschd/tasksettings).
+  NattoWok now sets both itself. The task also starts only for the person who
+  turned it on, which is what Windows
+  [accepts without administrator rights](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tsch/d90eccec-83e9-450c-b144-17633c47be9a).
+  Checked: the task file fits Microsoft's published format, and install,
+  lookup and removal work with Wine's `schtasks`. Wine doesn't store the
+  command or the log-on trigger, so whether the task starts is unproven.
 
 ## Remaining findings
 
@@ -71,7 +80,6 @@ None found.
 
 | ID | Platform | Finding |
 |---|---|---|
-| RR-01 | Windows | **The background service stops working without a word.** It's a scheduled task with Windows' default settings: by default a task [isn't started on battery power](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskschedulerschema-disallowstartifonbatteries-settingstype-element) and [is stopped after 72 hours](https://learn.microsoft.com/windows/win32/taskschd/tasksettings). A laptop would often not be watched, and any computer only for 3 days after log-in. The task may also need administrator rights to create, which the README says it doesn't; not confirmed. Needs a task definition with its own settings, tried on real Windows. |
 | RR-02 | Windows, macOS | **Never run on a real computer.** Finding devices, Wi-Fi details, notifications, the background service, the firewall prompts and phone access are unproven there. |
 
 ### P2: should be fixed or said in the release notes
@@ -102,8 +110,25 @@ None found.
 
 1. A few days of use on a real home network, with a phone paired.
 2. Then either release for **Linux only**, calling Windows and macOS untested,
-   or fix RR-01 and go through install, scan, background service, phone and
-   uninstall once on a real Windows computer and a real Mac.
+   or go through install, scan, background service, phone and uninstall once
+   on a real Windows computer (steps below) and a real Mac.
 3. Build the packages, check them against `SHA256SUMS`, install each one.
 4. Put the "Good to know before updating" part of the changelog in the release
    notes.
+
+## Trying the background service on Windows
+
+In PowerShell, not as administrator, in the folder with `nattowok.exe`:
+
+1. `.\nattowok.exe service install`. It should not ask for a password or
+   administrator rights, and <http://localhost:7878/> should open.
+2. `.\nattowok.exe service status` should say it's installed and running.
+3. Sign out and in again. No black window should appear, and the page should
+   open again after a moment.
+4. On a laptop: unplug the charger, then sign out and in again. Still there?
+5. Leave it for more than 3 days without signing out. *What changed* and the
+   last scan time should carry on.
+6. Run `.\nattowok.exe service install` once more. It should still be one
+   copy: `Get-Process nattowok` lists one.
+7. `.\nattowok.exe service uninstall`. `Get-Process nattowok` should find
+   nothing, and nothing should start at the next sign-in.

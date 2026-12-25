@@ -195,4 +195,4 @@ Not started. Listed so they aren't forgotten; each needs its own design before c
 
 ### B-045 Findings from the release assessment
 - **Priority:** P1 · **Status:** open · **Evidence:** [release-readiness.md](release-readiness.md), RR-01 to RR-18
-- **Acceptance:** no P1 left on a platform before it's released there. Done: RR-04 (licenses), RR-06 (Quit), RR-17.
+- **Acceptance:** no P1 left on a platform before it's released there. Done: RR-04 (licenses), RR-06 (Quit), RR-17. RR-01 (Windows background service) is changed but not tried on real Windows.
