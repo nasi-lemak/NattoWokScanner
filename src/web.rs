@@ -377,7 +377,8 @@ fn public_path(method: &axum::http::Method, path: &str) -> bool {
 /// API paths only someone at the computer may use, even when a paired
 /// device may otherwise make changes: they decide who else gets in and
 /// where data goes.
-const OWNER_ONLY: &[&str] = &["/api/phone", "/api/alerts", "/api/service", "/api/notify-test", "/api/data"];
+const OWNER_ONLY: &[&str] =
+    &["/api/phone", "/api/alerts", "/api/service", "/api/notify-test", "/api/data", "/api/quit"];
 
 fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
@@ -822,6 +823,28 @@ async fn rename_network(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn licenses() -> Response {
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], crate::licenses::text()).into_response()
+}
+
+/// Stops the program. Someone who opened it from the app menu has no
+/// terminal to press Ctrl+C in, and closing the page doesn't stop it.
+async fn quit(State(state): State<Shared>) -> ApiResult<StatusCode> {
+    if state.service_mode {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "NattoWok runs in the background. Use “Stop running in the background” instead.".into(),
+        ));
+    }
+    let s = state.clone();
+    tokio::spawn(async move {
+        // Answer first.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        s.shutdown.notify_one();
+    });
+    Ok(StatusCode::ACCEPTED)
+}
+
 async fn stop_job(State(state): State<Shared>, Path(name): Path<String>) -> ApiResult<StatusCode> {
     let job = match name.as_str() {
         "scan" => &state.scan,
@@ -854,6 +877,8 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/networks", get(networks))
         .route("/api/networks/{key}", patch(rename_network))
         .route("/api/undo/{id}", post(undo))
+        .route("/licenses.txt", get(licenses))
+        .route("/api/quit", post(quit))
         .route("/api/data", axum::routing::delete(delete_data))
         .route("/api/scan", post(start_scan))
         .route("/api/doctor", post(start_doctor))
@@ -1222,6 +1247,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quitting_stops_a_copy_opened_by_hand() {
+        let ask = |state: &Shared, token: bool| {
+            let mut req = HttpRequest::post("/api/quit").header("host", "localhost");
+            if token {
+                req = req.header("x-nattowok-token", "secret");
+            }
+            router(state.clone(), Access::Local).oneshot(req.body(Body::empty()).unwrap())
+        };
+        let state = test_state();
+        assert_eq!(ask(&state, false).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(&state, true).await.unwrap().status(), StatusCode::ACCEPTED);
+        let stopped = tokio::time::timeout(Duration::from_secs(3), state.shutdown.notified()).await;
+        assert!(stopped.is_ok(), "the server was told to stop");
+        // The background copy is turned off with its own button, which also
+        // keeps it from starting again at log-in.
+        let mut state = test_state();
+        Arc::get_mut(&mut state).unwrap().service_mode = true;
+        assert_eq!(ask(&state, true).await.unwrap().status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
     async fn networks_endpoint_lists_known_networks() {
         let req = HttpRequest::get("/api/networks")
             .header("host", "localhost")
@@ -1360,6 +1406,7 @@ mod tests {
         assert_eq!(send(admin_post("/api/phone/code")).await.status(), StatusCode::FORBIDDEN);
         assert_eq!(send(admin_post("/api/alerts")).await.status(), StatusCode::FORBIDDEN);
         assert_eq!(send(admin_post("/api/service")).await.status(), StatusCode::FORBIDDEN);
+        assert_eq!(send(admin_post("/api/quit")).await.status(), StatusCode::FORBIDDEN, "only at the computer itself");
 
         // Removing a session shuts it out at once.
         Pairing::update(&root, |p| p.revoke(&session.id)).unwrap();

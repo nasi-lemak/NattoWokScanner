@@ -18,6 +18,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 host=$(rustc -vV | sed -n 's/^host: //p')
 targets="${*:-$host}"
 mkdir -p dist
+python3 scripts/licenses.py --check
 
 for target in $targets; do
     echo "==> Building $target"
@@ -27,7 +28,7 @@ for target in $targets; do
     name="nattowok-$version-$target"
     rm -rf "dist/$name"
     mkdir -p "dist/$name"
-    cp "target/$target/release/$exe" README.md LICENSE "dist/$name/"
+    cp "${CARGO_TARGET_DIR:-target}/$target/release/$exe" README.md LICENSE THIRD-PARTY-LICENSES.txt "dist/$name/"
     case "$target" in
         *windows*)
             rm -f "dist/$name.zip"

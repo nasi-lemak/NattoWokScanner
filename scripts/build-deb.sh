@@ -26,13 +26,14 @@ fi
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 maintainer="${DEB_MAINTAINER:-NattoWok Scanner contributors}"
 
+python3 scripts/licenses.py --check
 echo "==> Building $target"
 cargo build --release --locked --target "$target"
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
-install -Dm755 "target/$target/release/nattowok" "$root/usr/bin/nattowok"
+install -Dm755 "${CARGO_TARGET_DIR:-target}/$target/release/nattowok" "$root/usr/bin/nattowok"
 install -Dm644 packaging/linux/nattowok.desktop "$root/usr/share/applications/nattowok.desktop"
 install -Dm644 web/icon.svg "$root/usr/share/icons/hicolor/scalable/apps/nattowok.svg"
 install -Dm644 README.md "$root/usr/share/doc/nattowok/README.md"
@@ -46,6 +47,8 @@ install -Dm644 README.md "$root/usr/share/doc/nattowok/README.md"
 } > "$root/copyright"
 install -Dm644 "$root/copyright" "$root/usr/share/doc/nattowok/copyright"
 rm "$root/copyright"
+gzip -9nc THIRD-PARTY-LICENSES.txt > "$root/usr/share/doc/nattowok/THIRD-PARTY-LICENSES.txt.gz"
+chmod 644 "$root/usr/share/doc/nattowok/THIRD-PARTY-LICENSES.txt.gz"
 
 mkdir -p "$root/DEBIAN"
 size=$(du -sk "$root/usr" | cut -f1)

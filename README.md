@@ -63,7 +63,7 @@ cargo install --path .
 
 This puts a single self-contained `nattowok` binary in `~/.cargo/bin`. The vendor database and the dashboard are compiled in.
 
-To make packages to hand to other people (a `.tar.gz` or `.zip` with the binary, README and license, plus `SHA256SUMS`):
+To make packages to hand to other people (a `.tar.gz` or `.zip` with the binary, README and licenses, plus `SHA256SUMS`):
 
 ```sh
 scripts/build-release.sh                                   # for this computer's platform
@@ -106,6 +106,9 @@ nattowok            # opens the dashboard at http://localhost:7878 and runs a fi
 nattowok demo       # try it on a made-up network: nothing is scanned or kept
 ```
 
+Closing the page doesn't stop NattoWok. To stop it, press Ctrl+C in the
+terminal, or **Quit NattoWok** at the end of *About NattoWok* in Settings.
+
 The demo uses documentation-only addresses (192.0.2.x), says "Demo data" on
 every page, and turns off everything that would touch the real network or
 send something (the internet doctor, speed tests, room check, alerts, phone
@@ -141,6 +144,7 @@ nattowok paired                     # paired phones (--remove ID, --all)
 nattowok pair                       # one more pairing code, e.g. for a dashboard on a computer without a screen
 nattowok forget --unseen-for 90     # clear out devices you never named that have been gone for 90 days
 nattowok networks                   # the networks NattoWok remembers
+nattowok licenses                   # licenses of the libraries built in
 nattowok networks --name Home       # name the one you're on
 nattowok info                       # this computer's network settings
 nattowok update-vendors             # fetch the latest manufacturer list from the IEEE

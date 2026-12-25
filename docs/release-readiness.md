@@ -4,7 +4,7 @@ Assessed on 25 December 2026, on Linux (x86-64), including the changes from
 B-044. Nothing has been released.
 
 **Recommendation: don't release for all platforms yet.** Linux is ready for
-a first release once the license texts are in the packages (RR-04). Windows
+a first release, best after a few days on a real home network (RR-10). Windows
 and macOS aren't: the Windows background service has a known serious problem
 (RR-01), and neither system has ever run NattoWok for real (RR-02).
 
@@ -52,6 +52,15 @@ Performance, release build:
 - The README had no steps for updating or removing, and named the wrong Rust
   version. "Found 1 devices".
 
+Fixed right after it:
+
+- RR-04: the licenses of the 123 libraries built in are in the packages and
+  in the program (`nattowok licenses`, or Settings). `scripts/licenses.py`
+  collects them, and `scripts/check.sh` fails when the list is out of date.
+  This is a careful collection, not legal advice.
+- RR-06: Settings has **Quit NattoWok**, for a copy opened from the app menu.
+- RR-17: the build scripts follow a custom Cargo target folder.
+
 ## Remaining findings
 
 ### P0: loses data, exposes people or doesn't work at all
@@ -70,13 +79,11 @@ None found.
 | ID | Platform | Finding |
 |---|---|---|
 | RR-03 | Windows | Ping and Wi-Fi reading assume English Windows (COR-19). |
-| RR-04 | all | The packages contain NattoWok's license but not those of the libraries built into it. Most (MIT, BSD, ISC, Apache) ask for theirs to be included. Fix before handing out any binary. |
 | RR-05 | all | No ready-made downloads yet: installing means having Rust. Packages wouldn't be signed, so Windows and macOS will warn about them. |
-| RR-06 | Linux | Opened from the app menu, NattoWok keeps running after the browser tab is closed, and nothing in the dashboard quits it. |
 | RR-07 | macOS | Recent versions ask before a program may reach the local network. Whether the background service gets asked, or silently finds nothing, isn't known. |
 | RR-08 | all | Phones connect over plain HTTP. On a shared network, someone there could read what the phone sees and take over its session (B-014). It's explained in [security-model.md](security-model.md). |
 | RR-09 | all | Translations were written by an AI and not reviewed by native speakers. |
-| RR-10 | all | Not tried with a screen reader, in Firefox or Safari, or on a real phone. |
+| RR-10 | all | Not tried on a real home network, on a real phone, with a screen reader, or in Firefox or Safari. |
 | RR-11 | Linux | Removing the package or program doesn't stop the background service or delete the data. The README now gives the order; the package itself doesn't warn. |
 | RR-12 | macOS, Windows | A device can stay listed for a while after leaving, because these systems don't say which address-table entries are current (COR-08). |
 | RR-13 | all | Flaw warnings go by brand and model, not firmware version (COR-13). Two devices behind some repeaters can be taken for one (COR-14, COR-21). |
@@ -88,13 +95,12 @@ None found.
 | RR-14 | `chrono`, the date library, is no longer maintained. No known vulnerability. |
 | RR-15 | The dashboard's data isn't compressed. Only noticeable with hundreds of devices on a slow phone connection. |
 | RR-16 | The newest `rustls` marks the encryption library used here as outdated (no post-quantum support), so its update was held at 0.23.47. |
-| RR-17 | `build-release.sh` ignores a custom Cargo target folder. |
 | RR-18 | Unrecognised phones that sleep through a scan stop counting in the score until the next one, so it can move by 8 points without anything being done. The score says why. |
 | | Still open from the audit: COR-24, COR-26 to COR-30, COR-32, SEC-14, UX-15, UX-19, UX-22, UX-26 ([audit.md](audit.md)). |
 
 ## Before a release
 
-1. RR-04, for every platform.
+1. A few days of use on a real home network, with a phone paired.
 2. Then either release for **Linux only**, calling Windows and macOS untested,
    or fix RR-01 and go through install, scan, background service, phone and
    uninstall once on a real Windows computer and a real Mac.

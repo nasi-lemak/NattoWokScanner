@@ -13,6 +13,7 @@ pub mod files;
 pub mod flaws;
 pub mod http;
 pub mod identify;
+pub mod licenses;
 pub mod matching;
 pub mod mdns;
 pub mod model;

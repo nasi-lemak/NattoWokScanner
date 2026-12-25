@@ -59,6 +59,8 @@ function renderSettings(d) {
        <button class="btn small" data-background="uninstall" ${busy}>Stop running in the background</button>`
     : `<p class="hint">${watching ? "Right now NattoWok only watches while it's open. Run it in the background to keep watching after you close it, and after restarts." : "Running in the background keeps NattoWok going after you close it and after restarts. It also turns on a scan every 15 minutes."}</p>
        <button class="btn small primary" data-background="install" ${busy}>${state.bgBusy ? "Setting up…" : "Run in the background"}</button>`}`);
+  // The background copy is stopped with the button above instead.
+  $("#quit-section").hidden = !!bg.service_mode;
   const lists = d.lists || {};
   setHTML($("#set-lists"), `<p class="hint">Device makers: ${esc(lists.vendors || "")}<br>Security flaws: ${esc(lists.flaws || "")}</p>
     ${lists.can_update ? `<button class="btn small" id="update-lists" ${state.listsBusy ? "disabled" : ""}>${state.listsBusy ? "Downloading…" : "Check for updated lists"}</button>` : ""}`);
@@ -81,6 +83,32 @@ async function waitForServer() {
   toastError("The background copy didn't start. Open NattoWok again, or run `nattowok service status` in a terminal.");
 }
 
+// Nothing on the page is true any more once NattoWok has stopped, so none of
+// it shows. It's hidden, not removed: a refresh may still be on its way.
+function showStopped() {
+  state.reconnecting = true;
+  clearTimeout(state.timer);
+  document.body.classList.add("has-stopped");
+  document.body.insertAdjacentHTML("beforeend", `<main class="stopped" tabindex="-1"><h1>NattoWok has stopped</h1>
+    <p>You can close this page. To use NattoWok again, open it from the app menu, or run this in a terminal:</p>
+    <p><code>nattowok</code></p></main>`);
+  document.title = t("NattoWok has stopped");
+  $(".stopped").focus();
+}
+
+async function quit() {
+  const watching = state.data.settings?.auto_scan_minutes || state.data.settings?.outage_log;
+  const text = watching ? "NattoWok stops watching your network until you open it again." : "You can open it again at any time.";
+  if (!await ask({ title: "Quit NattoWok?", text, ok: "Quit", danger: false })) return;
+  try {
+    await api("/api/quit", { method: "POST" });
+    showStopped();
+  } catch (e) {
+    toastError(`Couldn't quit: ${e.message}`);
+  }
+}
+$("#quit").onclick = quit;
+
 async function setBackground(action) {
   if (action === "uninstall" && !await ask({ title: "Stop running in the background?", text: "NattoWok will only watch while it's open, and won't start when you log in.", ok: "Stop it", danger: false })) return;
   state.bgBusy = true;
@@ -89,8 +117,7 @@ async function setBackground(action) {
     const r = await api("/api/service", { method: "POST", body: JSON.stringify({ action }) });
     if (r.handover) return waitForServer();
     if (r.closing) {
-      state.reconnecting = true;
-      toast("NattoWok no longer runs in the background and is closing. Open it again from the app menu, or run `nattowok`.");
+      showStopped();
       return;
     }
     toast(action === "install" ? "NattoWok now runs in the background" : "NattoWok no longer runs in the background");
