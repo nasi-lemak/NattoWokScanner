@@ -71,20 +71,38 @@ function findingCard(f, devices, owner = null) {
   const page = on && !on.is_gateway && !on.is_self && !f.ignored ? webLinks(on)[0] || "" : "";
   const last = state.checked?.[f.id];
   const checking = state.checking === f.id;
-  return `<div class="finding ${f.severity} ${f.ignored ? "ignored" : ""}">
-    <h3><span class="badge ${f.severity}">${esc(f.severity)}</span>${esc(f.title)}</h3>
+  const counted = f.severity !== "info";
+  const where = dev ? `<button type="button" class="where" data-device="${esc(dev.id)}"><span translate="no">${esc(name(dev))} · ${esc(dev.ip)}</span> <span aria-hidden="true">›</span></button>`
+    : owner ? "" : `<span class="where">Your network as a whole</span>`;
+  return `<div class="finding ${f.severity} ${f.ignored ? "accepted" : ""}" data-key="${esc(f.id)}">
+    <div class="finding-head"><span class="badge ${f.ignored ? "" : f.severity}">${esc(SEVERITY_LABELS[f.severity])}</span>${where}</div>
+    <h3>${esc(f.title)}</h3>
     <p>${esc(f.explanation)}</p>
     <p class="fix"><strong>What to do:</strong> ${esc(f.fix)}</p>
-    ${!dev || dev.is_gateway ? routerHelp(f.topic) : ""}
+    ${!on || on.is_gateway ? routerHelp(f.topic) : ""}
     ${last && last.result !== "fixed" && !checking ? `<p class="hint">${esc(last.result === "still" ? t("Still there when checked {t_ago}.", { t_ago: ago(last.at) }) : t("Didn't answer when checked {t_ago}.", { t_ago: ago(last.at) }))}</p>` : ""}
-    ${f.ignored || f.severity === "info" ? "" : `<div class="actions finding-actions">${page}<button type="button" class="btn small changes" data-check-finding="${esc(f.id)}" ${state.checking || state.data?.scan?.running ? "disabled" : ""}>${checking ? "Checking…" : "Fixed it? Check again"}</button></div>`}
-    <div class="row">
-      <span>${dev ? `<button type="button" class="linklike plain" data-device="${esc(dev.id)}" translate="no">${esc(name(dev))} · ${esc(dev.ip)}</button>` : ""}</span>
+    <div class="actions finding-actions">${page}
+      ${counted ? `<button type="button" class="btn small changes" data-check-finding="${esc(f.id)}" ${state.checking || state.data?.scan?.running ? "disabled" : ""}>${checking ? "Checking…" : "Fixed it? Check again"}</button>` : ""}
       ${f.ignored
-        ? `<button class="btn small" data-unignore="${esc(f.id)}">Restore warning</button>`
-        : `<button class="btn small ghost" data-ignore="${esc(f.id)}" title="Move this to Dismissed. You can bring it back any time.">I know about this, dismiss</button>`}
+        ? `<button class="btn small" data-unignore="${esc(f.id)}">Make it active again</button>`
+        : `<button class="btn small ghost" data-ignore="${esc(f.id)}">${counted ? "Accept this risk" : "Hide this"}</button>`}
     </div>
   </div>`;
+}
+
+// Accepting isn't fixing: say what it did to the score, and offer it back.
+async function setAccepted(id, accept) {
+  const before = state.data.report.health_score;
+  const counted = findingById(id)?.severity !== "info";
+  await api(`/api/findings/${encodeURIComponent(id)}/ignore`, { method: accept ? "POST" : "DELETE" });
+  await refresh();
+  const after = state.data.report.health_score;
+  const scores = { a: before, b: after };
+  const message = accept
+    ? !counted ? t("Hidden. It's listed under “Accepted”.")
+      : before === after ? t("Accepted, not fixed. It's still there.") : t("Accepted, not fixed. The score no longer counts it: {a} → {b}.", scores)
+    : before === after ? t("Active again") : t("Active again. The score counts it: {a} → {b}.", scores);
+  toast(message, { label: t("Undo"), run: () => setAccepted(id, !accept).catch((e) => toastError(e.message)) });
 }
 
 function exposurePanel(report) {
@@ -114,24 +132,47 @@ function exposurePanel(report) {
     return `<tr><td>${who}</td><td class="mono">${esc(ports)} ${esc(m.protocol)}</td><td>${esc(m.description || "—")}</td><td>${esc(expires)}</td></tr>`;
   }).join("");
   return `<div class="panel warn"><h3>Open to the internet: ${mappings.length} port${mappings.length > 1 ? "s" : ""}</h3>${address}
-    <p>Apps and devices asked your router (via UPnP) to let the internet connect to them directly. Games and video calls often do this; cameras and remote-access tools are riskier. Each one is explained below.</p>${shared}
+    <p>Apps and devices asked your router (via UPnP) to let the internet connect to them directly. Games and video calls often do this; cameras and remote-access tools are riskier.</p>${shared}
     <table class="dns-table"><thead><tr><th>Device</th><th>Port</th><th>Opened by</th><th>Open</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // What the score doesn't tell: things that weren't checked, and warnings
-// that were dismissed rather than fixed.
+// that were accepted rather than fixed.
 function scoreCaveats(report) {
   const out = [...(report.score_gaps || [])].map((g) => t(g));
   if ((report.score_with_dismissed ?? 100) < report.health_score) {
-    out.push(t("It would be {n} if dismissed warnings counted.", { n: report.score_with_dismissed }));
+    out.push(t("It would be {n} if the warnings you accepted counted.", { n: report.score_with_dismissed }));
   }
   return out;
 }
 
-// Green only when what the score is about was really checked.
+// Green only when what the score is about was really checked, and isn't
+// mostly the result of accepting things.
 function scoreTone(report) {
   const tone = report.health_score >= 85 ? "good" : report.health_score >= 60 ? "warn" : "bad";
-  return tone === "good" && (report.score_gaps || []).length ? "" : tone;
+  return tone === "good" && ((report.score_gaps || []).length || (report.score_with_dismissed ?? 100) < 85) ? "" : tone;
+}
+
+// Points each warning takes off; the same as Severity::penalty in
+// src/model.rs (a test compares them).
+const PENALTY = { high: 20, medium: 8, low: 3, info: 0 };
+
+function scoreExplained(report, active, accepted) {
+  const counted = active.filter((f) => PENALTY[f.severity]);
+  const off = accepted.filter((f) => PENALTY[f.severity]);
+  const row = (label, points, note = "") => `<li><span>${label}${note ? ` <span class="hint">${esc(note)}</span>` : ""}</span><span class="mono">${points}</span></li>`;
+  const recent = (state.data.events || []).filter((e) => ["new_finding", "finding_fixed"].includes(e.kind)).slice(0, 4);
+  return `<details class="fold score-how" data-key="score-how"><summary>How the score works</summary>
+    <p>It starts at 100. Each active warning takes points off: 20 for a high risk, 8 for a medium one, 3 for a low one.</p>
+    <ul class="sum">
+      ${row(esc(t("Start")), "100")}
+      ${counted.map((f) => row(esc(f.title), `−${PENALTY[f.severity]}`)).join("")}
+      ${off.map((f) => row(esc(f.title), "0", t("accepted by you"))).join("")}
+      ${row(`<strong>${esc(t("Health score"))}</strong>`, `<strong>${report.health_score}</strong>`)}
+    </ul>
+    <p>100 means none of NattoWok's checks found a problem. It doesn't mean nothing can go wrong: no scanner sees everything.</p>
+    ${recent.length ? `<h4>What moved it lately</h4><ul class="ov-events">${recent.map((e) => `<li><span class="time">${esc(ago(e.at))}</span><span>${esc(e.message)}</span></li>`).join("")}</ul>` : ""}
+  </details>`;
 }
 
 function renderSecurity(report) {
@@ -142,8 +183,9 @@ function renderSecurity(report) {
   }
   const all = [...report.findings, ...report.devices.flatMap((d) => d.findings || [])];
   const order = { high: 0, medium: 1, low: 2, info: 3 };
-  const active = all.filter((f) => !f.ignored).sort((a, b) => order[a.severity] - order[b.severity]);
-  const ignored = all.filter((f) => f.ignored);
+  const bySeverity = (a, b) => order[a.severity] - order[b.severity];
+  const active = all.filter((f) => !f.ignored).sort(bySeverity);
+  const accepted = all.filter((f) => f.ignored).sort(bySeverity);
   const score = report.health_score;
   const tone = scoreTone(report);
   const color = tone ? `var(--${tone})` : "var(--muted)";
@@ -152,37 +194,34 @@ function renderSecurity(report) {
   const later = active.filter((f) => f.severity === "low" || f.severity === "info");
   const month = 30 * 86400000;
   const fixed = (state.data?.events || []).filter((e) => e.kind === "finding_fixed" && Date.now() - new Date(e.at) < month);
-  const done = fixed.length + ignored.length;
-  const total = done + first.length + later.filter((f) => f.severity !== "info").length;
   const headline = first.length
     ? `${first.length} thing${first.length > 1 ? "s" : ""} to fix first`
     : later.some((f) => f.severity !== "info") ? "Nothing urgent, a few things worth knowing"
-    : ignored.some((f) => f.severity !== "info") ? "Nothing left except what you dismissed"
+    : accepted.some((f) => f.severity !== "info") ? "Nothing left except what you accepted"
     : (report.score_gaps || []).length ? "No problems found, but not everything was checked" : "No problems found in the checks NattoWok runs";
-  const progress = total && done
-    ? `<div class="sec-progress"><div class="meter" role="img" aria-label="${done} of ${total} handled"><div style="width:${Math.round((100 * done) / total)}%"></div></div><span>${done} of ${total} handled in the last 30 days</span></div>`
-    : "";
   // Port-forwarding details only belong at the top when something is forwarded.
   const exposure = report.exposure?.mappings?.some((m) => m.enabled);
   setHTML(el, `
+    ${asOfLine(report)}
     <div class="score-hero">
-      <div class="ring" style="--p:${score};--c:${color}" role="img" aria-label="Health score ${score} out of 100"><span aria-hidden="true">${score}</span></div>
-      <div>
-        <h2 style="margin:0">${headline}</h2>
-        <p style="margin:4px 0 0;color:var(--muted)">Each warning says what it means and what to do. If something is on purpose, dismiss it: it's then listed as dismissed, not as fixed.</p>
-        ${caveats.length ? `<p class="hint score-caveats">${caveats.map(esc).join(" ")}</p>` : ""}
-        ${asOfLine(report)}
-        ${progress}
+      <div class="ring" style="--p:${score};--c:${color}" role="img" aria-label="Health score ${score} out of 100"><span aria-hidden="true">${score}<small>/100</small></span></div>
+      <div class="score-text">
+        <h3>${headline}</h3>
+        ${caveats.length ? `<ul class="score-caveats">${caveats.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
+        ${scoreExplained(report, active, accepted)}
       </div>
     </div>
     ${first.length ? `<h3 class="sec-head">Fix these first</h3>${first.map((f) => findingCard(f, report.devices)).join("")}` : ""}
     ${exposure ? exposurePanel(report) : ""}
-    ${later.length || !exposure ? `<details class="sec-more" ${first.length ? "" : "open"}>
+    ${later.length || !exposure ? `<details class="sec-more" data-key="later" ${first.length ? "" : "open"}>
       <summary><h3 class="sec-head">Also worth knowing <span class="count">${later.length}</span></h3></summary>
       ${exposure ? "" : exposurePanel(report)}
       ${later.map((f) => findingCard(f, report.devices)).join("")}
     </details>` : ""}
-    ${fixed.length ? `<details class="sec-more"><summary><h3 class="sec-head">Fixed recently <span class="count">${fixed.length}</span></h3></summary>
-      <ul class="fixed-list">${fixed.map((e) => `<li><span class="badge good">fixed</span> ${esc(e.message.replace(/^Fixed: /, ""))} <span class="hint">${esc(ago(e.at))}</span></li>`).join("")}</ul></details>` : ""}
-    ${ignored.length ? `<details class="sec-more"><summary><h3 class="sec-head">Dismissed <span class="count">${ignored.length}</span></h3></summary>${ignored.map((f) => findingCard(f, report.devices)).join("")}</details>` : ""}`);
+    ${accepted.length ? `<details class="sec-more" data-key="accepted"><summary><h3 class="sec-head">Accepted, still there <span class="count">${accepted.length}</span></h3></summary>
+      <p class="hint">You decided to live with these. They haven't been fixed, and the score doesn't count them.</p>
+      ${accepted.map((f) => findingCard(f, report.devices)).join("")}</details>` : ""}
+    ${fixed.length ? `<details class="sec-more" data-key="fixed"><summary><h3 class="sec-head">Fixed in the last 30 days <span class="count">${fixed.length}</span></h3></summary>
+      <p class="hint">NattoWok looked again and the problem was gone.</p>
+      <ul class="fixed-list">${fixed.map((e) => `<li><span class="badge good">fixed</span> ${esc(e.message.replace(/^Fixed: /, ""))} <span class="hint">${esc(ago(e.at))}</span></li>`).join("")}</ul></details>` : ""}`);
 }

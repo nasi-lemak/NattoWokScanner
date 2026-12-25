@@ -152,6 +152,23 @@ pub enum FixTopic {
     Firmware,
 }
 
+/// The tag that records "I don't recognise this".
+pub const UNRECOGNISED: &str = "unrecognised";
+
+/// What the owner said about a device.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Review {
+    Yours,
+    /// The owner looked and doesn't know it. That's an answer: it isn't
+    /// "to review" any more, and is never marked as theirs in bulk.
+    Unrecognised,
+    /// Connected, and not answered for.
+    ToReview,
+    /// Not answered for and not connected: asked about once it's back.
+    Later,
+}
+
 /// A security or hygiene observation, written for non-experts.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Finding {
@@ -250,6 +267,10 @@ pub struct Device {
     /// for display only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Presence>,
+    /// Whose it is, as far as the owner said (filled in for display only,
+    /// from [`Device::review`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
     /// It was joined with an earlier entry (filled in for display only), so
     /// people can confirm or undo that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -362,6 +383,7 @@ impl Device {
             detected_confidence: None,
             presence: Vec::new(),
             status: None,
+            review: None,
             merged: None,
         }
     }
@@ -398,6 +420,22 @@ impl Device {
         }
         if self.name.is_empty() {
             self.name = self.ip.to_string();
+        }
+    }
+
+    /// Whose it is. The one definition behind every counter, filter, badge
+    /// and review queue; see docs/ux-review.md.
+    pub fn review(&self) -> Review {
+        if self.is_self || self.trusted {
+            Review::Yours
+        } else if self.tags.iter().any(|t| t == UNRECOGNISED) {
+            Review::Unrecognised
+        } else if self.is_gateway {
+            Review::Yours
+        } else if self.online {
+            Review::ToReview
+        } else {
+            Review::Later
         }
     }
 

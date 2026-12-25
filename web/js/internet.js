@@ -263,12 +263,14 @@ function renderDoctor(d) {
   setHTML(el, nav + down + body);
 }
 
+const CHECK_WORDS = { pass: "Working", warn: "Worth a look", fail: "Not working", skip: "Not checked" };
+
 function diagnoseSection(d) {
   const diag = d.diagnosis;
   const running = d.doctor.running;
   const intro = `<div class="banner" style="background:var(--surface-2)">
-      <span><strong>Is the internet slow or broken?</strong> The doctor tests each step between you and the internet and tells you which one is the problem, and what to try.</span>
-      <button class="btn primary" id="doctor-btn" ${running ? "disabled" : ""}>${running ? "Diagnosing…" : diag ? "Run again" : "Diagnose my connection"}</button>
+      <span><strong>Is the internet slow or broken?</strong> <span>This tests each step between you and the internet, and tells you which one is the problem and what to try.</span></span>
+      <button class="btn primary" id="doctor-btn" ${running ? "disabled" : ""}>${running ? "Checking…" : diag ? "Check again" : "Check my connection"}</button>
     </div>`;
   if (!diag) return intro + (d.doctor.error ? `<p class="badge bad">${esc(errorText(d.doctor.error))}</p>` : "");
   const byId = Object.fromEntries(diag.checks.map((c) => [c.id, c]));
@@ -280,26 +282,32 @@ function diagnoseSection(d) {
     const ms = c?.latency?.received ? `${c.latency.avg_ms} ms`
       : h.id === "dns" && configuredDns != null ? `${configuredDns} ms`
       : h.id === "wifi" ? wifiReading : "";
-    const said = { pass: "Working", warn: "Worth a look", fail: "Not working", skip: "Not checked" }[c?.status];
+    const said = CHECK_WORDS[c?.status];
     return `<div class="hop ${c ? c.status : ""}"><div class="dot" aria-hidden="true">${icon(h.icon)}</div><div class="label">${h.label}</div><div class="ms">${esc(ms)}</div>${said ? `<span class="hop-state">${esc(t(said))}</span>` : ""}</div>`;
   }).join("");
-  const checks = diag.checks.map((c) => `<div class="check">
-      <div class="head"><strong>${esc(c.title)}</strong><span class="badge ${{ pass: "good", warn: "warn", fail: "bad", skip: "" }[c.status]}">${esc(c.status)}</span></div>
+  const card = (c) => `<div class="check">
+      <div class="head"><strong>${esc(c.title)}</strong><span class="badge ${{ pass: "good", warn: "warn", fail: "bad", skip: "" }[c.status]}">${esc(CHECK_WORDS[c.status])}</span></div>
       <p>${esc(c.detail)}</p>
-      ${c.latency && c.latency.received ? `<p class="mono" style="color:var(--muted)">min ${c.latency.min_ms} · avg ${c.latency.avg_ms} · max ${c.latency.max_ms} ms · jitter ${c.latency.jitter_ms} ms · loss ${c.latency.loss_pct}%</p>` : ""}
-      ${c.advice ? `<p class="advice">💡 ${esc(c.advice)}</p>` : ""}
+      ${c.advice ? `<p class="advice"><strong>What to try:</strong> <span>${esc(c.advice)}</span></p>` : ""}
       ${routerHelp(c.topic)}
-    </div>`).join("");
+      ${c.latency && c.latency.received ? `<details class="fold" data-key="lat-${esc(c.id)}"><summary>Measurements</summary><p class="mono">min ${c.latency.min_ms} · avg ${c.latency.avg_ms} · max ${c.latency.max_ms} ms · jitter ${c.latency.jitter_ms} ms · loss ${c.latency.loss_pct}%</p></details>` : ""}
+    </div>`;
+  // What needs doing first; what works is one line until it's opened.
+  const wrong = diag.checks.filter((c) => ["warn", "fail"].includes(c.status));
+  const fine = diag.checks.filter((c) => !wrong.includes(c));
+  const checks = wrong.map(card).join("") + (fine.length
+    ? `<details class="sec-more" data-key="fine" ${wrong.length ? "" : "open"}><summary><h3 class="sec-head">Nothing wrong here <span class="count">${fine.length}</span></h3></summary>${fine.map(card).join("")}</details>` : "");
   const maxMs = Math.max(1, ...diag.dns.map((x) => x.median_ms || 0));
-  const dns = diag.dns.length ? `<h3 class="day">DNS speed comparison</h3><table class="dns-table"><thead><tr><th>Server</th><th>Answer time</th><th style="width:40%"><span class="sr-only">Compared with the others</span></th></tr></thead><tbody>
+  const dns = diag.dns.length ? `<details class="sec-more" data-key="dns"><summary><h3 class="sec-head">DNS speed comparison</h3></summary>
+    <p class="hint">DNS looks up website names. A few milliseconds make no difference you'd notice; consider switching only if yours is much slower than the others, or fails.</p><table class="dns-table"><thead><tr><th>Server</th><th>Answer time</th><th style="width:40%"><span class="sr-only">Compared with the others</span></th></tr></thead><tbody>
       ${[...diag.dns].sort((a, b) => (a.median_ms ?? 1e9) - (b.median_ms ?? 1e9)).map((x) => `<tr>
         <td>${esc(x.label)} <span class="mono" style="color:var(--muted)">${esc(x.server)}</span> ${x.configured ? '<span class="badge info">in use</span>' : ""}</td>
         <td>${x.median_ms != null ? `${x.median_ms} ms` : "no answer"}${x.failures ? ` <span class="badge warn">${x.failures} failed</span>` : ""}</td>
         <td><div class="bar" style="width:${x.median_ms != null ? Math.max(2, (x.median_ms / maxMs) * 100) : 0}%"></div></td></tr>`).join("")}
-      </tbody></table>` : "";
+      </tbody></table></details>` : "";
+  const old = Date.now() - new Date(diag.at) > 6 * 3600 * 1000;
   return `${intro}
-    <div class="verdict ${diag.status}"><h2>${esc(diag.headline)}</h2><p>${esc(diag.summary)}</p></div>
+    <div class="verdict ${diag.status}"><h2>${esc(diag.headline)}</h2><p>${esc(diag.summary)}</p><p class="hint">${esc(old ? t("Checked {t_ago}. Check again to see how it is now.", { t_ago: ago(diag.at) }) : t("Checked {t_ago}", { t_ago: ago(diag.at) }))}</p></div>
     <div class="chain" style="grid-template-columns:repeat(${hops.length},1fr)">${chain}</div>
-    ${checks}${dns}
-    <p class="note">Checked ${esc(ago(diag.at))}.</p>`;
+    ${checks}${dns}`;
 }

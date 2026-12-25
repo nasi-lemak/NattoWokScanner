@@ -373,7 +373,7 @@ pub fn findings_with(d: &Device, catalog: &Catalog) -> Vec<Finding> {
         let fix = if unsupported {
             "The maker no longer fixes this model. Replace it when you can. Until then, make sure remote management is off and its admin page isn't reachable from the internet."
         } else {
-            "Update its firmware to the latest version, from its app or admin page, and turn on automatic updates if it has them. NattoWok can't see which version it runs: if it's up to date, dismiss this, and you'll be told if another flaw is added."
+            "Update its firmware to the latest version, from its app or admin page, and turn on automatic updates if it has them. NattoWok can't see which version it runs: if it's up to date, accept this, and you'll be told if another flaw is added."
         };
         return vec![Finding {
             id: format!("flaw-{}:{}", set_code(&flaws), d.id),

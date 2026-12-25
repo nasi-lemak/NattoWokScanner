@@ -134,7 +134,7 @@ function whosHome(report) {
   if (!report) return "";
   const people = report.devices.filter((d) => PERSON_KINDS.includes(d.kind) && (d.trusted || d.custom_name));
   if (!people.length) {
-    return `<div class="panel"><h3>Who's home</h3><p>Phones are a good stand-in for people. Name your household's phones (or mark them trusted) and this shows who's home and since when.</p></div>`;
+    return `<div class="panel"><h3>Who's home</h3><p>Phones are a good stand-in for people. Name your household's phones (or mark them as yours) and this shows who's home and since when.</p></div>`;
   }
   people.sort((a, b) => b.online - a.online || name(a).localeCompare(name(b)));
   const chips = people.map((d) => {
@@ -189,34 +189,44 @@ function renderTimeline(events) {
   const source = changes.all && changes.newest === events[0].at ? changes.all : events;
   const matching = source.filter(eventMatches);
   const shown = matching.slice(0, changes.shown);
+  $("#timeline-status").hidden = !filtering;
   setText($("#timeline-count"), !filtering ? "" : matching.length === 1 ? t("1 change matches") : t("{n} changes match", { n: matching.length }));
+  const known = new Set((state.data?.report?.devices || []).map((d) => d.id));
   let lastDay = "";
   const html = shown.map((e) => {
     const day = new Date(e.at).toLocaleDateString(LOCALE(), { weekday: "long", month: "short", day: "numeric" });
     const head = day !== lastDay ? `<h3 class="day">${esc(day)}</h3>` : "";
     lastDay = day;
     const time = new Date(e.at).toLocaleTimeString(LOCALE(), { hour: "2-digit", minute: "2-digit" });
-    const msg = e.device_id ? `<button type="button" class="linklike plain" data-device="${esc(e.device_id)}">${esc(e.message)}</button>` : esc(e.message);
+    // A forgotten device has nothing to open.
+    const msg = known.has(e.device_id) ? `<button type="button" class="linklike plain" data-device="${esc(e.device_id)}">${esc(e.message)}</button>`
+      : e.kind === "new_finding" ? `<button type="button" class="linklike plain" data-goto-tab="security">${esc(e.message)}</button>` : esc(e.message);
     return `${head}<div class="event ${esc(e.kind)}"><span class="time">${esc(time)}</span><span class="ev-dot"></span><span>${msg}</span></div>`;
   }).join("");
   // The server keeps more than the regular refresh carries.
   const more = matching.length > shown.length || (source === events && events.length >= 300);
   setHTML(list, !shown.length
-    ? `<div class="empty"><h3>No changes match</h3><p>Try another filter or search.</p></div>`
+    ? `<div class="empty"><h3>No changes match</h3><p>Try another word or filter.</p></div>`
     : `${html}${more ? `<p class="more"><button type="button" class="btn small" id="events-more">Show older changes</button></p>` : ""}`);
   const recent = events.filter((e) => ["new_device", "new_finding", "new_open_port", "check_returning"].includes(e.kind) && Date.now() - new Date(e.at) < 86400000).length;
   setText($("#tab-timeline-count"), recent || "");
 }
 
-$("#event-filters").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-event-filter]");
-  if (!b) return;
-  changes.group = b.dataset.eventFilter;
+function filterChanges(group, query) {
+  changes.group = group;
+  changes.query = query.trim().toLowerCase();
   changes.shown = EVENTS_PAGE;
-  $$("#event-filters .chip").forEach((c) => { c.classList.toggle("active", c === b); c.setAttribute("aria-pressed", String(c === b)); });
+  $("#event-search").value = query;
+  $$("#event-filters .chip").forEach((c) => { const on = c.dataset.eventFilter === group; c.classList.toggle("active", on); c.setAttribute("aria-pressed", String(on)); });
   renderTimeline(state.data?.events || []);
   loadAllEvents();
+}
+const showChangesOf = (what) => filterChanges("all", what);
+$("#event-filters").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-event-filter]");
+  if (b) filterChanges(b.dataset.eventFilter, $("#event-search").value);
 });
+$("#events-clear").addEventListener("click", () => filterChanges("all", ""));
 $("#event-search").addEventListener("input", (e) => {
   changes.query = e.target.value.trim().toLowerCase();
   changes.shown = EVENTS_PAGE;

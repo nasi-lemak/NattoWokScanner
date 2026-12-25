@@ -9,7 +9,7 @@ What NattoWok protects, from whom, and how. Kept in step with the code; see
   history ("when is Sam's phone home"), open ports and security findings.
 - **Room checks:** where someone stayed and what was found there.
 - **Secrets:** alert tokens (Telegram, ntfy, webhook URLs), pairing sessions.
-- **The ability to act:** start scans, mark devices trusted, change alert
+- **The ability to act:** start scans, mark devices as yours, change alert
   destinations, install the background service.
 
 ## Who might attack

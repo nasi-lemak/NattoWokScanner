@@ -1,5 +1,5 @@
 "use strict";
-// Rendering the header, settings menu, summary tiles and the device list, and Live mode.
+// Rendering the header, settings page and the device list, and Live view.
 
 // ---------- rendering ----------
 
@@ -10,7 +10,7 @@ function render() {
   document.body.classList.toggle("demo", !!d.demo);
   renderHeader(d);
   renderOverview(d);
-  renderStats(report);
+  renderCounts(report);
   renderDevices(report);
   renderSecurity(report);
   renderDoctor(d);
@@ -40,7 +40,6 @@ function renderSettings(d) {
     if (![...forget.options].some((o) => Number(o.value) === days)) forget.add(new Option(new Intl.NumberFormat(LOCALE(), { style: "unit", unit: "day", unitDisplay: "long" }).format(days), days));
     forget.value = String(days);
   }
-  $("#settings-dot").hidden = !s.auto_scan_minutes;
   const alerts = s.alerts || [];
   setHTML($("#alert-list"), alerts.length
     ? alerts.map((a) => `<li><span translate="no">${esc(a.description)}</span><button class="btn small ghost" data-alert-remove="${esc(a.id)}" aria-label="${esc(t("Remove {name}", { name: a.description }))}">✕</button></li>`).join("")
@@ -82,7 +81,7 @@ async function waitForServer() {
 }
 
 async function setBackground(action) {
-  if (action === "uninstall" && !confirm(t("Stop running in the background? NattoWok will only watch while it's open, and won't start when you log in."))) return;
+  if (action === "uninstall" && !await ask({ title: "Stop running in the background?", text: "NattoWok will only watch while it's open, and won't start when you log in.", ok: "Stop it", danger: false })) return;
   state.bgBusy = true;
   renderSettings(state.data);
   try {
@@ -210,48 +209,72 @@ function renderScanError(scan) {
   }
 }
 
-function renderStats(report) {
-  const el = $("#stats");
-  if (!report) {
-    setHTML(el, "");
-    return;
-  }
-  const online = report.devices.filter((x) => x.online);
-  const fresh = online.filter((x) => x.is_new).length;
-  const unreviewed = online.filter((x) => !x.trusted && !x.is_self && !x.is_gateway).length;
-  const score = report.health_score;
-  const scoreClass = scoreTone(report);
-  // A high score can still hide a finding or two; only say "nothing to do" when that's true.
-  const anyActive = report.devices.some((x) => activeFindings(x).length) || (report.findings || []).some((f) => !f.ignored && f.severity !== "info");
-  setHTML(el, `
-    <button class="stat" data-goto-filter="online"><div class="label"><span class="long">Devices online</span><span class="short">Online</span></div><div class="value">${online.length}</div><div class="sub">${staleReport(report) ? `<span>at the last scan, ${esc(ago(report.finished_at))}</span>` : `${report.devices.length - online.length} known but offline`}</div></button>
-    <button class="stat ${fresh ? "bad" : ""}" data-goto-filter="new"><div class="label"><span class="long">New since last scan</span><span class="short">New</span></div><div class="value">${fresh}</div><div class="sub">${fresh ? "Check these are yours" : "Nothing new in the last scan"}</div></button>
-    <button class="stat ${unreviewed ? "warn" : "good"}" data-goto-filter="unreviewed"><div class="label"><span class="long">Not reviewed</span><span class="short">To review</span></div><div class="value">${unreviewed}</div><div class="sub">${unreviewed ? "Mark the ones you know" : "All devices reviewed"}</div></button>
-    <button class="stat ${scoreClass}" data-goto-tab="security"><div class="label"><span class="long">Health score</span><span class="short">Health</span></div><div class="value">${score}<small style="font-size:14px;color:var(--muted)">/100</small></div><div class="sub">${anyActive ? "See Security tab" : (report.score_with_dismissed ?? 100) < score ? "Only dismissed warnings left" : (report.score_gaps || []).length ? "Not everything was checked" : "No problems in the checks run"}</div></button>`);
-  const recovered = (state.data?.recovered || []).map((n) => `<div class="note warn" role="status">⚠ <span translate="no">${esc(n)}</span></div>`);
-  setHTML($("#notes"), asOfLine(report) + recovered.join("") + (report.notes || []).map((n) => `<div class="note">ⓘ ${esc(n)}</div>`).join(""));
+// Notes about how a scan went that only matter when something is missing.
+const TECHNICAL_NOTE = /`ping` command|neighbor \(ARP\)/;
 
-  const tdc = $("#tab-devices-count");
-  setText(tdc, online.length || "");
-  const issues = [...report.findings, ...report.devices.flatMap((d) => d.findings || [])]
-    .filter((f) => !f.ignored && f.severity !== "info").length;
-  const tsc = $("#tab-security-count");
-  setText(tsc, issues || "");
-  tsc.classList.toggle("alert", issues > 0);
+function scanNotes(report) {
+  const notes = (report.notes || []).filter((n) => !(state.data.demo && n.startsWith("Demo data:")));
+  const technical = notes.filter((n) => TECHNICAL_NOTE.test(n));
+  return notes.filter((n) => !TECHNICAL_NOTE.test(n)).map((n) => `<div class="note"><span aria-hidden="true">ⓘ</span> ${esc(n)}</div>`).join("")
+    + (technical.length ? `<details class="fold" data-key="scan-notes"><summary>This scan may have missed some details</summary>${technical.map((n) => `<p class="note">${esc(n)}</p>`).join("")}</details>` : "");
 }
 
-function matches(d) {
-  switch (state.filter) {
-    case "online": if (!d.online) return false; break;
-    case "offline": if (d.online) return false; break;
-    case "new": if (!d.is_new) return false; break;
-    case "unreviewed": if (d.trusted || d.is_self || d.is_gateway || !d.online) return false; break;
-    case "issues": if (!activeFindings(d).length) return false; break;
+// The tab counts, the line under the Devices title and the filters.
+function renderCounts(report) {
+  if (!report) return;
+  const online = report.devices.filter((x) => x.online).length;
+  const offline = report.devices.length - online;
+  setHTML($("#device-summary"), [
+    `<span>${esc(t(staleReport(report) ? "{n} connected at the last scan" : "{n} connected", { n: online }))}</span>`,
+    offline ? `<span>${esc(t("{n} offline", { n: offline }))}</span>` : "",
+  ].filter(Boolean).join(" · "));
+  const recovered = (state.data.recovered || []).map((n) => `<div class="note warn" role="status">⚠ <span translate="no">${esc(n)}</span></div>`);
+  setHTML($("#notes"), asOfLine(report) + recovered.join("") + scanNotes(report));
+
+  // A filter that would show nothing (or everything) isn't offered.
+  for (const chip of $$("#filters .chip")) {
+    const id = chip.dataset.filter;
+    const n = report.devices.filter(FILTERS[id]).length;
+    setText(chip.querySelector(".count"), n);
+    chip.hidden = id !== "all" && id !== state.filter && (!n || n === report.devices.length);
   }
+  setText($("#tab-devices-count"), online || "");
+  const warnings = activeAll(report).filter((f) => f.severity !== "info").length;
+  const tsc = $("#tab-security-count");
+  setText(tsc, warnings || "");
+  tsc.classList.toggle("alert", warnings > 0);
+}
+
+// What each filter shows. The words are explained in docs/ux-review.md.
+const FILTERS = {
+  all: () => true,
+  online: (d) => d.online,
+  new: (d) => d.online && d.is_new,
+  unreviewed: (d) => needsReview(d),
+  unknown: (d) => isUnrecognised(d),
+  issues: (d) => activeFindings(d).length > 0,
+  offline: (d) => !d.online,
+};
+
+function matches(d) {
+  if (!(FILTERS[state.filter] || FILTERS.all)(d)) return false;
   if (!state.query) return true;
   const q = state.query.toLowerCase();
-  return [name(d), d.name, d.ip, d.mac, d.vendor, d.hostname, d.model, d.netbios_name, KIND_LABELS[d.kind], ...(d.tags || [])]
+  return [name(d), d.name, d.ip, d.mac, d.vendor, d.hostname, d.model, d.netbios_name, KIND_LABELS[d.kind], t(KIND_LABELS[d.kind]), ...ownTags(d)]
     .some((v) => v && String(v).toLowerCase().includes(q));
+}
+
+// Shows one group of devices on the Devices tab, from anywhere.
+function gotoFilter(filter) {
+  clearSearch();
+  state.scroll.devices = 0;
+  selectTab("devices");
+  setFilter(filter);
+}
+
+function clearSearch() {
+  state.query = "";
+  $("#search").value = "";
 }
 
 function ipKey(ip) {
@@ -334,15 +357,15 @@ function deviceRow(d) {
   if (d.is_self) badges.push('<span class="badge good">This computer</span>');
   if (d.is_gateway) badges.push('<span class="badge info">Router</span>');
   if (d.is_new) badges.push('<span class="badge new">New</span>');
-  if (issues.length) badges.push(`<span class="badge ${worstSeverity(issues)}">${issues.length} issue${issues.length > 1 ? "s" : ""}</span>`);
-  // Trusted is the normal case, so it isn't badged; what still needs a look is.
-  if ((d.tags || []).includes("unrecognised")) badges.push('<span class="badge bad">Not recognised</span>');
-  else if (needsReview(d)) badges.push('<span class="badge to-review" title="Open it to say whether it\'s yours">Not reviewed</span>');
+  if (issues.length) badges.push(`<span class="badge ${worstSeverity(issues)}">${issues.length} warning${issues.length > 1 ? "s" : ""}</span>`);
+  // Yours is the normal case, so it isn't badged; what still needs a look is.
+  if (isUnrecognised(d)) badges.push('<span class="badge bad">Not recognised</span>');
+  else if (needsReview(d)) badges.push('<span class="badge to-review">To review</span>');
   if (d.possible_match) badges.push(`<span class="badge info">Looks like ${esc(d.possible_match.name)}?</span>`);
   if (d.merged?.automatic && d.merged.unconfirmed) badges.push(`<span class="badge warn">${esc(t("Is this really {name}?", { name: d.merged.name }))}</span>`);
   // Interface words can be translated; the device's own details can't.
   const what = [
-    d.model ? [d.model, false] : [KIND_LABELS[d.kind], true],
+    d.model ? [d.model, false] : [`${t(KIND_LABELS[d.kind])}${sureness(d) === "Best guess" ? ` (${t("best guess")})` : ""}`, true],
     d.vendor ? [d.vendor, false] : d.private_mac ? ["Private address", true] : null,
   ].filter(Boolean).filter(([text], i, all) => all.findIndex(([x]) => x === text) === i);
   const meta = what.map(([text, ui]) => (ui ? `<span>${esc(text)}</span>` : `<span translate="no">${esc(text)}</span>`)).join(" · ");
@@ -362,6 +385,7 @@ function deviceRow(d) {
         <span class="meta" id="${rid}-m">${meta}${d.online && statusOf(d) === "online" ? "" : ` · <span title="${esc(t(STATUS_HINTS[statusOf(d)] || ""))}">${esc(t(STATUS_LABELS[statusOf(d)]))}</span>`}</span>
       </span>
       <span class="right" id="${rid}-r">${right}</span>
+      <span class="chev" aria-hidden="true">›</span>
     </button>`;
 }
 
@@ -407,13 +431,22 @@ async function livePoll() {
   if (state.live.on) state.live.timer = setTimeout(livePoll, 2000);
 }
 
+function renderLiveBanner() {
+  const d = review.lookingFor && reviewDevice(review.lookingFor);
+  setHTML($("#live-banner"), `<span>${d ? `<strong>${esc(t("Looking for {name}.", { name: name(d) }))}</strong> <span>Unplug or switch off things one at a time. When it stops answering, you've found it.</span>`
+    : `<strong>Live view is on.</strong> <span>Every device is checked every 2 seconds. Unplug or switch off something and watch which one stops answering.</span>`}</span>
+    <span class="actions">${review.paused ? `<button class="btn small primary" id="live-review">Back to review</button>` : ""}<button class="btn small" id="live-stop">Stop live view</button></span>`);
+}
+
 function setLive(on) {
   state.live.on = on;
   clearTimeout(state.live.timer);
   state.live.status = {};
+  if (!on) Object.assign(review, { lookingFor: null, paused: false });
   $("#live-btn").setAttribute("aria-pressed", String(on));
   $("#live-btn").classList.toggle("active", on);
   $("#live-banner").hidden = !on;
+  renderLiveBanner();
   document.body.classList.toggle("live-on", on);
   if (on) livePoll();
   if (state.data) renderDevices(state.data.report);
@@ -434,22 +467,63 @@ function renderDevices(report) {
     </div>${foundList(state.data)}`);
     $("#review-banner").hidden = true;
     // Nothing to search or filter yet.
-    $("#device-toolbar").hidden = true;
+    for (const id of ["#device-toolbar", "#live-btn", "#filter-status"]) $(id).hidden = true;
     return;
   }
-  $("#device-toolbar").hidden = false;
+  $("#device-toolbar").hidden = $("#live-btn").hidden = false;
   const shown = report.devices.filter(matches);
-  // Screen readers hear how many devices a search leaves, not every row.
-  setText($("#search-count"), !state.query ? "" : shown.length === 1 ? t("1 device matches") : t("{n} devices match", { n: shown.length }));
+  renderFilterStatus(shown.length, report.devices.length);
   list.classList.toggle("grouped", state.sort === "group");
-  setHTML(list, !shown.length
-    ? `<div class="empty"><h3>No devices match</h3><p>Try another filter or search.</p></div>`
-    : state.sort === "group" ? groupedRows(shown) : (state.filter === "offline" ? longGoneNote() : "") + someRows(sorted(shown), "all"));
+  setHTML(list, !shown.length ? nothingShown()
+    : aloneNote(report) + (state.sort === "group" ? groupedRows(shown) : (state.filter === "offline" ? longGoneNote() : "") + someRows(sorted(shown), "all")));
+  renderDeviceBanner(report);
+}
 
-  const unreviewed = report.devices.filter(needsReview).length;
+// While something is filtered out: how much, and the way back.
+function renderFilterStatus(shown, total) {
+  const on = state.filter !== "all" || !!state.query;
+  $("#filter-status").hidden = !on || !shown; // an empty list says it itself
+  setText($("#search-count"), on ? t("Showing {n} of {total} devices", { n: shown, total }) : "");
+}
+
+function nothingShown() {
+  const [title, text] = state.query ? [t("Nothing matches “{q}”", { q: state.query }), "Search looks at names, addresses, makers, types and tags."]
+    : state.filter === "unreviewed" ? ["Nothing left to review", "You've answered for every connected device."]
+    : state.filter === "issues" ? ["No warnings about single devices", "The Security tab also lists warnings about your network as a whole."]
+    : state.filter === "new" ? ["Nothing new in the last scan", ""]
+    : ["No devices match", ""];
+  return `<div class="empty"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ""}<button type="button" class="btn" data-clear-filters>Show all devices</button></div>`;
+}
+
+// Nobody else answered: usually something stands between them, not an empty home.
+function aloneNote(report) {
+  if (state.filter !== "all" || state.query || report.devices.some((d) => d.online && !d.is_self && !d.is_gateway)) return "";
+  return `<section class="panel" data-key="alone"><h3>No other devices answered</h3>
+    <p>If you expected some, one of these is the usual reason:</p>
+    <ul><li>This computer is on a guest network, which keeps devices from seeing each other.</li>
+      <li>A VPN or firewall on this computer is blocking the scan. Turn it off for a moment and scan again.</li>
+      <li>On a Mac, NattoWok needs to be allowed under System Settings, Privacy &amp; Security, Local Network.</li></ul>
+    <button type="button" class="btn small changes" data-scan-now>Scan again</button></section>`;
+}
+
+// At most one thing to do, above the list: review what's open, then what to
+// do about devices nobody knows.
+function renderDeviceBanner(report) {
   const banner = $("#review-banner");
-  banner.hidden = !(["all", "unreviewed"].includes(state.filter) && unreviewed > 0 && !state.live.on);
-  setHTML(banner, `<span><strong>${unreviewed} device${unreviewed > 1 ? "s" : ""} to review.</strong> Going through them takes about a minute, and lets NattoWok tell you when something new joins.</span>
+  const open = report.devices.filter(needsReview).length;
+  const unknown = report.devices.filter((d) => d.online && isUnrecognised(d));
+  let html = "";
+  if (state.live.on) html = "";
+  else if (state.filter === "unknown") {
+    html = `<div class="unknown-help"><strong>What to do about a device you don't recognise</strong>${unknownAdvice()}</div>`;
+  } else if (open && ["all", "unreviewed"].includes(state.filter)) {
+    html = `<span><strong>${esc(open === 1 ? t("1 device to review") : t("{n} devices to review", { n: open }))}</strong> <span>Say which are yours, and anything you don't know stands out.</span></span>
     <span class="actions"><button class="btn small primary" id="review-start">Review one by one</button>
-    <button class="btn small" id="trust-all">They're all mine</button></span>`);
+    ${open > 1 ? `<button class="btn small" id="trust-all">Choose several at once</button>` : ""}</span>`;
+  } else if (unknown.length && state.filter === "all") {
+    html = `<span><strong>${esc(unknown.length === 1 ? t("You don't recognise {name}", { name: name(unknown[0]) }) : t("You don't recognise {n} connected devices", { n: unknown.length }))}</strong> <span>Still connected.</span></span>
+    <button class="btn small" data-goto-filter="unknown">What to do</button>`;
+  }
+  banner.hidden = !html;
+  setHTML(banner, html);
 }

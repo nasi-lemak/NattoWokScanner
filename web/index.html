@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<aside class="demo-bar" id="demo-bar" aria-label="Demo data" hidden><strong>Demo data.</strong> <span>A made-up network for trying NattoWok: nothing here was scanned, checks that need a real network are off, and it's all deleted when you stop the demo.</span></aside>
+<aside class="demo-bar" id="demo-bar" aria-label="Demo data" hidden><strong>Demo data.</strong> <span>This network is made up, and it's deleted when you stop the demo.</span> <span class="wide-only">Checks that need a real network are off.</span></aside>
 <header class="topbar">
   <div class="brand">
     <img src="/icon.svg" alt="" width="28" height="28">
@@ -34,17 +34,17 @@
         <button type="button" role="menuitem" tabindex="-1" data-export="md">Report for tech support (.md)</button>
         <button type="button" role="menuitem" tabindex="-1" data-export="csv">Spreadsheet (.csv)</button>
         <button type="button" role="menuitem" tabindex="-1" data-export="json">Raw data (.json)</button>
-        <button type="button" role="menuitem" tabindex="-1" data-export="anonymised" title="Names, notes, IP addresses and the unique part of hardware addresses removed">Anonymised, to help improve detection</button>
+        <button type="button" role="menuitem" tabindex="-1" data-export="anonymised"><span>Anonymised, to help improve detection</span><small>Names, notes, IP addresses and the unique part of hardware addresses removed</small></button>
       </div>
     </div>
     <div class="menu">
-      <button class="btn ghost icon-only" id="phone-btn" aria-label="Open on your phone" aria-expanded="false" aria-controls="phone-menu" title="Open on your phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></button>
+      <button class="btn ghost icon-only" id="phone-btn" aria-label="Open on your phone" aria-expanded="false" aria-controls="phone-menu" title="Open on your phone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg><span class="btn-label">Phone</span></button>
       <div class="menu-list settings-panel" id="phone-menu" hidden>
         <h2 class="menu-title">Open on your phone</h2>
         <div id="phone-body"><p class="hint">Loading…</p></div>
       </div>
     </div>
-    <button class="btn ghost icon-only" id="settings-btn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="dot-on" id="settings-dot" hidden></span></button>
+    <button class="btn ghost icon-only" id="settings-btn" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="btn-label">Settings</span></button>
     <button class="btn ghost icon-only" id="theme-btn" aria-label="Switch light or dark theme" title="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
     <button class="btn primary" id="scan-btn"><span class="scan-label">Scan network</span></button>
   </div>
@@ -79,21 +79,24 @@
   <div id="update-banner" class="banner update-banner" role="status" hidden></div>
   <section id="tab-overview" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-overview"><h2 class="sr-only">Overview</h2><div id="tab-overview-body"><p class="loading">Loading…</p></div></section>
   <section id="tab-devices" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-devices" hidden>
-    <h2 class="sr-only">Devices</h2>
-    <div class="stats" id="stats"></div>
+    <div class="page-head">
+      <div><h2>Devices</h2><p class="hint" id="device-summary"></p></div>
+      <button class="btn live-btn" id="live-btn" aria-pressed="false"><span class="live-dot"></span><span>Live view</span></button>
+    </div>
     <div class="notes" id="notes"></div>
+    <div id="live-banner" class="banner live-banner" hidden></div>
+    <div id="review-banner" class="banner" hidden></div>
     <div class="toolbar" id="device-toolbar">
-      <input type="search" id="search" placeholder="Search name, IP, vendor, MAC…  ( / )" aria-label="Search devices">
-      <span class="sr-only" id="search-count" role="status"></span>
+      <input type="search" id="search" placeholder="Search name, address, maker…" aria-label="Search devices">
       <div class="chips" id="filters" role="group" aria-label="Filter devices">
-        <button data-filter="all" class="chip active" aria-pressed="true">All</button>
-        <button data-filter="online" class="chip" aria-pressed="false">Online</button>
-        <button data-filter="new" class="chip" aria-pressed="false">New</button>
-        <button data-filter="unreviewed" class="chip" aria-pressed="false">Not reviewed</button>
-        <button data-filter="issues" class="chip" aria-pressed="false">Has issues</button>
-        <button data-filter="offline" class="chip" aria-pressed="false">Offline</button>
+        <button data-filter="all" class="chip active" aria-pressed="true"><span>All</span> <span class="count"></span></button>
+        <button data-filter="unreviewed" class="chip" aria-pressed="false"><span>To review</span> <span class="count"></span></button>
+        <button data-filter="unknown" class="chip" aria-pressed="false"><span>Not recognised</span> <span class="count"></span></button>
+        <button data-filter="new" class="chip" aria-pressed="false"><span>New</span> <span class="count"></span></button>
+        <button data-filter="issues" class="chip" aria-pressed="false"><span>With warnings</span> <span class="count"></span></button>
+        <button data-filter="online" class="chip" aria-pressed="false"><span>Connected</span> <span class="count"></span></button>
+        <button data-filter="offline" class="chip" aria-pressed="false"><span>Offline</span> <span class="count"></span></button>
       </div>
-      <button class="chip live-chip" id="live-btn" aria-pressed="false" title="Check every device every 2 seconds"><span class="live-dot"></span>Live</button>
       <select id="sort" aria-label="Sort devices">
         <option value="group">Group by type</option>
         <option value="name">Sort: name</option>
@@ -101,27 +104,25 @@
         <option value="seen">Sort: last seen</option>
       </select>
     </div>
-    <div id="live-banner" class="banner live-banner" hidden>
-      <span><strong>Live mode is on.</strong> Every device is checked every 2 seconds. Unplug or switch off something and watch which one stops answering. That's the one to name.</span>
-      <button class="btn small" id="live-stop">Stop</button>
-    </div>
-    <div id="review-banner" class="banner" hidden></div>
+    <div class="filter-status" id="filter-status" hidden><span id="search-count" role="status"></span>
+      <button type="button" class="linklike" data-clear-filters>Show all devices</button></div>
     <div id="device-list" class="device-list"><p class="loading">Loading…</p></div>
   </section>
 
-  <section id="tab-security" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-security" hidden><h2 class="sr-only">Security</h2><div id="tab-security-body"></div></section>
-  <section id="tab-doctor" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-doctor" hidden><h2 class="sr-only">Internet</h2><div id="tab-doctor-body"></div></section>
-  <section id="tab-timeline" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-timeline" hidden><h2 class="sr-only">What changed</h2>
+  <section id="tab-security" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-security" hidden><div class="page-head"><h2>Security</h2></div><div id="tab-security-body"></div></section>
+  <section id="tab-doctor" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-doctor" hidden><div class="page-head"><h2>Internet</h2></div><div id="tab-doctor-body"></div></section>
+  <section id="tab-timeline" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-timeline" hidden><div class="page-head"><h2>What changed</h2></div>
     <div id="timeline-home"></div>
     <div class="toolbar" id="timeline-toolbar" hidden>
       <input type="search" id="event-search" placeholder="Search changes…" aria-label="Search changes">
-      <span class="sr-only" id="timeline-count" role="status"></span>
       <div class="chips" id="event-filters" role="group" aria-label="Filter changes">
         <button type="button" data-event-filter="all" class="chip active" aria-pressed="true">All</button>
         <button type="button" data-event-filter="devices" class="chip" aria-pressed="false">Devices</button>
         <button type="button" data-event-filter="security" class="chip" aria-pressed="false">Security</button>
       </div>
     </div>
+    <div class="filter-status" id="timeline-status" hidden><span id="timeline-count" role="status"></span>
+      <button type="button" class="linklike" id="events-clear">Show all changes</button></div>
     <div id="timeline-list"></div>
   </section>
   <section id="tab-room" class="tab-panel" role="region" aria-labelledby="room-title" hidden>
@@ -202,6 +203,7 @@
           <button class="btn small" id="update-check">Check now</button>
           <p class="hint">Asks GitHub which version is newest. Nothing about your network is sent.</p>
         </div>
+        <button type="button" class="btn small ghost" id="guide-show">Show the getting-started guide</button>
         <h4>Lists NattoWok uses</h4>
         <div id="set-lists" class="set-block"></div>
         <div id="app-section" hidden>
@@ -221,7 +223,14 @@
           <li><strong>List updates:</strong> <span>IEEE (device makers) and CISA (known flaws), when you ask.</span></li>
           <li><strong>Version check:</strong> <span>GitHub, once a day if it's on.</span></li>
         </ul>
-        <button type="button" class="btn small ghost" id="guide-show">Show the getting-started guide</button>
+        <div class="set-block">
+          <h4>Save a copy</h4>
+          <div class="actions">
+            <button type="button" class="btn small" data-export="md">Report for tech support (.md)</button>
+            <button type="button" class="btn small" data-export="csv">Spreadsheet (.csv)</button>
+            <button type="button" class="btn small" data-export="json">Raw data (.json)</button>
+          </div>
+        </div>
         <div class="set-block owner-only">
           <h4>Your data</h4>
           <label for="set-forget">Forget devices you never named, once they've been gone for</label>
@@ -244,7 +253,8 @@
   <div class="drawer-inner" id="drawer-body"></div>
 </div>
 <div class="scrim" id="scrim" hidden></div>
-<dialog class="review" id="review" aria-label="Review devices"></dialog>
+<dialog class="review" id="review" aria-labelledby="rv-title"></dialog>
+<dialog class="review ask" id="ask" aria-labelledby="ask-title"></dialog>
 <div class="chart-tip" id="chart-tip" hidden></div>
 <div id="errors" role="alert"><div class="toast error" id="error-toast" hidden><span id="error-text"></span><button type="button" class="btn small" id="error-close">Close</button></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span><button class="btn small" id="toast-action" hidden></button></div>

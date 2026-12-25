@@ -25,13 +25,23 @@ change was checked, is in
 
 ### Changed
 - Phones pair as "can only look" or "can make changes", and can be removed one by one.
-- The health score says what wasn't checked, and what it would be if dismissed warnings counted.
+- The health score says what wasn't checked, and what it would be if the warnings you accepted counted. It lists every point it took off.
+- "Dismissed" warnings are now "accepted": still there, your decision, never listed together with fixed ones. The way the score is calculated hasn't changed.
+- Each device is yours, not recognised, or to review, and every count, filter, badge, report and command agrees. Answers can be changed or undone at any time.
+- "They're all mine" is now a list where you tick which ones. Only the ticked ones change.
+- The device list starts right below the search box; its four cards became filters with counts. "Live" is now "Live view", at the top of the tab.
+- Internet check results show the problem first and use words instead of "pass" and "fail".
+- The phone's Back button closes a device's details instead of leaving the page.
 - The dashboard loads only the language it shows, which makes it much lighter on phones.
 - Many offline devices are folded into one line in the device list.
 - Errors stay on screen until they're closed; a failed scan offers "Try again".
 - With `--json`, commands print nothing but JSON, errors included.
 
 ### Fixed
+- Devices marked "I don't recognise it" no longer come back as "not reviewed" after a finished review.
+- "Working" is only shown for something checked recently.
+- "Saved" is only said when it was saved.
+- The score says when devices that had warnings are offline, instead of quietly going up.
 - Trust is never carried over to a device that only looks the same.
 - Partial scans no longer mark devices offline or problems fixed.
 - Devices that have left aren't listed as present for minutes afterwards (Linux).

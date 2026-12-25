@@ -644,7 +644,7 @@ async fn run(cli: Cli) -> Result<()> {
                     .map(|k| (k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone()), k.trusted))
             })?;
             let (label, trusted) = saved.context("that device was just forgotten elsewhere")?;
-            println!("Saved {label}{}.", if trusted { " (trusted)" } else { "" });
+            println!("Saved {label}{}.", if trusted { " (marked as yours)" } else { "" });
             Ok(())
         }
         Command::Merge { device, earlier, undo, confirm } => {

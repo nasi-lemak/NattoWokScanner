@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use serde_json::json;
 
 use crate::identify::is_device_word;
-use crate::model::{Device, ScanReport, Severity};
+use crate::model::{Device, Review, ScanReport, Severity};
 
 fn csv_field(s: &str) -> String {
     // Spreadsheet apps run a value starting with =, +, - or @ as a formula,
@@ -86,7 +86,7 @@ pub fn to_markdown(report: &ScanReport) -> String {
     );
     let mut caveats = report.score_gaps.clone();
     if report.score_with_dismissed < report.health_score {
-        caveats.push(format!("It would be {} if dismissed warnings counted.", report.score_with_dismissed));
+        caveats.push(format!("It would be {} if the warnings you accepted counted.", report.score_with_dismissed));
     }
     let caveats = if caveats.is_empty() { String::new() } else { format!(" ({})", caveats.join(" ")) };
     let _ = writeln!(out, "- **Health score:** {}/100{caveats}", report.health_score);
@@ -156,10 +156,11 @@ pub fn to_markdown(report: &ScanReport) -> String {
         let vendor =
             d.vendor.clone().unwrap_or_else(|| if d.private_mac { "private address".into() } else { "?".into() });
         let ports = d.open_ports.iter().map(|p| p.port.to_string()).collect::<Vec<_>>().join(", ");
-        let status = match (d.online, d.trusted) {
+        let status = match (d.online, d.review()) {
+            (_, Review::Unrecognised) => "not recognised",
             (false, _) => "offline",
-            (true, true) => "trusted",
-            (true, false) => "not reviewed",
+            (true, Review::Yours) => "yours",
+            (true, _) => "to review",
         };
         let _ = writeln!(
             out,

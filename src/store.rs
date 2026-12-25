@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::matching;
 use crate::model::{
-    Device, DeviceKind, Evidence, MergeInfo, NetworkInfo, PossibleMatch, Presence, ScanReport, Session,
+    Device, DeviceKind, Evidence, MergeInfo, NetworkInfo, PossibleMatch, Presence, ScanReport, Session, UNRECOGNISED,
 };
 use crate::security;
 
@@ -982,7 +982,25 @@ impl Inventory {
         offline.sort_by_key(|d| std::cmp::Reverse(d.last_seen));
         report.devices.extend(offline);
         let since = report.finished_at - chrono::Duration::days(PRESENCE_DAYS + 1);
+        // A device that's switched off takes its warnings with it. That's not
+        // the same as fixing them, so say so next to the score.
+        let away = report
+            .devices
+            .iter()
+            .filter(|d| !d.online && d.last_seen.is_some_and(|t| report.finished_at - t < chrono::Duration::days(30)))
+            .filter(|d| {
+                security::device_findings(d)
+                    .iter()
+                    .any(|f| f.severity > crate::model::Severity::Info && !self.ignored_findings.contains(&f.id))
+            })
+            .count();
+        match away {
+            0 => {}
+            1 => report.score_gaps.push("1 device that had warnings is offline, so they aren't counted.".into()),
+            n => report.score_gaps.push(format!("{n} devices that had warnings are offline, so those aren't counted.")),
+        }
         for d in &mut report.devices {
+            d.review = Some(d.review());
             d.presence = self
                 .devices
                 .get(&d.id)
@@ -1032,9 +1050,17 @@ impl Inventory {
                 tags.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
             tags.sort();
             tags.dedup();
+            // "Mine" and "I don't recognise it" are answers to one question:
+            // the latest replaces the other.
+            if tags.iter().any(|t| t == UNRECOGNISED) {
+                k.trusted = false;
+            }
             k.tags = tags;
         }
         if let Some(trusted) = update.trusted {
+            if trusted || k.trusted {
+                k.tags.retain(|t| t != UNRECOGNISED);
+            }
             k.trusted = trusted;
         }
         if let Some(kind) = update.kind {
@@ -1454,7 +1480,7 @@ impl Inventory {
             }
             if let Some(k) = self.devices.get_mut(id)
                 && !k.trusted
-                && !k.tags.iter().any(|t| t == "unrecognised")
+                && !k.tags.iter().any(|t| t == UNRECOGNISED)
             {
                 k.trusted = true;
                 changed.push(id.clone());
@@ -1772,6 +1798,65 @@ mod tests {
         assert!(!inv.devices[&b.id].trusted, "marked as not recognised");
         assert!(!inv.devices[&c.id].trusted, "not shown");
         assert_eq!(inv.trust_all_online(None), vec![c.id.clone()]);
+    }
+
+    #[test]
+    fn one_answer_replaces_the_other_and_counters_agree() {
+        use crate::model::Review;
+        let mut inv = Inventory::default();
+        let (a, b) = (dev(2, "00:00:00:00:00:02"), dev(3, "00:00:00:00:00:03"));
+        inv.apply_scan(&mut report(vec![a.clone(), b.clone()], 0));
+        let states = |inv: &Inventory| {
+            let view = inv.current_view().unwrap();
+            let left = view.devices.iter().filter(|d| d.review == Some(Review::ToReview)).count();
+            let said = view.findings.iter().find(|f| f.id == "unreviewed-devices").map(|f| f.title.clone());
+            (view.devices.iter().find(|d| d.id == a.id).unwrap().review.unwrap(), left, said)
+        };
+        assert_eq!(states(&inv), (Review::ToReview, 2, Some("2 devices to review".into())));
+
+        let unknown = || DeviceUpdate { tags: Some(vec!["kids".into(), UNRECOGNISED.into()]), ..Default::default() };
+        let mine = |yes| DeviceUpdate { trusted: Some(yes), ..Default::default() };
+        inv.update(&a.id, unknown());
+        assert_eq!(states(&inv), (Review::Unrecognised, 1, Some("1 device to review".into())));
+
+        // Changing the answer to "mine" clears the other one, but not other tags.
+        inv.update(&a.id, mine(true));
+        assert_eq!(inv.devices[&a.id].tags, vec!["kids".to_string()]);
+        assert_eq!(states(&inv).0, Review::Yours);
+        inv.update(&a.id, unknown());
+        assert!(!inv.devices[&a.id].trusted);
+
+        // Taking an answer back asks again.
+        inv.update(&a.id, mine(true));
+        inv.update(&a.id, mine(false));
+        assert_eq!(states(&inv).0, Review::ToReview);
+
+        // Both answered: nothing is left to review anywhere.
+        inv.update(&a.id, mine(true));
+        inv.update(&b.id, unknown());
+        assert_eq!((states(&inv).1, states(&inv).2), (0, None));
+    }
+
+    #[test]
+    fn a_device_switched_off_is_not_a_fixed_warning() {
+        let mut inv = Inventory::default();
+        let mut cam = dev(9, "00:00:00:00:00:09");
+        cam.open_ports.push(OpenPort { port: 23, service: "telnet".into(), banner: None });
+        let other = dev(2, "00:00:00:00:00:02");
+        let eager = PresencePolicy { offline_after_misses: 1, extra_for_mobile: 0, forget_after_days: 0 };
+        inv.apply_scan_with(&mut report(vec![cam.clone(), other.clone()], 0), eager);
+        assert_eq!(inv.current_view().unwrap().health_score, 80);
+        inv.apply_scan_with(&mut report(vec![other], 1), eager);
+        let view = inv.current_view().unwrap();
+        assert_eq!(view.health_score, 100, "the arithmetic is unchanged");
+        assert!(
+            view.score_gaps.iter().any(|g| g.contains("1 device that had warnings is offline")),
+            "{:?}",
+            view.score_gaps
+        );
+        // An accepted warning was never counted, so its absence changes nothing.
+        inv.ignored_findings.insert(format!("port-23:{}", cam.id));
+        assert!(inv.current_view().unwrap().score_gaps.iter().all(|g| !g.contains("offline")));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Printing results in the terminal.
 
 use crate::*;
+use nattowok::model::Review;
 
 #[derive(Clone)]
 pub(crate) struct Paint {
@@ -67,15 +68,17 @@ pub(crate) fn print_devices(paint: &Paint, devices: &[Device], network_findings:
             .filter(|f| !f.ignored && f.severity > Severity::Info)
             .count();
         if issues > 0 {
-            status.push(paint.yellow(&format!("{issues} issue{}", if issues == 1 { "" } else { "s" })));
+            status.push(paint.yellow(&format!("{issues} warning{}", if issues == 1 { "" } else { "s" })));
         }
         if !d.online {
             let label = d.status.map(|s| s.label().to_lowercase()).unwrap_or_else(|| "offline".into());
             status.push(paint.dim(&label));
-        } else if d.trusted && !d.is_self {
-            status.push(paint.green("trusted"));
-        } else if !d.is_self && !d.is_gateway {
-            status.push(paint.dim("not reviewed"));
+        }
+        match d.review() {
+            Review::Unrecognised => status.push(paint.red("not recognised")),
+            Review::ToReview => status.push(paint.dim("to review")),
+            Review::Yours if d.online && !d.is_self && !d.is_gateway => status.push(paint.green("yours")),
+            _ => {}
         }
         let kind = if d.confidence > 0 && d.confidence < 45 {
             format!("{}?", d.kind.label())
@@ -171,7 +174,7 @@ pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event])
     }
     if report.score_with_dismissed < score {
         let real = report.score_with_dismissed;
-        println!("  {}", paint.dim(&format!("It would be {real} if dismissed warnings counted.")));
+        println!("  {}", paint.dim(&format!("It would be {real} if the warnings you accepted counted.")));
     }
     for f in findings {
         let sev = match f.severity {
@@ -209,11 +212,11 @@ pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event])
     for note in &report.notes {
         println!("\n  {} {note}", paint.dim("note:"));
     }
-    let unreviewed = report.devices.iter().filter(|d| !d.trusted && !d.is_self && !d.is_gateway).count();
+    let unreviewed = report.devices.iter().filter(|d| d.review() == Review::ToReview).count();
     if unreviewed > 0 {
         println!(
             "\n  {}",
-            paint.dim(&format!("Tip: `nattowok label <name|ip> --trust --name \"…\"` marks devices you recognise ({unreviewed} not reviewed). Or run `nattowok` for the dashboard."))
+            paint.dim(&format!("Tip: `nattowok label <name|ip> --trust --name \"…\"` marks a device as yours ({unreviewed} to review). Or run `nattowok` for the dashboard."))
         );
     }
     println!();

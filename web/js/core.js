@@ -22,6 +22,8 @@ const state = {
   query: "",
   openDevice: null,
   pollTimer: null,
+  // Where each tab was scrolled to, so coming back finds the same place.
+  scroll: {},
   // Live mode: id -> { up, rtt, since, changed, everUp }
   live: { on: false, timer: null, status: {} },
 };
@@ -172,8 +174,22 @@ async function answer(resp) {
   return type.includes("application/json") ? resp.json() : resp;
 }
 
+// Asks before something that can't simply be undone. Resolves to true or false.
+function ask({ title, text = "", ok, danger = true }) {
+  const dlg = $("#ask");
+  dlg.innerHTML = `<h2 id="ask-title">${esc(title)}</h2>
+    ${text ? `<p>${esc(text)}</p>` : ""}
+    <div class="dialog-actions"><button class="btn ${danger ? "danger-solid" : "primary"}" id="ask-yes">${esc(ok)}</button>
+    <button class="btn" id="ask-no" autofocus>Cancel</button></div>`;
+  dlg.returnValue = "";
+  $("#ask-yes").onclick = () => dlg.close("yes");
+  $("#ask-no").onclick = () => dlg.close("");
+  dlg.showModal();
+  return new Promise((done) => { dlg.onclose = () => done(dlg.returnValue === "yes"); });
+}
+
 let toastTimer;
-function toast(message, action) {
+function toast(message, action, ms = action ? 10000 : 3500) {
   const el = $("#toast");
   $("#toast-text").textContent = message;
   const btn = $("#toast-action");
@@ -183,8 +199,11 @@ function toast(message, action) {
     btn.onclick = () => { el.hidden = true; action.run(); };
   }
   el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), action ? 9000 : 3200);
+  const hideLater = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), ms); };
+  // It waits while someone is reading it or reaching for its button.
+  el.onmouseenter = el.onfocusin = () => clearTimeout(toastTimer);
+  el.onmouseleave = el.onfocusout = hideLater;
+  hideLater();
 }
 
 // What went wrong stays on screen until it's closed: it may take a while to
@@ -257,11 +276,11 @@ function recentReport(report) {
   return !!report && Date.now() - new Date(report.finished_at) < 30 * 60 * 1000;
 }
 
-// "From the scan 3 h ago", louder (with a Scan now button) once it's old.
+// Says results are old, with a Scan now button. The header always shows how
+// long ago the scan was, so recent ones need no line of their own.
 function asOfLine(report) {
-  if (!report) return "";
+  if (!staleReport(report)) return "";
   const when = esc(ago(report.finished_at));
-  if (!staleReport(report)) return `<p class="as-of"><span>From the scan ${when}</span></p>`;
   const scanning = state.data?.scan?.running;
   return `<p class="as-of stale" role="status"><span>These results are from the scan ${when}, so they may be out of date.</span>
     ${scanning ? "" : `<button type="button" class="btn small" data-scan-now>Scan now</button>`}</p>`;
@@ -322,6 +341,23 @@ function mappingsFor(d) {
   return (state.data?.report?.exposure?.mappings || []).filter((m) => m.enabled && m.internal_ip === d.ip);
 }
 
+const SEVERITY_LABELS = { high: "High risk", medium: "Medium risk", low: "Low risk", info: "Good to know" };
+
+// Whose a device is. The server decides (Device::review in src/model.rs), so
+// every counter, filter, badge and queue agrees. See docs/ux-review.md.
+const needsReview = (d) => d.review === "to_review";
+const isUnrecognised = (d) => d.review === "unrecognised";
+const UNRECOGNISED = "unrecognised";
+const ownTags = (d) => (d.tags || []).filter((x) => x !== UNRECOGNISED);
+
+// How sure the identification is, in words. Below 60 it's only a guess (the
+// security checks draw the same line).
+function sureness(d) {
+  if (d.kind === "unknown") return "";
+  if (d.detected_kind) return "You chose this type";
+  return d.confidence >= 80 ? "Very likely" : d.confidence >= 60 ? "Probably" : "Best guess";
+}
+
 function worstSeverity(findings) {
   const order = ["info", "low", "medium", "high"];
   return findings.reduce((w, f) => (order.indexOf(f.severity) > order.indexOf(w) ? f.severity : w), "info");
@@ -330,6 +366,7 @@ function worstSeverity(findings) {
 // ---------- data ----------
 
 async function refresh() {
+  const before = state.data;
   try {
     const resp = await fetch("/api/state", {
       headers: { "x-nattowok-token": TOKEN, ...(state.etag ? { "if-none-match": state.etag } : {}) },
@@ -357,7 +394,33 @@ async function refresh() {
   showOffline(false);
   render();
   settleRecheck();
+  if (before?.scan?.running && !state.data.scan.running) scanFinished(before);
   schedulePoll();
+}
+
+async function startScan() {
+  state.askedScan = true;
+  try { await api("/api/scan", { method: "POST" }); } catch (e) { state.askedScan = false; toastError(e.message); }
+  return refresh();
+}
+
+// What a scan someone started came to. One that failed or was stopped says so
+// itself (renderScanError).
+function scanFinished(before) {
+  const { report, scan, network_key: key } = state.data;
+  const asked = state.askedScan;
+  state.askedScan = false;
+  if (scan.error || !report || report.finished_at === before.report?.finished_at) return;
+  if (before.report && before.network_key && key && before.network_key !== key) {
+    return toast(t("This is a different network from before. Each network keeps its own devices and names."),
+      ROLE === "owner" ? { label: t("See networks"), run: () => openSettings(true, "sh-networks") } : undefined, 12000);
+  }
+  if (!asked || state.checking) return;
+  const online = report.devices.filter((d) => d.online);
+  const fresh = online.filter((d) => d.is_new).length;
+  if (!before.report) toast(t("Scan finished: {n} devices found.", { n: online.length }), undefined, 6000);
+  else if (fresh) toast(t("Scan finished: {n} connected, {m} new.", { n: online.length, m: fresh }), { label: t("See what's new"), run: () => gotoFilter("new") });
+  else toast(t("Scan finished: {n} connected, nothing new.", { n: online.length }), undefined, 6000);
 }
 
 function showOffline(on) {

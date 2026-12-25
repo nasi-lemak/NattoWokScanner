@@ -227,7 +227,7 @@ pub(crate) enum Command {
         /// Turn phone access off (paired phones stay paired for next time)
         #[arg(long, conflicts_with_all = ["admin", "unpair_all"])]
         off: bool,
-        /// Let the phone make changes (scan, rename, dismiss); otherwise it can only look
+        /// Let the phone make changes (scan, rename, accept warnings); otherwise it can only look
         #[arg(long)]
         admin: bool,
         /// Remove every paired phone first

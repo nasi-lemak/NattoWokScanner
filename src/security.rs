@@ -2,7 +2,7 @@
 //! to do, and has a stable id so people can dismiss it.
 
 use crate::model::{
-    Device, DeviceKind, Finding, FixTopic, NetworkInfo, PortMapping, RouterExposure, ScanReport, Severity,
+    Device, DeviceKind, Finding, FixTopic, NetworkInfo, PortMapping, Review, RouterExposure, ScanReport, Severity,
 };
 use crate::wifi::{SecurityRisk, WifiInfo};
 
@@ -243,7 +243,7 @@ pub fn network_findings(
                         Severity::Medium,
                         "Your router was swapped for a different one".into(),
                         "Your usual devices are here, but the router they connect through isn't the one NattoWok saw on this network before. That's expected if you got a new router or your provider replaced it. Otherwise, another device may be impersonating your router to intercept traffic.",
-                        "If you didn't change your router, restart it and scan again. If this stays, unplug devices you don't recognise and check the router's admin page. Dismiss this once you know the new router is yours.",
+                        "If you didn't change your router, restart it and scan again. If this stays, unplug devices you don't recognise and check the router's admin page. Accept this once you know the new router is yours.",
                         Some(gw),
                     ));
         }
@@ -292,14 +292,14 @@ pub fn network_findings(
         );
     }
 
-    let unreviewed = devices.iter().filter(|d| !d.trusted && !d.is_self && !d.is_gateway).count();
+    let unreviewed = devices.iter().filter(|d| d.review() == Review::ToReview).count();
     if unreviewed > 0 {
         out.push(finding(
             "unreviewed-devices".into(),
             Severity::Info,
-            format!("{unreviewed} device{} you haven't reviewed yet", if unreviewed == 1 { "" } else { "s" }),
-            "Marking devices you recognise as trusted means NattoWok can tell you right away when something new joins your network.",
-            "Go through the device list and mark the ones you recognise as trusted. Give them names while you're at it.",
+            format!("{unreviewed} device{} to review", if unreviewed == 1 { "" } else { "s" }),
+            "Once you've said which devices are yours, anything you don't know stands out.",
+            "Go through them one by one on the Devices tab, and give them names while you're at it.",
             None,
         ));
     }
@@ -397,7 +397,7 @@ pub fn exposure_findings(exp: &RouterExposure, devices: &[Device]) -> Vec<Findin
     exp.mappings.iter().filter(|m| m.enabled).map(|m| mapping_finding(m, devices, exp.shared_address)).collect()
 }
 
-/// 100 minus penalties for the findings people haven't dismissed.
+/// 100 minus penalties for the findings people haven't accepted.
 pub fn health_score<'a>(findings: impl Iterator<Item = &'a Finding>) -> u8 {
     score_of(findings.filter(|f| !f.ignored))
 }
@@ -407,7 +407,7 @@ fn score_of<'a>(findings: impl Iterator<Item = &'a Finding>) -> u8 {
     100u32.saturating_sub(penalty) as u8
 }
 
-/// Fills in the score, and what it leaves out: dismissed warnings, and
+/// Fills in the score, and what it leaves out: accepted warnings, and
 /// things this scan didn't check (which look just like having no problems).
 pub fn rate(report: &mut ScanReport) {
     report.health_score = health_score(report.all_findings());
@@ -451,6 +451,20 @@ mod tests {
 
     fn port(p: u16) -> OpenPort {
         OpenPort { port: p, service: String::new(), banner: None }
+    }
+
+    #[test]
+    fn the_page_explains_the_same_score() {
+        // The dashboard lists what each warning takes off.
+        let p = |s: Severity| s.penalty();
+        let want = format!(
+            "const PENALTY = {{ high: {}, medium: {}, low: {}, info: {} }};",
+            p(Severity::High),
+            p(Severity::Medium),
+            p(Severity::Low),
+            p(Severity::Info)
+        );
+        assert!(include_str!("../web/js/security.js").contains(&want), "web/js/security.js should have: {want}");
     }
 
     #[test]

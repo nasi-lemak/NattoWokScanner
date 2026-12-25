@@ -9,6 +9,8 @@ const PAGES = ["settings", "room"];
 function selectTab(tab, focus = false, remember = true) {
   const page = PAGES.includes(tab);
   if (!page) state.lastTab = tab;
+  const from = state.tab;
+  if (from !== tab) state.scroll[from] = window.scrollY;
   state.tab = tab;
   // The last tab stays the one the Tab key reaches.
   const keyTab = page ? state.lastTab || "overview" : tab;
@@ -22,13 +24,23 @@ function selectTab(tab, focus = false, remember = true) {
   $("#settings-btn").setAttribute("aria-pressed", String(tab === "settings"));
   // The tab is in the address, so Back works and a tab can be bookmarked.
   if (remember && location.hash.slice(1) !== tab) history.pushState(null, "", `#${tab}`);
+  // Each tab keeps its own place; pressing the current one goes to its top.
+  window.scrollTo(0, from === tab ? 0 : state.scroll[tab] || 0);
 }
+// Tabs are told apart by their address, not by the browser's idea of where
+// one long page was scrolled to.
+history.scrollRestoration = "manual";
+// A reload closes the details panel, so its step in the history goes too.
+if (history.state?.device) history.replaceState(null, "", location.href);
 
 function tabFromHash() {
   const tab = location.hash.slice(1);
   return /^[a-z]+$/.test(tab) && document.getElementById(`tab-${tab}`) ? tab : null;
 }
 function showTabFromHash() {
+  const device = history.state?.device;
+  if (device && device !== state.openDevice) return openDrawer(device, false);
+  if (!device) closeDrawer(false);
   const tab = tabFromHash() || "overview";
   if (tab === state.tab) return;
   // Back, Forward and opening a link follow the address; they don't add to it.
@@ -51,14 +63,16 @@ $(".tabs").addEventListener("keydown", (e) => {
 function setFilter(filter) {
   state.filter = filter;
   $$("#filters .chip").forEach((c) => { c.classList.toggle("active", c.dataset.filter === filter); c.setAttribute("aria-pressed", String(c.dataset.filter === filter)); });
-  if (state.data) renderDevices(state.data.report);
+  if (!state.data) return;
+  renderCounts(state.data.report);
+  renderDevices(state.data.report);
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review],[data-open-settings],[data-open-phone],[data-hide-guide],[data-open-room],[data-set-auto],[data-set-notify],[data-check-finding],[data-more-rows],[data-forget-gone]");
+  const t = e.target.closest("[data-device],[data-tab],[data-filter],[data-goto-filter],[data-goto-tab],[data-ignore],[data-unignore],[data-export],#trust-all,#review-start,#doctor-btn,#speed-btn,#room-btn,#room-forget,[data-outage-log],#outage-report,[data-cov-remove],[data-internet-section],[data-goto-internet],[data-background],#update-lists,#update-check,#update-later,[data-scan-now],[data-start-review],[data-open-settings],[data-open-phone],[data-hide-guide],[data-open-room],[data-set-auto],[data-set-notify],[data-check-finding],[data-more-rows],[data-forget-gone],[data-clear-filters],#live-stop,#live-review");
   if (!e.target.closest(".menu")) {
     if (!$("#export-menu").hidden) setExportMenu(false);
-    if (!$("#phone-menu").hidden) setPhoneMenu(false);
+    if (!$("#phone-menu").hidden && !e.target.closest("dialog")) setPhoneMenu(false);
   }
   if (!t) return;
   if (t.dataset.device) return openDrawer(t.dataset.device);
@@ -69,6 +83,9 @@ document.addEventListener("click", async (e) => {
     return renderDevices(state.data.report);
   }
   if ("forgetGone" in t.dataset) return forgetLongGone();
+  if ("clearFilters" in t.dataset) { clearSearch(); setFilter("all"); return $("#search").focus({ preventScroll: true }); }
+  if (t.id === "live-stop") { setLive(false); return $("#live-btn").focus(); }
+  if (t.id === "live-review") return backToReview();
   if (t.dataset.background) return setBackground(t.dataset.background);
   if (t.id === "update-lists") return updateLists();
   if (t.id === "update-check") return checkUpdateNow();
@@ -82,11 +99,10 @@ document.addEventListener("click", async (e) => {
     return selectInternetSection(t.dataset.gotoInternet);
   }
   if (t.dataset.filter) return setFilter(t.dataset.filter);
-  if (t.dataset.gotoFilter) { selectTab("devices"); return setFilter(t.dataset.gotoFilter); }
-  if (t.dataset.gotoTab) return selectTab(t.dataset.gotoTab);
+  if (t.dataset.gotoFilter) return gotoFilter(t.dataset.gotoFilter);
+  if (t.dataset.gotoTab) { state.scroll[t.dataset.gotoTab] = 0; return selectTab(t.dataset.gotoTab); }
   if (t.dataset.export) {
-    setExportMenu(false);
-    $("#export-btn").focus();
+    if (t.closest("#export-menu")) { setExportMenu(false); $("#export-btn").focus(); }
     try {
       const resp = await api(`/api/export/${t.dataset.export}`);
       const blob = await resp.blob();
@@ -99,10 +115,10 @@ document.addEventListener("click", async (e) => {
     return;
   }
   try {
-    if (t.dataset.ignore) { await api(`/api/findings/${encodeURIComponent(t.dataset.ignore)}/ignore`, { method: "POST" }); toast("Dismissed"); }
-    if (t.dataset.unignore) await api(`/api/findings/${encodeURIComponent(t.dataset.unignore)}/ignore`, { method: "DELETE" });
+    if (t.dataset.ignore) return await setAccepted(t.dataset.ignore, true);
+    if (t.dataset.unignore) return await setAccepted(t.dataset.unignore, false);
     if (t.id === "review-start") return startReview();
-    if (t.id === "trust-all") return trustAllShown();
+    if (t.id === "trust-all") return chooseSeveral();
     if ("startReview" in t.dataset) return startReview();
     if ("openRoom" in t.dataset) return openRoom();
     if (t.dataset.checkFinding) return checkFinding(t.dataset.checkFinding);
@@ -119,15 +135,15 @@ document.addEventListener("click", async (e) => {
   if ("hideGuide" in t.dataset) {
     setGuideHidden(true);
     renderOverview(state.data);
-    toast("Hidden. Settings → Privacy shows it again.");
+    toast("Hidden. Settings → About NattoWok shows it again.");
     return;
   }
-    if ("scanNow" in t.dataset) { await api("/api/scan", { method: "POST" }); return refresh(); }
+    if ("scanNow" in t.dataset) return startScan();
     if (t.id === "doctor-btn") await api("/api/doctor", { method: "POST" });
     if (t.id === "speed-btn") await api("/api/speedtest", { method: "POST" });
     if (t.id === "room-btn") await api("/api/room-check", { method: "POST" });
     if (t.id === "room-forget") {
-      if (!confirm(window.t("Delete every kept room check? This can't be undone."))) return;
+      if (!await ask({ title: "Delete every kept room check?", text: "This can't be undone.", ok: "Delete them" })) return;
       await api("/api/room-check", { method: "DELETE" });
       toast("Room checks deleted");
     }
@@ -195,10 +211,7 @@ document.addEventListener("submit", async (e) => {
   await refresh();
 });
 
-$("#scan-btn").onclick = async () => {
-  try { await api("/api/scan", { method: "POST" }); } catch (e) { toastError(e.message); }
-  refresh();
-};
+$("#scan-btn").onclick = startScan;
 $("#offline-retry").onclick = () => refresh();
 $("#error-close").onclick = () => { $("#error-toast").hidden = true; };
 $("#scan-error-close").onclick = () => {
@@ -276,7 +289,7 @@ async function renderPhone(code) {
   $("#phone-here")?.addEventListener("click", () => setPhone({ here: true }));
   $("#phone-off")?.addEventListener("click", () => setPhone({ enabled: false }));
   $("#unpair-all")?.addEventListener("click", async () => {
-    if (!confirm(window.t("Remove every paired phone? Each will need a new code to open NattoWok again."))) return;
+    if (!await ask({ title: "Remove every paired phone?", text: "Each will need a new code to open NattoWok again.", ok: "Remove all" })) return;
     try { await api("/api/phone/sessions", { method: "DELETE" }); await renderPhone(); } catch (e) { toastError(e.message); }
   });
   wireUnpair(body);
@@ -284,7 +297,7 @@ async function renderPhone(code) {
 
 function wireUnpair(body) {
   body.querySelectorAll("[data-unpair]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm(window.t("Unpair this phone? It will need a new code to open NattoWok again."))) return;
+    if (!await ask({ title: "Unpair this phone?", text: "It will need a new code to open NattoWok again.", ok: "Unpair it" })) return;
     try { await api(`/api/phone/sessions/${encodeURIComponent(b.dataset.unpair)}`, { method: "DELETE" }); await renderPhone(); } catch (e) { toastError(e.message); }
   }));
 }
@@ -297,7 +310,7 @@ async function setPhone(change) {
 }
 
 $("#delete-data").onclick = async () => {
-  if (!confirm(window.t("Delete everything NattoWok remembers: devices, names, notes, history, settings and paired phones? This can't be undone."))) return;
+  if (!await ask({ title: "Delete everything NattoWok remembers?", text: "Devices, names, notes, history, settings and paired phones. This can't be undone.", ok: "Delete everything" })) return;
   try {
     await api("/api/data", { method: "DELETE" });
     // This browser's own leftovers: theme, language, hidden guide.
@@ -315,7 +328,7 @@ if (ROLE !== "owner") {
   $("#paired-self").hidden = false;
   $("#paired-self-text").textContent = window.t(READ_ONLY ? "Paired as {name}: view only." : "Paired as {name}: can make changes.", { name: DEVICE_NAME });
   $("#unpair-self").onclick = async () => {
-    if (!confirm(window.t("Unpair this phone? You'll need a new code from the computer to open NattoWok again."))) return;
+    if (!await ask({ title: "Unpair this phone?", text: "You'll need a new code from the computer to open NattoWok again.", ok: "Unpair it" })) return;
     try { await fetch("/api/pair", { method: "DELETE", headers: { "x-nattowok-token": TOKEN } }); } catch (_) { /* go anyway */ }
     location.replace("/pair");
   };
@@ -470,6 +483,7 @@ function setExportMenu(open, focusItem = 0) {
     items[(focusItem + items.length) % items.length]?.focus();
   }
 }
+new ResizeObserver(([x]) => document.documentElement.style.setProperty("--topbar", `${x.target.offsetHeight}px`)).observe($(".topbar"));
 $("#export-btn").onclick = () => setExportMenu($("#export-menu").hidden);
 $("#export-btn").addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -493,7 +507,7 @@ $("#export-menu").addEventListener("keydown", (e) => {
     setExportMenu(false);
   }
 });
-$("#scrim").onclick = closeDrawer;
+$("#scrim").onclick = () => closeDrawer();
 // A search replaces the folded group; it opens again if it was open.
 $("#device-list").addEventListener("toggle", (e) => {
   if (e.target.dataset.key === "offline-fold" && e.target.isConnected) state.offlineOpen = e.target.open;
@@ -514,11 +528,12 @@ function showChartTip(e) {
   tip.style.top = `${e.clientY + 14}px`;
 }
 $("#live-btn").onclick = () => setLive(!state.live.on);
-$("#live-stop").onclick = () => setLive(false);
 $("#search").oninput = (e) => { state.query = e.target.value.trim(); renderDevices(state.data?.report); };
 $("#sort").onchange = (e) => { state.sort = e.target.value; renderDevices(state.data?.report); };
 
 document.addEventListener("keydown", (e) => {
+  // An open dialog closes itself first.
+  if (document.querySelector("dialog[open]")) return;
   if (e.key === "Escape") closeDrawer();
   if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
     e.preventDefault();
