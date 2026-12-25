@@ -12,6 +12,7 @@ test suite and by hand.
 | TCP discovery and port checks | yes | yes | yes |
 | ICMP ping (system `ping`) | yes; **degraded** where unprivileged ping is blocked (some containers) | yes | yes; **degraded** on non-English Windows (output parsing, COR-19) |
 | ARP / neighbour table (MAC addresses) | yes (`/proc/net/arp`, `arp -an`) | yes (`arp -an`) | yes (`arp -a`) |
+| Confirming that a silent device is still here | yes (rechecked by the kernel) | no: it can be listed for up to about 20 minutes after leaving | no: same |
 | mDNS, SSDP/UPnP, ONVIF, NetBIOS | yes | yes | yes (a firewall prompt may block replies) |
 | IPv6 discovery | no | no | no |
 | Wi-Fi name, signal, channel, security | **degraded**: needs NetworkManager (`nmcli`) | yes; the Wi-Fi name needs Location permission; no BSSID | **degraded**: English-only `netsh` parsing |

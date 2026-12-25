@@ -83,7 +83,7 @@ function renderDrawer(d) {
       <h3>Open services</h3>
       ${(d.open_ports || []).length
         ? `<ul class="ports">${d.open_ports.map((p) => `<li><span class="mono">${p.port}</span><span>${esc(p.service)}</span><span></span>${p.banner ? `<span class="banner-text" translate="no">${esc(p.banner)}</span>` : ""}</li>`).join("")}</ul>`
-        : `<p style="font-size:14px;color:var(--muted)">None of the common ports are open.</p>`}
+        : `<p style="font-size:14px;color:var(--muted)">${state.data.report.scope?.ports === false ? "Open ports weren't checked in this scan." : "None of the common ports are open."}</p>`}
       ${links.length ? `<div class="actions" style="margin-top:8px">${links.join("")}</div>` : ""}
     </div>
 

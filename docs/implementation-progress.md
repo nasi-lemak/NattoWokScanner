@@ -4,6 +4,25 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Accuracy: no claims beyond what was checked
+
+**Backlog:** B-036 · **Findings:** COR-08, COR-12, COR-13, COR-15 to COR-18, COR-24, COR-25, COR-27, COR-31, UX-27
+
+Changed:
+- Devices known only from the neighbour table are confirmed before they're listed (`neighbors::still_there`, Linux). It runs during the rest of the scan; a scan can take up to about 9 seconds when silent devices are left over.
+- The health score carries `score_gaps` (ports not checked, nobody answered, Wi-Fi unreadable) and `score_with_dismissed`. Both show in the dashboard, the command line and the Markdown report. The score isn't green when there are gaps.
+- Flaw warnings are named after the set of flaws, so dismissing one doesn't hide a later one. Earlier dismissals carry over to the flaws listed today. "Keep it updated" advice for a whole brand no longer lowers the score. Model names must match whole, and hostnames aren't used.
+- A port that misses a scan isn't announced as newly opened when it's back within 7 days, unless "Check again" confirmed it was closed.
+- An outage still open when monitoring stops ends at the last check, in the log and in the report for the provider.
+- Internet doctor: DNS is judged by the server in use, with failing servers named separately; when the router didn't answer either, it no longer says the router is reachable.
+- Speed test: attempts with no answer under load count as 2 seconds instead of being left out, which used to give grade A to the worst lines.
+- Another service on the Telnet or FTP port isn't called Telnet or FTP when it says what it is. The file-sharing warning needs a reasonably certain device type.
+- `ping` counts as available only if it works.
+
+Checked: 183 tests; clippy with and without default features; 1417 translation strings; two linked network namespaces with a device that answers only ARP: 50 seconds after it left, the system table still listed it and the scan didn't, while a silent device still there was kept (with and without the `ip` command); browser runs on desktop, phone and in all five languages; axe.
+
+Not done: macOS and Windows still list silent devices for a while after they leave. The speed test change was tested on its calculation, not on a real congested line.
+
 ## Shorter setup, checking fixes, live first scan
 
 **Backlog:** B-031, B-035, B-037 · **Findings:** UX-29 to UX-32

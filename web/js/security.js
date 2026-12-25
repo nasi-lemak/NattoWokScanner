@@ -82,7 +82,7 @@ function findingCard(f, devices, owner = null) {
       <span>${dev ? `<button type="button" class="linklike plain" data-device="${esc(dev.id)}" translate="no">${esc(name(dev))} · ${esc(dev.ip)}</button>` : ""}</span>
       ${f.ignored
         ? `<button class="btn small" data-unignore="${esc(f.id)}">Restore warning</button>`
-        : `<button class="btn small ghost" data-ignore="${esc(f.id)}" title="Hide this warning; it won't count against your score">This is fine, dismiss</button>`}
+        : `<button class="btn small ghost" data-ignore="${esc(f.id)}" title="Move this to Dismissed. You can bring it back any time.">I know about this, dismiss</button>`}
     </div>
   </div>`;
 }
@@ -118,6 +118,22 @@ function exposurePanel(report) {
     <table class="dns-table"><thead><tr><th>Device</th><th>Port</th><th>Opened by</th><th>Open</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+// What the score doesn't tell: things that weren't checked, and warnings
+// that were dismissed rather than fixed.
+function scoreCaveats(report) {
+  const out = [...(report.score_gaps || [])].map((g) => t(g));
+  if ((report.score_with_dismissed ?? 100) < report.health_score) {
+    out.push(t("It would be {n} if dismissed warnings counted.", { n: report.score_with_dismissed }));
+  }
+  return out;
+}
+
+// Green only when what the score is about was really checked.
+function scoreTone(report) {
+  const tone = report.health_score >= 85 ? "good" : report.health_score >= 60 ? "warn" : "bad";
+  return tone === "good" && (report.score_gaps || []).length ? "" : tone;
+}
+
 function renderSecurity(report) {
   const el = $("#tab-security-body");
   if (!report) {
@@ -129,7 +145,9 @@ function renderSecurity(report) {
   const active = all.filter((f) => !f.ignored).sort((a, b) => order[a.severity] - order[b.severity]);
   const ignored = all.filter((f) => f.ignored);
   const score = report.health_score;
-  const color = score >= 85 ? "var(--good)" : score >= 60 ? "var(--warn)" : "var(--bad)";
+  const tone = scoreTone(report);
+  const color = tone ? `var(--${tone})` : "var(--muted)";
+  const caveats = scoreCaveats(report);
   const first = active.filter((f) => f.severity === "high" || f.severity === "medium");
   const later = active.filter((f) => f.severity === "low" || f.severity === "info");
   const month = 30 * 86400000;
@@ -138,7 +156,9 @@ function renderSecurity(report) {
   const total = done + first.length + later.filter((f) => f.severity !== "info").length;
   const headline = first.length
     ? `${first.length} thing${first.length > 1 ? "s" : ""} to fix first`
-    : later.some((f) => f.severity !== "info") ? "Nothing urgent, a few things worth knowing" : "No problems found in the checks NattoWok runs";
+    : later.some((f) => f.severity !== "info") ? "Nothing urgent, a few things worth knowing"
+    : ignored.some((f) => f.severity !== "info") ? "Nothing left except what you dismissed"
+    : (report.score_gaps || []).length ? "No problems found, but not everything was checked" : "No problems found in the checks NattoWok runs";
   const progress = total && done
     ? `<div class="sec-progress"><div class="meter" role="img" aria-label="${done} of ${total} handled"><div style="width:${Math.round((100 * done) / total)}%"></div></div><span>${done} of ${total} handled in the last 30 days</span></div>`
     : "";
@@ -149,7 +169,8 @@ function renderSecurity(report) {
       <div class="ring" style="--p:${score};--c:${color}" role="img" aria-label="Health score ${score} out of 100"><span aria-hidden="true">${score}</span></div>
       <div>
         <h2 style="margin:0">${headline}</h2>
-        <p style="margin:4px 0 0;color:var(--muted)">Each warning says what it means and what to do. If something is on purpose, dismiss it and it won't count again.</p>
+        <p style="margin:4px 0 0;color:var(--muted)">Each warning says what it means and what to do. If something is on purpose, dismiss it: it's then listed as dismissed, not as fixed.</p>
+        ${caveats.length ? `<p class="hint score-caveats">${caveats.map(esc).join(" ")}</p>` : ""}
         ${asOfLine(report)}
         ${progress}
       </div>

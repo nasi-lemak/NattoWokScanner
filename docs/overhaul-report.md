@@ -10,8 +10,8 @@ five commits into `main` on 2026-12-10; everything after that (from
 
 ## Summary
 
-Phase 1 (correctness, security, persistence, jobs) is largely done: 45 of
-78 audit findings are fixed, 6 partly, 27 open, and every P1 security and
+Phase 1 (correctness, security, persistence, jobs) is largely done: 54 of
+78 audit findings are fixed, 9 partly, 15 open, and every P1 security and
 correctness finding is fixed. Phase 2 is under way: dashboard reliability,
 the Overview and Settings pages, onboarding, accessibility, undo, backup
 and deletion, demo mode and project docs are done; history, topology and
@@ -36,7 +36,7 @@ integrations, agents) are not started.
 | Dashboard | Reconnects after errors and restarts; keyboard-reachable controls; modal drawer; "They're all mine" confirms, trusts only what was shown, and can be undone; calibrated wording | f0eece3 |
 | Demo mode | `nattowok demo`: a scripted made-up network on documentation addresses through the real rules; temporary data; localhost only; real-network actions refused | 30cd3bb, 9fe097e |
 | Docs | audit, backlog, architecture, security model, platform capabilities, progress log, SECURITY.md, CONTRIBUTING.md | several |
-| Languages | All new text in Malay, Simplified Chinese, Indonesian and Tamil (1404 strings). Written by an AI; **not reviewed by native speakers** | several |
+| Languages | All new text in Malay, Simplified Chinese, Indonesian and Tamil (1417 strings). Written by an AI; **not reviewed by native speakers** | several |
 
 ## Security risks addressed
 
@@ -61,8 +61,8 @@ the phone connection is still plain HTTP inside the network (B-014).
 ## Test results
 
 - `scripts/check.sh` (formatting, translation build and engine check,
-  clippy with and without default features, all tests): passes; 173 Rust
-  tests, 1404 translation strings.
+  clippy with and without default features, all tests): passes; 183 Rust
+  tests, 1417 translation strings.
 - New tests cover: pairing and sessions, atomic files and locks, identity
   and merge undo, scan scope, finding memory, input cleaning, request
   smuggling, webhook address rules, job panic/stop, one-at-a-time guards,
@@ -126,12 +126,13 @@ GitHub Actions because of the credit cost. No workflow was added.
 
 ## Unfinished backlog
 
-Phase 2: hover-only chart values (B-033), the remaining wording review (B-036, UX-27), history and incidents (B-040),
+Phase 2: hover-only chart values (B-033), history and incidents (B-040),
 topology (B-041), packaging (B-042), localisation structure (B-043),
 optional HTTPS (B-014), baseline benchmarks (B-002).
 
 Phases 3 and 4: IPv6, a fingerprint database, integrations and agents:
 not started.
 
-Engine findings still open: COR-08, COR-12, COR-13, COR-15 to COR-22,
-COR-24 to COR-32 (see audit.md for each).
+Engine findings still open: COR-19, COR-21, COR-22, COR-26, COR-28 to
+COR-30, COR-32. Partly fixed: COR-08, COR-13, COR-14, COR-20, COR-24,
+COR-27 (see audit.md for each).

@@ -156,7 +156,9 @@ pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event])
     findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
     let score = report.health_score;
     let score_text = format!("{score}/100");
-    let score_text = if score >= 85 {
+    let score_text = if score >= 85 && !report.score_gaps.is_empty() {
+        score_text
+    } else if score >= 85 {
         paint.green(&score_text)
     } else if score >= 60 {
         paint.yellow(&score_text)
@@ -164,6 +166,13 @@ pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event])
         paint.red(&score_text)
     };
     println!("\n  {} {score_text}", paint.bold("Health score"));
+    for gap in &report.score_gaps {
+        println!("  {}", paint.dim(gap));
+    }
+    if report.score_with_dismissed < score {
+        let real = report.score_with_dismissed;
+        println!("  {}", paint.dim(&format!("It would be {real} if dismissed warnings counted.")));
+    }
     for f in findings {
         let sev = match f.severity {
             Severity::High => paint.red("HIGH  "),

@@ -259,10 +259,48 @@ pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
     ))
 }
 
-/// Whether `token` appears in `hay` and isn't the start of a longer model
-/// number ("AC15" isn't in "AC1500").
-fn has_model(hay: &str, token: &str) -> bool {
-    hay.match_indices(token).any(|(i, _)| !hay[i + token.len()..].starts_with(|c: char| c.is_ascii_digit()))
+/// Whether a model name (from [`norm`]) appears in `text` as a name of its
+/// own: "AC15" is in "Tenda AC-15 V2" and "TendaAC15", but not in "AC1500"
+/// or "MAC15".
+fn has_model(text: &str, token: &str) -> bool {
+    let mut hay = String::new();
+    // Where in `hay` a name can start.
+    let mut starts = Vec::new();
+    let mut before = None::<char>;
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            starts.push(
+                before.is_none_or(|b| !b.is_ascii_alphanumeric() || (b.is_ascii_lowercase() && c.is_ascii_uppercase())),
+            );
+            hay.push(c.to_ascii_uppercase());
+        }
+        before = Some(c);
+    }
+    hay.match_indices(token)
+        .any(|(i, _)| starts[i] && !hay[i + token.len()..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// Short stable code for a set of flaws, so that dismissing today's flaws
+/// doesn't hide one found later.
+fn set_code(flaws: &[&Flaw]) -> String {
+    let mut ids: Vec<&str> = flaws.iter().map(|f| f.cve.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let hash =
+        ids.join(",").bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{:08x}", hash as u32)
+}
+
+/// The id a flaw warning had before it named the set of flaws.
+pub fn old_id(id: &str) -> Option<String> {
+    let (kind, device) = id.split_once(':')?;
+    if kind.starts_with("flaw-brand-") {
+        Some(format!("flaw-brand:{device}"))
+    } else if kind.starts_with("flaw-") && kind != "flaw-brand" {
+        Some(format!("flaw:{device}"))
+    } else {
+        None
+    }
 }
 
 /// The flaws that apply to a device: (matched by model, the model name
@@ -285,13 +323,12 @@ pub fn matching<'a>(d: &Device, catalog: &'a Catalog) -> (Vec<(&'a Flaw, String)
         texts.extend(u.model.as_deref());
         texts.extend(u.friendly_name.as_deref());
     }
-    texts.extend(d.hostname.as_deref());
+    // Not the hostname: people choose those themselves.
     texts.extend(d.open_ports.iter().filter_map(|p| p.banner.as_deref()));
-    let hay = norm(&texts.join(" "));
     let mut by_model = Vec::new();
     let mut by_family = Vec::new();
     for f in catalog.flaws.iter().filter(|f| f.vendor == *brand) {
-        if let Some(m) = f.models.iter().find(|m| has_model(&hay, m)) {
+        if let Some(m) = f.models.iter().find(|m| texts.iter().any(|t| has_model(t, m))) {
             by_model.push((f, m.clone()));
         } else if d.kind == *kind
             && family.iter().any(|p| *p == "*" || f.product.to_lowercase().contains(&p.to_lowercase()))
@@ -336,10 +373,10 @@ pub fn findings_with(d: &Device, catalog: &Catalog) -> Vec<Finding> {
         let fix = if unsupported {
             "The maker no longer fixes this model. Replace it when you can. Until then, make sure remote management is off and its admin page isn't reachable from the internet."
         } else {
-            "Update its firmware to the latest version, from its app or admin page, and turn on automatic updates if it has them. NattoWok can't see which version it runs, so if it's already up to date you may be safe."
+            "Update its firmware to the latest version, from its app or admin page, and turn on automatic updates if it has them. NattoWok can't see which version it runs: if it's up to date, dismiss this, and you'll be told if another flaw is added."
         };
         return vec![Finding {
-            id: format!("flaw:{}", d.id),
+            id: format!("flaw-{}:{}", set_code(&flaws), d.id),
             severity: if unsupported { Severity::High } else { Severity::Medium },
             title: format!("{name} is a model attackers are targeting"),
             explanation: format!(
@@ -356,8 +393,9 @@ pub fn findings_with(d: &Device, catalog: &Catalog) -> Vec<Finding> {
     }
     if let Some(latest) = by_family.first() {
         return vec![Finding {
-            id: format!("flaw-brand:{}", d.id),
-            severity: Severity::Low,
+            id: format!("flaw-brand-{}:{}", set_code(&by_family), d.id),
+            // Advice, not a known problem: this model may not be affected.
+            severity: Severity::Info,
             title: format!("Keep {name} updated: attackers target {} {}", latest.vendor, latest.product),
             explanation: format!(
                 "The US cybersecurity agency (CISA) lists {} in {} {} that attackers have used, most recently added {}: {} ({}).",
@@ -481,7 +519,7 @@ mod tests {
         let c = from_kev(KEV).unwrap();
         let router = findings_with(&device("Routerboard.com", Some("hAP ax2"), DeviceKind::Router), &c);
         assert_eq!(router.len(), 1);
-        assert_eq!(router[0].severity, Severity::Low);
+        assert_eq!(router[0].severity, Severity::Info, "it may not be affected");
         assert!(router[0].title.contains("MikroTik RouterOS"));
         assert!(findings_with(&device("Routerboard.com", None, DeviceKind::Computer), &c).is_empty());
     }
@@ -531,5 +569,32 @@ mod tests {
         let junk = Catalog { version: "junk".into(), ..Default::default() };
         assert_eq!(choose(built_in.clone(), Some(junk)).version, "2026.11.20");
         assert_eq!(choose(built_in, None).version, "2026.11.20");
+    }
+
+    #[test]
+    fn model_names_match_whole_and_not_across_texts() {
+        for yes in ["AC9", "Tenda AC-9", "TendaAC9", "AC9 V3.0", "router (AC9)"] {
+            assert!(has_model(yes, "AC9"), "{yes}");
+        }
+        for no in ["AC95", "MAC9", "tenda-mac9f3", "A C 95", ""] {
+            assert!(!has_model(no, "AC9"), "{no}");
+        }
+        let c = from_kev(KEV).unwrap();
+        let mut d = device("Shenzhen Tenda Technology", Some("AC1206"), DeviceKind::Router);
+        d.hostname = Some("ac9".into());
+        assert!(findings_with(&d, &c).is_empty(), "people choose hostnames");
+    }
+
+    #[test]
+    fn a_new_flaw_is_a_new_warning() {
+        let mut c = from_kev(KEV).unwrap();
+        let d = device("Shenzhen Tenda Technology", Some("AC15"), DeviceKind::Router);
+        let before = findings_with(&d, &c)[0].id.clone();
+        assert_eq!(findings_with(&d, &c)[0].id, before, "stable");
+        assert_eq!(old_id(&before).unwrap(), format!("flaw:{}", d.id));
+        let mut another = c.flaws.iter().find(|f| f.cve == "CVE-2020-10987").unwrap().clone();
+        another.cve = "CVE-2026-1".into();
+        c.flaws.push(another);
+        assert_ne!(findings_with(&d, &c)[0].id, before);
     }
 }

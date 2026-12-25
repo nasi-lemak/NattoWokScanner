@@ -133,11 +133,17 @@ pub fn ping_available() -> bool {
     static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *AVAILABLE.get_or_init(|| {
         std::process::Command::new("ping")
-            .arg(if cfg!(windows) { "/?" } else { "-V" })
+            // Being installed isn't enough: some systems and containers
+            // don't let it send anything.
+            .args(if cfg!(windows) {
+                ["-n", "1", "-w", "1000", "127.0.0.1"]
+            } else {
+                ["-c", "1", "-W", "1000", "127.0.0.1"]
+            })
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-            .is_ok()
+            .is_ok_and(|s| s.success())
     })
 }
 

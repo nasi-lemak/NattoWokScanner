@@ -139,7 +139,7 @@ else is exposed to phones), then correctness of what the dashboard says.
 - **Acceptance:** a settings view (not hidden under the bell) and a first-run guide covering network, permissions, first scan, recognising devices, monitoring, notifications, privacy and phone pairing.
 
 ### B-036 Honest wording everywhere
-- **Priority:** P1 · **Status:** partly (UX-03 and UX-21 done; UX-27 remains) · **Evidence:** UX-03, UX-27, UX-21
+- **Priority:** P1 · **Status:** done · **Evidence:** UX-03, UX-27, UX-21
 - **Acceptance:** no "Looking good"/"nothing open" without the coverage behind it; privacy claims match what the app does.
 
 ### B-037 Shorter paths: fix, confirm, find

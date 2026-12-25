@@ -479,6 +479,12 @@ pub struct ScanReport {
     /// Network-wide findings (per-device ones live on each device too).
     pub findings: Vec<Finding>,
     pub health_score: u8,
+    /// What the score would be if dismissed warnings still counted.
+    #[serde(default = "full_score")]
+    pub score_with_dismissed: u8,
+    /// Things the score can't take into account because they weren't checked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub score_gaps: Vec<String>,
     /// Things that limited this scan, e.g. a missing `ping` command.
     #[serde(default)]
     pub notes: Vec<String>,
@@ -493,6 +499,10 @@ pub struct ScanReport {
     /// What this scan could and couldn't check.
     #[serde(default)]
     pub scope: ScanScope,
+}
+
+fn full_score() -> u8 {
+    100
 }
 
 /// What a scan covered, so a partial scan isn't mistaken for a full one:

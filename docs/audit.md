@@ -50,30 +50,30 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | COR-05 | P1 | ADB/TR-069 rules can't fire; deep-scan results cause false "Fixed" | **fixed**: 5555 and 7547 are in the quick scan, a test checks every rule's port is; ports only a deep scan checks stay until the next deep scan (tests `every_port_a_rule_checks_is_in_the_quick_scan`, `deep_scan_ports_stay_until_the_next_deep_scan`) |
 | COR-06 | P1 | Silent reset to defaults then overwrite; non-atomic writes | **fixed**: all data files go through `src/files.rs` (atomic, private, quarantine on corruption, errors surfaced) |
 | COR-07 | P2 | One missed scan means offline | **fixed**: offline after N missed scans (default 2, +2 for phones and private-address devices), degraded scans mark nobody offline, presence states (tests `one_missed_scan_is_not_offline`, `a_scan_that_misses_most_devices_marks_nobody_offline`, `devices_outside_the_scanned_range_are_not_offline`) |
-| COR-08 | P2 | Stale ARP entries count as online | open |
+| COR-08 | P2 | Stale ARP entries count as online | **partly**: on Linux a device known only from the table must be confirmed by the kernel during the scan; macOS and Windows don't say which entries are confirmed |
 | COR-09 | P2 | Lost updates between CLI, dashboard and scanner | **fixed** (see SEC-05) |
 | COR-10 | P2 | Corrupt inventory stops the dashboard; `watch` dies on save error | fixed: corrupt files are set aside and the dashboard starts with a notice; `watch` reports a save error and carries on |
 | COR-11 | P2 | Job panics leave "running"; no cancellation | fixed: every job ends through a guard, so a panic ends it as failed; a panic under a lock no longer poisons the dashboard (locks recover); scans, room checks, speed tests and the doctor can be stopped (`POST /api/jobs/{name}/stop`, Stop button); a stopped scan saves nothing |
-| COR-12 | P2 | Health score ignores coverage; dismissing raises it | open |
-| COR-13 | P2 | KEV matching without version evidence | open |
+| COR-12 | P2 | Health score ignores coverage; dismissing raises it | **fixed**: the score lists what wasn't checked (and isn't green then), and shows what it would be with dismissed warnings |
+| COR-13 | P2 | KEV matching without version evidence | **partly**: dismissing covers the flaws listed today, not later ones; brand-wide matches are advice without a penalty; firmware versions still can't be read (B-063) |
 | COR-14 | P2 | False merges and identity swaps | **partly**: names built from the address (`PC-192-168-1-23`) don't count, factory names with a model number (`Galaxy-A54-5G`) count little, and any merge can be undone; MAC-NAT repeaters still open |
-| COR-15 | P2 | "Opened port" flapping | open |
-| COR-16 | P2 | Outage left open when monitoring stops | open |
-| COR-17 | P2 | "DNS slow" when only a secondary server fails | open |
-| COR-18 | P2 | Bufferbloat grade defaults to A without samples | open |
+| COR-15 | P2 | "Opened port" flapping | **fixed**: a port seen open in the last 7 days isn't announced again |
+| COR-16 | P2 | Outage left open when monitoring stops | **fixed**: turning the log off closes an open outage; otherwise it counts up to the last check |
+| COR-17 | P2 | "DNS slow" when only a secondary server fails | **fixed**: judged by the first configured server that works; failing servers are reported separately |
+| COR-18 | P2 | Bufferbloat grade defaults to A without samples | **fixed**: no answer under load counts as the full 2-second wait |
 | COR-19 | P2 | Localized Windows breaks ping and Wi-Fi parsing | open (needs localized Windows fixtures) |
 | COR-20 | P2 | Heavy `/api/state` poll; no retention | **partly**: an unchanged poll is answered 304 with no body, and only `/api/jobs` is polled while something runs. The server still builds the whole answer for each full poll; no retention limit yet |
 | COR-21 | P2 | mDNS reflectors absorb other devices' names | open (suspected) |
 | COR-22 | P3 | CLI JSON purity and exit codes | open |
 | COR-23 | P3 | Ctrl+C ignored during scans in `watch`/`live` | fixed: both loops listen for Ctrl+C while scanning too; a stopped scan isn't saved |
-| COR-24 | P3 | Port-only findings severity | open |
-| COR-25 | P3 | Flaw model matching boundaries | open |
+| COR-24 | P3 | Port-only findings severity | **partly**: a service that names itself (SSH, HTTP, VNC) on the Telnet or FTP port isn't reported as Telnet or FTP; the file-sharing rule needs a device type at least 60% certain; no protocol handshakes yet |
+| COR-25 | P3 | Flaw model matching boundaries | **fixed**: whole names within one text; hostnames aren't used |
 | COR-26 | P3 | Outage/Doctor depend on three public resolvers; IPv6 DNS invisible | open |
-| COR-27 | P3 | Doctor wording when the router didn't answer | open |
+| COR-27 | P3 | Doctor wording when the router didn't answer | **partly**: the advice says when the router didn't answer either; router delay is still measured with TCP first |
 | COR-28 | P3 | Upload overestimate | open (suspected) |
 | COR-29 | P3 | Cost of large ranges (one `ping` process per address) | open |
 | COR-30 | P3 | IPv4-only; interface choice | open |
-| COR-31 | P3 | `ping_available` false positive | open |
+| COR-31 | P3 | `ping_available` false positive | **fixed**: a test ping to this computer decides |
 | COR-32 | P3 | Uncalibrated confidence percentages | open |
 
 ## UX, accessibility, i18n, docs, packaging
@@ -106,7 +106,7 @@ Status: **fixed** (changed and covered by a test or a browser check),
 | UX-24 | P3 | Speed results from another network | **fixed**: speed results and the last diagnosis are shown only on the network they came from (results from before networks were recorded show everywhere) |
 | UX-25 | P3 | Room-check result kept indefinitely | **fixed**: one check per network, kept 3 days by default (none to 30 days), delete button and `--forget` |
 | UX-26 | P3 | Smaller packaging gaps | open |
-| UX-27 | P3 | Misleading microcopy | open |
+| UX-27 | P3 | Misleading microcopy | **fixed**: dismissing isn't described as improving the score; "Open ports weren't checked" when they weren't; "in the last scan" on new devices |
 | UX-28 | P3 | Accessibility polish | **fixed**: the tab is in the address (`#devices`), so Back, Forward and bookmarks work; search announces how many devices match; device rows hold only phrasing content and are named by the device name, with the rest as their description |
 | UX-29 | P2 | No way to confirm a fix without a whole scan | **fixed**: "Check again" on each warning; an open port is checked on its own |
 | UX-30 | P2 | Getting started: wrong step count, long text, steps that only open Settings; pushes network status off the first screen | **fixed**: four counted steps, done in place, shown after the status |

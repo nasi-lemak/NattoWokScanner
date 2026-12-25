@@ -184,7 +184,6 @@ pub async fn run_showing(opts: &ScanOptions, progress: Progress, on_found: OnFou
     }
     let in_range: HashSet<Ipv4Addr> = targets.iter().copied().collect();
     let mut ips: HashSet<Ipv4Addr> = latency.keys().copied().collect();
-    ips.extend(arp.keys().filter(|ip| in_range.contains(ip)));
     ips.extend(mdns_hosts.keys().filter(|ip| in_range.contains(ip)));
     ips.extend(ssdp_hosts.keys().filter(|ip| in_range.contains(ip)));
     ips.extend(onvif_hosts.keys().filter(|ip| in_range.contains(ip)));
@@ -194,11 +193,17 @@ pub async fn run_showing(opts: &ScanOptions, progress: Progress, on_found: OnFou
     if in_range.contains(&info.ip) {
         ips.insert(info.ip);
     }
+    // Devices only the neighbour table knows may have left already. That's
+    // looked into while the rest of the scan goes on.
+    let silent: HashSet<Ipv4Addr> =
+        arp.keys().filter(|ip| in_range.contains(ip) && !ips.contains(ip)).copied().collect();
+    let confirming = tokio::spawn(neighbors::still_there(silent.iter().copied().collect()));
+    ips.extend(&silent);
     let mut ips: Vec<Ipv4Addr> = ips.into_iter().collect();
     ips.sort();
     let others: Vec<Ipv4Addr> = ips.iter().copied().filter(|ip| *ip != info.ip).collect();
     let vendor_of = |ip: &Ipv4Addr| arp.get(ip).and_then(|mac| oui::vendor(mac));
-    for ip in &ips {
+    for ip in ips.iter().filter(|ip| !silent.contains(ip)) {
         on_found(seen(*ip, None, vendor_of(ip)));
     }
 
@@ -238,7 +243,7 @@ pub async fn run_showing(opts: &ScanOptions, progress: Progress, on_found: OnFou
         mdns::resolve_names(&others, Duration::from_millis(1500)),
     );
 
-    for ip in &ips {
+    for ip in ips.iter().filter(|ip| !silent.contains(ip)) {
         let announced = || mdns_hosts.get(ip).and_then(|h| h.hostnames.iter().next().cloned());
         let name = mdns_names
             .get(ip)
@@ -275,6 +280,14 @@ pub async fn run_showing(opts: &ScanOptions, progress: Progress, on_found: OnFou
 
     // Phase 5: UPnP descriptions, then identification.
     progress("Identifying devices", 0.88);
+    let there = confirming.await.unwrap_or_else(|_| silent.clone());
+    ips.retain(|ip| {
+        !silent.contains(ip)
+            || there.contains(ip)
+            || mdns_names.contains_key(ip)
+            || nb.contains_key(ip)
+            || ports.get(ip).is_some_and(|open| !open.is_empty())
+    });
     let descriptions = probe::futures_join_all(
         ssdp_hosts
             .iter()
@@ -378,6 +391,8 @@ pub async fn run_showing(opts: &ScanOptions, progress: Progress, on_found: OnFou
         devices,
         findings: Vec::new(),
         health_score: 100,
+        score_with_dismissed: 100,
+        score_gaps: Vec::new(),
         notes,
         exposure,
         wifi,

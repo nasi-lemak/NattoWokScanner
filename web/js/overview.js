@@ -228,7 +228,7 @@ function renderOverview(d) {
       ${tile("net", "Network", net, 'data-goto-tab="devices"')}
       ${tile("internet", "Internet", internet, 'data-goto-tab="doctor"')}
       ${tile("connected", "Devices online", { ...conn, tone: "" }, 'data-goto-filter="online"')}
-      ${tile("score", "Health score", { tone: report ? (report.health_score >= 85 ? "good" : report.health_score >= 60 ? "warn" : "bad") : "", value: report ? `${report.health_score}/100` : "–", sub: report ? t("From the scan {t_ago}", { t_ago: ago(report.finished_at) }) : "" }, 'data-goto-tab="security"')}
+      ${tile("score", "Health score", { tone: report ? scoreTone(report) : "", value: report ? `${report.health_score}/100` : "–", sub: report ? (report.score_gaps || []).length ? t(report.score_gaps[0]) : t("From the scan {t_ago}", { t_ago: ago(report.finished_at) }) : "" }, 'data-goto-tab="security"')}
     </div>` : foundList(d)}
     ${renderGuide(d)}
     <div class="ov-cols">

@@ -84,7 +84,12 @@ pub fn to_markdown(report: &ScanReport) -> String {
         md(&n.scan_range),
         report.finished_at.format("%Y-%m-%d %H:%M UTC")
     );
-    let _ = writeln!(out, "- **Health score:** {}/100", report.health_score);
+    let mut caveats = report.score_gaps.clone();
+    if report.score_with_dismissed < report.health_score {
+        caveats.push(format!("It would be {} if dismissed warnings counted.", report.score_with_dismissed));
+    }
+    let caveats = if caveats.is_empty() { String::new() } else { format!(" ({})", caveats.join(" ")) };
+    let _ = writeln!(out, "- **Health score:** {}/100{caveats}", report.health_score);
     let _ =
         writeln!(out, "- **This computer:** {} on {}", n.ip, md(n.interface_label.as_deref().unwrap_or(&n.interface)));
     if let Some(gw) = n.gateway {
@@ -350,6 +355,8 @@ mod tests {
             devices: vec![d, private],
             findings: vec![],
             health_score: 100,
+            score_with_dismissed: 100,
+            score_gaps: Vec::new(),
             notes: vec![],
             exposure: None,
             wifi: None,

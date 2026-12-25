@@ -198,7 +198,12 @@ pub(super) async fn ignore_finding(State(state): State<Shared>, Path(id): Path<S
 
 pub(super) async fn unignore_finding(State(state): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
     let mut cur = current(&state);
-    cur.update(&state.workspace, |inv| inv.ignored_findings.remove(&id))?;
+    cur.update(&state.workspace, |inv| {
+        inv.ignored_findings.remove(&id);
+        if let Some(old) = crate::flaws::old_id(&id) {
+            inv.ignored_findings.remove(&old);
+        }
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -317,6 +317,8 @@ pub fn report(step: usize) -> ScanReport {
         devices,
         findings: Vec::new(),
         health_score: 100,
+        score_with_dismissed: 100,
+        score_gaps: Vec::new(),
         notes: vec![NOTE.into()],
         exposure: Some(RouterExposure {
             external_ip: Some("203.0.113.45".into()),

@@ -1,7 +1,9 @@
 //! Plain-language security advice. Each finding says what it means and what
 //! to do, and has a stable id so people can dismiss it.
 
-use crate::model::{Device, DeviceKind, Finding, FixTopic, NetworkInfo, PortMapping, RouterExposure, Severity};
+use crate::model::{
+    Device, DeviceKind, Finding, FixTopic, NetworkInfo, PortMapping, RouterExposure, ScanReport, Severity,
+};
 use crate::wifi::{SecurityRisk, WifiInfo};
 
 fn finding(
@@ -31,11 +33,22 @@ pub fn port_of(finding_id: &str) -> Option<(u16, &str)> {
     Some((port.parse().ok()?, device))
 }
 
+/// How sure (in percent) NattoWok must be of a device's type before a warning
+/// relies on it.
+const SURE_OF_KIND: u8 = 60;
+
 pub fn device_findings(d: &Device) -> Vec<Finding> {
     let mut out = Vec::new();
     let name = d.display_name().to_string();
+    // Something else can listen where Telnet or FTP usually does. When it said
+    // so itself, it isn't what the port number suggests.
+    let something_else = |port: u16| {
+        d.open_ports.iter().find(|p| p.port == port).and_then(|p| p.banner.as_deref()).is_some_and(|b| {
+            matches!(port, 21 | 23) && ["SSH-", "HTTP/", "RFB ", "<!DOCTYPE", "<html"].iter().any(|s| b.starts_with(s))
+        })
+    };
     let mut add = |port: u16, severity: Severity, what: &str, explanation: &str, fix: &str| {
-        if d.has_port(port) {
+        if d.has_port(port) && !something_else(port) {
             out.push(finding(
                 format!("port-{port}:{}", d.id),
                 severity,
@@ -130,7 +143,13 @@ pub fn device_findings(d: &Device) -> Vec<Finding> {
         f.topic = Some(FixTopic::Firmware);
     }
 
-    if d.has_port(445) && !matches!(d.kind, DeviceKind::Computer | DeviceKind::Nas | DeviceKind::Server) {
+    // Only when it's fairly sure what the device is: an unidentified one may
+    // well be a computer.
+    let sure = d.confidence >= SURE_OF_KIND;
+    if d.has_port(445)
+        && sure
+        && !matches!(d.kind, DeviceKind::Computer | DeviceKind::Nas | DeviceKind::Server | DeviceKind::Unknown)
+    {
         out.push(finding(
             format!("port-445:{}", d.id),
             if d.kind == DeviceKind::Router { Severity::Medium } else { Severity::Low },
@@ -380,8 +399,30 @@ pub fn exposure_findings(exp: &RouterExposure, devices: &[Device]) -> Vec<Findin
 
 /// 100 minus penalties for the findings people haven't dismissed.
 pub fn health_score<'a>(findings: impl Iterator<Item = &'a Finding>) -> u8 {
-    let penalty: u32 = findings.filter(|f| !f.ignored).map(|f| f.severity.penalty()).sum();
+    score_of(findings.filter(|f| !f.ignored))
+}
+
+fn score_of<'a>(findings: impl Iterator<Item = &'a Finding>) -> u8 {
+    let penalty: u32 = findings.map(|f| f.severity.penalty()).sum();
     100u32.saturating_sub(penalty) as u8
+}
+
+/// Fills in the score, and what it leaves out: dismissed warnings, and
+/// things this scan didn't check (which look just like having no problems).
+pub fn rate(report: &mut ScanReport) {
+    report.health_score = health_score(report.all_findings());
+    report.score_with_dismissed = score_of(report.all_findings());
+    let mut gaps = Vec::new();
+    if !report.scope.ports {
+        gaps.push("Open ports weren't checked in this scan.");
+    }
+    if !report.devices.iter().any(|d| d.online && !d.is_self) {
+        gaps.push("No other devices answered, so there was little to check.");
+    }
+    if report.network.wireless && report.wifi.is_none() {
+        gaps.push("The Wi-Fi's security couldn't be read.");
+    }
+    report.score_gaps = gaps.into_iter().map(String::from).collect();
 }
 
 #[cfg(test)]
@@ -427,9 +468,15 @@ mod tests {
         let mut d = dev(9, "00:11:22:33:44:55");
         d.kind = DeviceKind::Computer;
         d.open_ports.push(port(445));
+        d.confidence = 90;
         assert!(device_findings(&d).is_empty());
         d.kind = DeviceKind::Tv;
         assert_eq!(device_findings(&d).len(), 1);
+        d.confidence = 45;
+        assert!(device_findings(&d).is_empty(), "a guess isn't enough");
+        d.confidence = 90;
+        d.kind = DeviceKind::Unknown;
+        assert!(device_findings(&d).is_empty(), "it may be a computer");
     }
 
     #[test]
@@ -540,5 +587,14 @@ mod tests {
         assert_eq!(health_score([f.clone()].iter()), 80);
         f.ignored = true;
         assert_eq!(health_score([f].iter()), 100);
+    }
+
+    #[test]
+    fn the_port_number_alone_isnt_telnet() {
+        let mut d = dev(9, "00:11:22:33:44:55");
+        d.open_ports.push(OpenPort { banner: Some("SSH-2.0-OpenSSH_9.6".into()), ..port(23) });
+        assert!(device_findings(&d).is_empty(), "it says it's SSH");
+        d.open_ports[0].banner = Some("BusyBox login:".into());
+        assert_eq!(device_findings(&d)[0].severity, Severity::High);
     }
 }

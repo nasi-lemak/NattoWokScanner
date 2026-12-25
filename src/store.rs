@@ -133,6 +133,10 @@ pub struct KnownDevice {
     /// The type the person says it is, overriding detection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind_override: Option<DeviceKind>,
+    /// When each port was last seen open, so one that misses a scan now and
+    /// then isn't announced as newly opened each time.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ports_seen: BTreeMap<u16, DateTime<Utc>>,
     /// The device as it looked when last seen.
     pub snapshot: Device,
 }
@@ -226,6 +230,8 @@ pub const OTHER_NETWORK_NOTE: &str =
 
 /// An issue not seen for this long is announced again if it comes back.
 const FINDING_MEMORY_DAYS: i64 = 30;
+/// A port not seen open for this long is announced again if it opens.
+const PORT_MEMORY_DAYS: i64 = 7;
 
 /// Whether this scan actually checked what a finding is about, so its
 /// absence means it's gone rather than unchecked.
@@ -662,6 +668,7 @@ impl Inventory {
                             ip_history: vec![(d.ip, at)],
                             sessions: vec![Session { from: at, to: at }],
                             kind_override: None,
+                            ports_seen: d.open_ports.iter().map(|p| (p.port, at)).collect(),
                             snapshot: d.clone(),
                         },
                     );
@@ -689,14 +696,21 @@ impl Inventory {
                     }
                     // A device with no open ports last time may simply not have
                     // been port-scanned, so only compare against a real baseline.
-                    if !known.snapshot.open_ports.is_empty() {
-                        let before: BTreeSet<u16> = known.snapshot.open_ports.iter().map(|p| p.port).collect();
-                        for p in d.open_ports.iter().filter(|p| !before.contains(&p.port)) {
+                    let previous = known.last_seen;
+                    for p in &known.snapshot.open_ports {
+                        known.ports_seen.entry(p.port).or_insert(previous);
+                    }
+                    known.ports_seen.retain(|_, seen| at - *seen <= chrono::Duration::days(PORT_MEMORY_DAYS));
+                    if !known.snapshot.open_ports.is_empty() || !known.ports_seen.is_empty() {
+                        for p in d.open_ports.iter().filter(|p| !known.ports_seen.contains_key(&p.port)) {
                             changes.push((
                                 EventKind::NewOpenPort,
                                 format!("{label} opened port {} ({})", p.port, p.service),
                             ));
                         }
+                    }
+                    if scope.ports {
+                        known.ports_seen.extend(d.open_ports.iter().map(|p| (p.port, at)));
                     }
                     known.last_seen = at;
                     known.times_seen += 1;
@@ -812,6 +826,13 @@ impl Inventory {
         let previously_seen: BTreeSet<String> =
             self.known_findings.iter().filter(|(_, seen)| **seen >= forget_before).map(|(id, _)| id.clone()).collect();
         let now_seen: BTreeSet<String> = report.all_findings().map(|f| f.id.clone()).collect();
+        // Warnings about known flaws change id when the list of flaws does.
+        // The device then has other flaws, not one fixed.
+        let flawed: BTreeSet<Option<String>> = report
+            .all_findings()
+            .filter(|f| crate::flaws::old_id(&f.id).is_some())
+            .map(|f| f.device_id.clone())
+            .collect();
         let here: BTreeSet<&str> = report.devices.iter().map(|d| d.id.as_str()).collect();
         let fixed: Vec<(String, Option<String>)> = self
             .last_report
@@ -821,6 +842,7 @@ impl Inventory {
                 !f.ignored
                     && f.severity >= crate::model::Severity::Low
                     && !now_seen.contains(&f.id)
+                    && !(f.id.starts_with("flaw") && flawed.contains(&f.device_id))
                     && finding_checked(&f.id, report, &here, f.device_id.as_deref())
             })
             .map(|f| (f.title.clone(), f.device_id.clone()))
@@ -830,11 +852,24 @@ impl Inventory {
         }
         let prune_before = at - chrono::Duration::days(FINDING_MEMORY_DAYS * 3);
         self.known_findings.retain(|_, seen| *seen >= prune_before);
+        // A flaw warning dismissed before its id named the flaws stays
+        // dismissed for the ones listed now, but not for later ones.
+        let renamed: Vec<(String, String)> = report
+            .all_findings()
+            .filter_map(|f| Some((crate::flaws::old_id(&f.id)?, f.id.clone())))
+            .filter(|(old, _)| self.ignored_findings.contains(old))
+            .collect();
+        for (old, new) in renamed {
+            self.ignored_findings.remove(&old);
+            self.ignored_findings.insert(new);
+        }
         self.mark_ignored(report);
         report.router_guide = report.devices.iter().find(|d| d.is_gateway).map(crate::routers::guide);
         let new_serious: Vec<(String, Option<String>)> = report
             .all_findings()
             .filter(|f| !f.ignored && f.severity >= crate::model::Severity::Medium && !previously_seen.contains(&f.id))
+            // From before their ids named the flaws.
+            .filter(|f| crate::flaws::old_id(&f.id).is_none_or(|old| !previously_seen.contains(&old)))
             .map(|f| (f.title.clone(), f.device_id.clone()))
             .collect();
         if !first_scan {
@@ -862,9 +897,10 @@ impl Inventory {
 
     pub fn mark_ignored(&self, report: &mut ScanReport) {
         for f in report.findings.iter_mut().chain(report.devices.iter_mut().flat_map(|d| d.findings.iter_mut())) {
-            f.ignored = self.ignored_findings.contains(&f.id);
+            f.ignored = self.ignored_findings.contains(&f.id)
+                || crate::flaws::old_id(&f.id).is_some_and(|old| self.ignored_findings.contains(&old));
         }
-        report.health_score = security::health_score(report.all_findings());
+        security::rate(report);
     }
 
     /// The last report with current labels, plus known devices that are offline.
@@ -1002,6 +1038,8 @@ impl Inventory {
     pub fn port_closed(&mut self, id: &str, port: u16, at: DateTime<Utc>) {
         if let Some(k) = self.devices.get_mut(id) {
             k.snapshot.open_ports.retain(|p| p.port != port);
+            // Known to be closed: opening it again is news.
+            k.ports_seen.remove(&port);
         }
         let Some(mut d) = self.last_report.as_ref().and_then(|r| r.devices.iter().find(|d| d.id == id)).cloned() else {
             return;
@@ -1255,6 +1293,7 @@ impl Inventory {
                 ip_history: current.ip_history.iter().filter(|(_, at)| since(at)).cloned().collect(),
                 sessions: current.sessions.iter().filter(|s| since(&s.from)).cloned().collect(),
                 kind_override: None,
+                ports_seen: current.ports_seen.clone(),
                 snapshot: current.snapshot.clone(),
             },
         };
@@ -1421,6 +1460,8 @@ mod tests {
             devices,
             findings: vec![],
             health_score: 100,
+            score_with_dismissed: 100,
+            score_gaps: Vec::new(),
             notes: vec![],
             exposure: None,
             wifi: None,
@@ -1951,5 +1992,61 @@ mod tests {
         assert_eq!(loaded.devices.len(), 1);
         assert!(loaded.last_report.is_some());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_port_that_misses_a_scan_isnt_news_when_it_returns() {
+        let mut inv = Inventory::default();
+        let tv = |ports: &[u16]| {
+            let mut d = dev(9, "00:00:00:00:00:09");
+            d.open_ports = ports.iter().map(|&port| OpenPort { port, service: "x".into(), banner: None }).collect();
+            vec![d]
+        };
+        let opened = |events: &[Event]| events.iter().filter(|e| e.kind == EventKind::NewOpenPort).count();
+        inv.apply_scan(&mut report(tv(&[80, 8009]), 0));
+        assert_eq!(opened(&inv.apply_scan(&mut report(tv(&[80]), 1))), 0);
+        assert_eq!(opened(&inv.apply_scan(&mut report(tv(&[80, 8009]), 2))), 0, "it was open two scans ago");
+        assert_eq!(opened(&inv.apply_scan(&mut report(tv(&[]), 3))), 0);
+        assert_eq!(opened(&inv.apply_scan(&mut report(tv(&[80, 22]), 4))), 1, "SSH really is new");
+        // Closed on purpose and confirmed with "Check again": reopening is news.
+        inv.port_closed("00:00:00:00:00:09", 22, Utc::now());
+        assert_eq!(opened(&inv.apply_scan(&mut report(tv(&[80, 22]), 5))), 1);
+    }
+
+    #[test]
+    fn dismissed_flaws_stay_dismissed_until_the_list_changes() {
+        let mut inv = Inventory::default();
+        let mut router = dev(1, "00:00:00:00:00:01");
+        router.vendor = Some("TP-LINK".into());
+        router.model = Some("Archer AX21".into());
+        router.kind = DeviceKind::Router;
+        inv.apply_scan(&mut report(vec![router.clone()], 0));
+        let id = inv.last_report.as_ref().unwrap().devices[0].findings[0].id.clone();
+        assert!(id.starts_with("flaw-"), "{id}");
+        // Dismissed by a version whose ids didn't name the flaws.
+        inv.ignored_findings.insert(crate::flaws::old_id(&id).unwrap());
+        assert!(inv.current_view().unwrap().devices[0].findings[0].ignored);
+        let events = inv.apply_scan(&mut report(vec![router], 1));
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(inv.ignored_findings, BTreeSet::from([id]), "tied to today's flaws");
+    }
+
+    #[test]
+    fn the_score_says_what_it_leaves_out() {
+        let mut inv = Inventory::default();
+        let mut cam = dev(9, "00:00:00:00:00:09");
+        cam.open_ports.push(OpenPort { port: 23, service: "telnet".into(), banner: None });
+        let mut r = report(vec![cam], 0);
+        inv.apply_scan(&mut r);
+        assert_eq!((r.score_with_dismissed, r.score_gaps.len()), (r.health_score, 0));
+        inv.ignored_findings.insert("port-23:00:00:00:00:00:09".into());
+        let view = inv.current_view().unwrap();
+        assert_eq!(view.health_score, 100);
+        assert!(view.score_with_dismissed < 100, "dismissing isn't fixing");
+        // Nothing found because nothing was checked.
+        let mut r = report(vec![], 1);
+        r.scope.ports = false;
+        inv.apply_scan(&mut r);
+        assert_eq!(r.score_gaps.len(), 2, "{:?}", r.score_gaps);
     }
 }

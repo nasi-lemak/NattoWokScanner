@@ -219,10 +219,20 @@ async fn upload_stream(
     Ok(())
 }
 
+/// How long to wait for an answer when measuring delay.
+const RTT_LIMIT: Duration = Duration::from_secs(2);
+
+/// Delay while the line is busy. An attempt that got no answer in time counts
+/// as the full wait: leaving it out would hide exactly the worst delays.
+fn loaded_delay(attempts: &[Option<f64>]) -> Option<f64> {
+    let waits = attempts.iter().map(|a| a.unwrap_or(RTT_LIMIT.as_secs_f64() * 1000.0)).collect::<Vec<_>>();
+    (!waits.is_empty()).then(|| median(waits))
+}
+
 /// Round-trip time of a TCP handshake: a clean latency sample that queues
 /// behind any traffic already filling the line.
 async fn rtt(addr: SocketAddr) -> Option<f64> {
-    let (state, d) = probe::tcp_probe(addr, Duration::from_secs(2)).await;
+    let (state, d) = probe::tcp_probe(addr, RTT_LIMIT).await;
     (state != TcpState::Silent).then_some(d.as_secs_f64() * 1000.0)
 }
 
@@ -279,10 +289,8 @@ async fn run_phase(
         if mark.is_none() && start.elapsed() >= warmup {
             mark = Some((Instant::now(), bytes.load(Ordering::Relaxed)));
         }
-        if start.elapsed() >= warmup
-            && let Some(ms) = rtt(addr).await
-        {
-            samples.push(ms);
+        if start.elapsed() >= warmup {
+            samples.push(rtt(addr).await);
         }
         let frac = (start.elapsed().as_secs_f32() / duration.as_secs_f32()).min(1.0);
         progress(label, p_from + (p_to - p_from) * frac);
@@ -312,7 +320,10 @@ async fn run_phase(
     if total == 0 {
         return Err(first_error.unwrap_or_else(|| anyhow::anyhow!("no data got through")));
     }
-    Ok(Phase { mbps, loaded_ms: median(samples), bytes: total, colo })
+    let Some(loaded_ms) = loaded_delay(&samples) else {
+        return Err(first_error.unwrap_or_else(|| anyhow::anyhow!("the connection stopped before the test finished")));
+    };
+    Ok(Phase { mbps, loaded_ms, bytes: total, colo })
 }
 
 fn round1(x: f64) -> f64 {
@@ -426,5 +437,14 @@ mod tests {
 
         let (_, _, advice) = judge(80.0, 1.5, 10.0, 15.0);
         assert!(advice.unwrap().contains("Upload is low"));
+    }
+
+    #[test]
+    fn no_answer_under_load_is_the_worst_grade_not_the_best() {
+        let grade = |attempts: &[Option<f64>]| judge(100.0, 10.0, 15.0, loaded_delay(attempts).unwrap()).0;
+        assert_eq!(grade(&[None, None, None]), Grade::F);
+        assert_eq!(grade(&[Some(20.0), None, None]), Grade::F);
+        assert_eq!(grade(&[Some(20.0), Some(22.0), None]), Grade::A, "one lost packet isn't delay");
+        assert_eq!(loaded_delay(&[]), None, "nothing measured, nothing to grade");
     }
 }

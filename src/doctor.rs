@@ -370,6 +370,8 @@ pub async fn run(interface: Option<&str>, progress: Progress) -> Result<Diagnosi
             ic.advice = Some(if portal == Some(true) {
                 "This network wants you to sign in first. Open a browser and visit any website to get the sign-in page."
                     .into()
+            } else if router_avg.is_none() {
+                "The router didn't answer either, so the problem could be the router or your provider. Restart the modem and router (unplug both for 30 seconds), and check your provider's outage page.".into()
             } else {
                 "Your router is reachable but the internet isn't. Restart the modem and router (unplug both for 30 seconds), and check your provider's outage page.".into()
             });
@@ -405,17 +407,25 @@ pub async fn run(interface: Option<&str>, progress: Progress) -> Result<Diagnosi
         });
     }
 
-    // DNS verdict.
+    checks.push(dns_check(&dns_results));
+
+    let mut diagnosis = conclude(checks, dns_results, Some(info));
+    diagnosis.wifi = wifi_info;
+    Ok(diagnosis)
+}
+
+/// Judges name look-ups by the server that's really used, not by backups.
+fn dns_check(dns_results: &[DnsResult]) -> Check {
     let configured: Vec<&DnsResult> = dns_results.iter().filter(|d| d.configured).collect();
     let fastest = dns_results
         .iter()
         .filter(|d| d.failures < d.queries / 2 + 1)
         .filter_map(|d| d.median_ms.map(|m| (d, m)))
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-    let current = configured
-        .iter()
-        .filter_map(|d| d.median_ms.map(|m| (*d, m)))
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    // Computers ask their first server and move on when it doesn't answer, so
+    // the first one that works is the one in use.
+    let works = |d: &DnsResult| d.median_ms.is_some() && d.failures < d.queries / 2 + 1;
+    let current = configured.iter().find(|d| works(d)).and_then(|d| d.median_ms.map(|m| (*d, m)));
     let mut dc = Check {
         id: "dns".into(),
         layer: "DNS".into(),
@@ -440,13 +450,35 @@ pub async fn run(interface: Option<&str>, progress: Progress) -> Result<Diagnosi
             });
         }
         Some((cur, ms)) => {
-            let failures: u32 = configured.iter().map(|d| d.failures).sum();
             dc.detail = format!("{} answers in about {ms} ms.", cur.label);
-            if ms > 150.0 || failures > 1 {
+            if ms > 150.0 {
                 dc.status = Status::Warn;
                 dc.detail.push_str(" That's slow, so every new website takes longer to start loading.");
+            } else if cur.failures > 1 {
+                dc.status = Status::Warn;
+                dc.detail
+                    .push_str(" But some look-ups got no answer, so websites may be slow to open or fail at first.");
             }
-            if let Some((f, fms)) = fastest.filter(|(f, fms)| !f.configured && ms - fms >= 20.0 && *fms < ms * 0.7) {
+            let position = configured.iter().position(|d| d.server == cur.server).unwrap_or(0);
+            if position > 0 {
+                dc.status = Status::Warn;
+                dc.detail.push_str(&format!(
+                    " But {} is asked first and doesn't answer, so look-ups can stall for a few seconds.",
+                    configured[0].server
+                ));
+                dc.advice = Some(format!(
+                    "Remove {} from the DNS settings of this computer or the router.",
+                    configured[0].server
+                ));
+            } else if let Some(spare) = configured.iter().find(|d| !works(d)) {
+                dc.detail.push_str(&format!(
+                    " The backup server {} doesn't answer, which only matters if this one stops.",
+                    spare.server
+                ));
+            }
+            if dc.advice.is_none()
+                && let Some((f, fms)) = fastest.filter(|(f, fms)| !f.configured && ms - fms >= 20.0 && *fms < ms * 0.7)
+            {
                 dc.advice = Some(format!(
                     "{} ({}) answered in {fms} ms, about {} ms faster. You can switch to it in your router's or computer's DNS settings.",
                     f.label,
@@ -456,11 +488,7 @@ pub async fn run(interface: Option<&str>, progress: Progress) -> Result<Diagnosi
             }
         }
     }
-    checks.push(dc);
-
-    let mut diagnosis = conclude(checks, dns_results, Some(info));
-    diagnosis.wifi = wifi_info;
-    Ok(diagnosis)
+    dc
 }
 
 /// Judges the Wi-Fi link. Crowding and a so-so signal only count as the
@@ -686,5 +714,27 @@ mod tests {
         assert_eq!(d.summary, "fix router");
         let d = conclude(vec![check("local", Status::Pass), check("router", Status::Skip)], vec![], None);
         assert_eq!(d.headline, "No connection problems found");
+    }
+
+    #[test]
+    fn dns_is_judged_by_the_server_in_use() {
+        let server = |ip: &str, median_ms: Option<f64>, failures: u32| DnsResult {
+            server: ip.parse().unwrap(),
+            label: "Your current DNS".into(),
+            configured: true,
+            median_ms,
+            failures,
+            queries: 5,
+        };
+        let c = dns_check(&[server("192.0.2.1", Some(8.0), 0), server("2001:db8::1", None, 5)]);
+        assert_eq!(c.status, Status::Pass, "{}", c.detail);
+        assert!(!c.detail.contains("slow") && c.detail.contains("backup server 2001:db8::1"), "{}", c.detail);
+        let c = dns_check(&[server("192.0.2.1", None, 5), server("192.0.2.2", Some(8.0), 0)]);
+        assert_eq!(c.status, Status::Warn);
+        assert!(c.detail.contains("192.0.2.1 is asked first"), "{}", c.detail);
+        let c = dns_check(&[server("192.0.2.1", Some(300.0), 0)]);
+        assert!(c.detail.contains("That's slow"), "{}", c.detail);
+        let c = dns_check(&[server("192.0.2.1", None, 5)]);
+        assert_eq!(c.status, Status::Fail);
     }
 }

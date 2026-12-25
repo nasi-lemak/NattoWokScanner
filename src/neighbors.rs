@@ -4,8 +4,9 @@
 //! for it, so after probing, this table reveals devices that ignore pings and
 //! drop every TCP packet but still have to answer ARP to be on the network.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
+use std::time::Duration;
 
 use crate::oui;
 
@@ -23,6 +24,73 @@ pub async fn read_table() -> HashMap<Ipv4Addr, String> {
         }
         Err(_) => HashMap::new(),
     }
+}
+
+/// Which of `ips`, known only from the neighbour table, are really there now.
+///
+/// The table keeps devices for a while after they leave. On Linux, traffic to
+/// one makes the kernel ask the device itself again, and it drops the entry
+/// after about 8 seconds without an answer. Other systems don't say which
+/// entries they've confirmed, so there every entry is believed.
+pub async fn still_there(ips: Vec<Ipv4Addr>) -> HashSet<Ipv4Addr> {
+    let mut waiting: HashSet<Ipv4Addr> = ips.into_iter().collect();
+    if !(cfg!(target_os = "linux") || cfg!(target_os = "android")) || waiting.is_empty() {
+        return waiting;
+    }
+    if let Ok(socket) = tokio::net::UdpSocket::bind("0.0.0.0:0").await {
+        for ip in &waiting {
+            // Port 9 discards whatever it gets.
+            let _ = socket.send_to(&[0], (*ip, 9)).await;
+        }
+    }
+    let mut there = HashSet::new();
+    for _ in 0..9 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let Some(states) = read_states().await else { continue };
+        waiting.retain(|ip| match states.get(ip) {
+            Some(Confirmed::Yes) => {
+                there.insert(*ip);
+                false
+            }
+            Some(Confirmed::No) | None => false,
+            Some(Confirmed::NotYet) => true,
+        });
+        if waiting.is_empty() {
+            return there;
+        }
+    }
+    // Long enough for the kernel to have dropped whoever didn't answer.
+    let table = read_table().await;
+    there.extend(waiting.into_iter().filter(|ip| table.contains_key(ip)));
+    there
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Confirmed {
+    Yes,
+    No,
+    NotYet,
+}
+
+/// The kernel's opinion of each neighbour, or `None` without the `ip` command.
+async fn read_states() -> Option<HashMap<Ipv4Addr, Confirmed>> {
+    let out = tokio::process::Command::new("ip").args(["-4", "neigh", "show"]).output().await.ok()?;
+    out.status.success().then(|| parse_states(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// `ip neigh`: `192.168.1.5 dev wlan0 lladdr a4:2b:b0:11:22:33 REACHABLE`.
+fn parse_states(text: &str) -> HashMap<Ipv4Addr, Confirmed> {
+    text.lines()
+        .filter_map(|line| {
+            let ip = line.split_whitespace().next()?.parse().ok()?;
+            let state = match line.split_whitespace().next_back()? {
+                "REACHABLE" | "PERMANENT" | "NOARP" => Confirmed::Yes,
+                "FAILED" | "INCOMPLETE" | "NONE" => Confirmed::No,
+                _ => Confirmed::NotYet,
+            };
+            Some((ip, state))
+        })
+        .collect()
 }
 
 fn keep(mac: &str) -> Option<String> {
@@ -105,5 +173,18 @@ mod tests {
         let t = parse_windows_arp(text);
         assert_eq!(t.len(), 1);
         assert_eq!(t[&"192.168.1.1".parse().unwrap()], "A4:2B:B0:11:22:33");
+    }
+
+    #[test]
+    fn reads_which_neighbours_are_confirmed() {
+        let text = "192.168.1.1 dev wlan0 lladdr a4:2b:b0:11:22:33 REACHABLE\n\
+                    192.168.1.7 dev wlan0 lladdr a4:2b:b0:11:22:44 STALE\n\
+                    192.168.1.8 dev wlan0 lladdr a4:2b:b0:11:22:55 PROBE\n\
+                    192.168.1.9 dev wlan0 FAILED\n";
+        let s = parse_states(text);
+        assert_eq!(s[&"192.168.1.1".parse().unwrap()], Confirmed::Yes);
+        assert_eq!(s[&"192.168.1.7".parse().unwrap()], Confirmed::NotYet, "left over from earlier");
+        assert_eq!(s[&"192.168.1.8".parse().unwrap()], Confirmed::NotYet);
+        assert_eq!(s[&"192.168.1.9".parse().unwrap()], Confirmed::No);
     }
 }
