@@ -7,6 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 
+use nattowok::backup::Backup;
 use nattowok::doctor::{self, Status};
 use nattowok::model::{Device, ScanReport, Severity};
 use nattowok::scan::{self, ScanOptions};
@@ -27,10 +28,41 @@ async fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
-    if let Err(e) = run(Cli::parse()).await {
-        eprintln!("error: {e:#}");
+    let cli = Cli::parse();
+    let json = cli.command.as_ref().is_some_and(Command::json);
+    if let Err(e) = run(cli).await {
+        if e.is::<ProblemFound>() {
+            std::process::exit(3);
+        }
+        if json {
+            println!("{}", serde_json::json!({ "error": format!("{e:#}") }));
+        } else {
+            eprintln!("error: {e:#}");
+        }
         std::process::exit(1);
     }
+}
+
+/// The command worked, and what it found is bad: exit code 3, so scripts can
+/// tell that from a command that failed (1) or was typed wrong (2). The
+/// results have already been printed.
+#[derive(Debug)]
+struct ProblemFound;
+
+impl std::fmt::Display for ProblemFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a problem was found")
+    }
+}
+
+impl std::error::Error for ProblemFound {}
+
+/// Notes to the person: on stderr when stdout is meant for a program.
+#[cfg(feature = "tls")]
+macro_rules! say {
+    ($json:expr, $($arg:tt)*) => {
+        if $json { eprintln!($($arg)*) } else { println!($($arg)*) }
+    };
 }
 
 fn scan_options(cli_interface: &Option<String>, args: &ScanArgs) -> ScanOptions {
@@ -39,6 +71,7 @@ fn scan_options(cli_interface: &Option<String>, args: &ScanArgs) -> ScanOptions 
         target: args.target.clone(),
         ports: !args.no_ports,
         timeout: Duration::from_millis(args.timeout_ms.clamp(100, 10_000)),
+        demo: false,
     }
 }
 
@@ -59,6 +92,7 @@ fn terminal_progress() -> scan::Progress {
 
 async fn run(cli: Cli) -> Result<()> {
     let data_dir = cli.data_dir.clone().unwrap_or_else(nattowok::store::default_dir);
+    nattowok::files::tighten(&data_dir);
     let workspace = Workspace::new(data_dir.clone());
     nattowok::oui::init(&data_dir);
     nattowok::flaws::init(&data_dir);
@@ -82,26 +116,60 @@ async fn run(cli: Cli) -> Result<()> {
             })
             .await
         }
-        Command::Scan { scan: args, json, no_save } => {
+        Command::Demo { listen, no_open } => {
+            // A fresh folder each time, so demo data never mixes with real data.
+            let dir = std::env::temp_dir().join(format!("nattowok-demo-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            nattowok::demo::seed(&Workspace::new(dir.clone()))?;
+            println!("Demo data: a made-up network. Nothing is scanned, and it's deleted when you stop.");
+            let result = web::serve(web::ServeOptions {
+                listen,
+                open_browser: !no_open,
+                scan_on_start: false,
+                service_mode: false,
+                scan_opts: ScanOptions { demo: true, ..Default::default() },
+                data_dir: dir.clone(),
+            })
+            .await;
+            let _ = std::fs::remove_dir_all(&dir);
+            result
+        }
+        Command::Scan { scan: args, json, no_save, fail_on } => {
             let mut report = scan::run(&scan_options(&cli.interface, &args), terminal_progress()).await?;
-            let events = if no_save {
+            let events = if no_save && !report.scope.own_network {
+                let mut scratch = nattowok::store::Inventory::default();
+                scratch.apply_scan(&mut report);
+                report.notes.push(nattowok::store::OTHER_NETWORK_NOTE.into());
+                Vec::new()
+            } else if no_save {
                 // Still compare against what we know, just don't write it down.
                 let (_, mut inv) = workspace.load_current(cli.interface.as_deref())?;
-                inv.apply_scan(&mut report)
+                inv.apply_scan_with(&mut report, nattowok::settings::Settings::load(&data_dir).presence_policy())
             } else {
-                workspace.record_scan(&mut report)?.2
+                workspace
+                    .record_scan_with(&mut report, nattowok::settings::Settings::load(&data_dir).presence_policy())?
+                    .2
             };
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
                 print_report(&paint, &report, &events);
             }
+            let serious = |s: Severity| fail_on.is_some_and(|at| s >= at.severity());
+            let found = report.findings.iter().chain(report.devices.iter().flat_map(|d| &d.findings));
+            if found.into_iter().any(|f| !f.ignored && serious(f.severity)) {
+                bail!(ProblemFound);
+            }
             Ok(())
         }
         Command::Devices { json } => {
             let (_, inv) = current()?;
             let Some(view) = inv.current_view() else {
-                println!("No devices yet. Run `nattowok scan` first.");
+                if json {
+                    println!("[]");
+                } else {
+                    println!("No devices yet. Run `nattowok scan` first.");
+                }
                 return Ok(());
             };
             if json {
@@ -113,9 +181,11 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Doctor { json } => {
             let diag = doctor::run(cli.interface.as_deref(), terminal_progress()).await?;
+            // Something is broken: say so in the exit code too.
+            let verdict = if diag.status == Status::Fail { Err(ProblemFound.into()) } else { Ok(()) };
             if json {
                 println!("{}", serde_json::to_string_pretty(&diag)?);
-                return Ok(());
+                return verdict;
             }
             let headline = match diag.status {
                 Status::Pass | Status::Skip => paint.green(&diag.headline),
@@ -147,7 +217,7 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
             println!();
-            Ok(())
+            verdict
         }
         #[cfg(not(feature = "tls"))]
         Command::Plan { .. } => bail!("this build of NattoWok has no speed test (built without the `tls` feature)"),
@@ -172,7 +242,8 @@ async fn run(cli: Cli) -> Result<()> {
                 settings.speed_tests_per_day = n;
                 settings.speed_test_network = (n > 0).then(|| key.clone());
                 if n > 0 {
-                    println!(
+                    say!(
+                        json,
                         "Speed tests will run {} a day, at varying times, while NattoWok runs on this network (up to ~{} MB a day).",
                         match n {
                             1 => "once".to_string(),
@@ -181,20 +252,32 @@ async fn run(cli: Cli) -> Result<()> {
                         },
                         450 * u32::from(n)
                     );
-                    println!(
+                    say!(
+                        json,
                         "{}",
                         paint.dim(
                             "They need NattoWok running: `nattowok service install` keeps it going in the background."
                         )
                     );
                 } else {
-                    println!("Scheduled speed tests are off.");
+                    say!(json, "Scheduled speed tests are off.");
                 }
             }
             if speed.is_some() || schedule.is_some() {
-                settings.save(&data_dir)?;
+                let changed = settings.clone();
+                nattowok::settings::Settings::update(&data_dir, |s| {
+                    s.plan_down_mbps = changed.plan_down_mbps;
+                    s.plan_up_mbps = changed.plan_up_mbps;
+                    s.speed_tests_per_day = changed.speed_tests_per_day;
+                    s.speed_test_network = changed.speed_test_network;
+                })?;
             }
             let Some(down) = settings.plan_down_mbps else {
+                if json {
+                    let none = serde_json::json!({ "plan_down": null, "plan_up": null, "speed_tests_per_day": settings.speed_tests_per_day });
+                    println!("{}", serde_json::to_string_pretty(&none)?);
+                    return Ok(());
+                }
                 println!(
                     "Tell NattoWok your plan's speed first, e.g. `nattowok plan 500/50` (download/upload in Mbps)."
                 );
@@ -319,13 +402,16 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Outages { action, days, json } => {
             use nattowok::outages;
-            let mut settings = nattowok::settings::Settings::load(&data_dir);
+            let settings = nattowok::settings::Settings::load(&data_dir);
             let key = workspace.key_for(netinfo::detect(cli.interface.as_deref(), None).ok().as_ref());
             let label = outages::network_label(&workspace, &key);
             match action {
                 Some(OutageAction::On) => {
-                    settings.outage_log = true;
-                    settings.save(&data_dir)?;
+                    nattowok::settings::Settings::update(&data_dir, |s| s.outage_log = true)?;
+                    if json {
+                        println!("{}", serde_json::json!({ "outage_log": true }));
+                        return Ok(());
+                    }
                     println!("The outage log is on. It checks the internet once a minute while NattoWok runs.");
                     println!(
                         "{}",
@@ -333,9 +419,15 @@ async fn run(cli: Cli) -> Result<()> {
                     );
                 }
                 Some(OutageAction::Off) => {
-                    settings.outage_log = false;
-                    settings.save(&data_dir)?;
-                    println!("The outage log is off. What it recorded is kept.");
+                    nattowok::settings::Settings::update(&data_dir, |s| s.outage_log = false)?;
+                    if json {
+                        println!("{}", serde_json::json!({ "outage_log": false }));
+                    } else {
+                        println!("The outage log is off. What it recorded is kept.");
+                    }
+                }
+                Some(OutageAction::Report { .. } | OutageAction::Watch) if json => {
+                    bail!("this has no JSON form; `nattowok outages --json` has the same facts")
                 }
                 Some(OutageAction::Report { days, output }) => {
                     let log = outages::Log::load(&workspace.dir(&key));
@@ -400,19 +492,22 @@ async fn run(cli: Cli) -> Result<()> {
                     let room = room.join(" ");
                     eprintln!("Measuring Wi-Fi in {room}…");
                     let spot = coverage::measure(&room, cli.interface.as_deref()).await?;
-                    survey.record(spot);
-                    survey.save(&dir)?;
+                    survey = Survey::update(&workspace, &key, |s| {
+                        s.record(spot);
+                        s.clone()
+                    })?;
                 }
                 Some(CoverageAction::Remove { room }) => {
                     let room = room.join(" ");
-                    if !survey.remove(&room) {
-                        bail!("no reading for \"{room}\"");
-                    }
-                    survey.save(&dir)?;
+                    survey = Survey::update(&workspace, &key, |s| s.remove(&room).map(|_| s.clone()))?
+                        .with_context(|| format!("no reading for \"{room}\""))?;
                 }
                 Some(CoverageAction::Clear) => {
-                    survey = Survey::default();
-                    survey.save(&dir)?;
+                    Survey::update(&workspace, &key, |s| *s = Survey::default())?;
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&Survey::default())?);
+                        return Ok(());
+                    }
                     println!("Cleared. Start next to the router: `nattowok coverage here \"Living room\"`.");
                     return Ok(());
                 }
@@ -425,9 +520,19 @@ async fn run(cli: Cli) -> Result<()> {
             print_coverage(&paint, &survey);
             Ok(())
         }
-        Command::RoomCheck { json } => {
+        Command::RoomCheck { json, forget } => {
+            if forget {
+                room::forget(&data_dir)?;
+                if json {
+                    println!("{}", serde_json::json!({ "deleted": true }));
+                } else {
+                    println!("Deleted every kept room check.");
+                }
+                return Ok(());
+            }
             let opts = ScanOptions { interface: cli.interface.clone(), ..Default::default() };
-            let check = room::run(&opts, terminal_progress(), &data_dir).await?;
+            let keep_hours = nattowok::settings::Settings::load(&data_dir).room_keep_hours;
+            let check = room::run(&opts, terminal_progress(), &data_dir, keep_hours, None).await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&check)?);
             } else {
@@ -465,9 +570,10 @@ async fn run(cli: Cli) -> Result<()> {
             let info = netinfo::detect(cli.interface.as_deref(), None)?;
             eprintln!("Checking {}…", d.display_name());
             let help = nattowok::reach::diagnose(d, &inv, &info).await;
+            let verdict = if help.status == Status::Fail { Err(ProblemFound.into()) } else { Ok(()) };
             if json {
                 println!("{}", serde_json::to_string_pretty(&help)?);
-                return Ok(());
+                return verdict;
             }
             let headline = match help.status {
                 Status::Pass | Status::Skip => paint.green(&help.headline),
@@ -493,7 +599,7 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("  – {t}");
             }
             println!();
-            Ok(())
+            verdict
         }
         Command::Wake { device } => {
             let (_, inv) = current()?;
@@ -518,7 +624,7 @@ async fn run(cli: Cli) -> Result<()> {
                     "{k:?} isn't a device type; see `nattowok label --help`"
                 );
             }
-            let (key, mut inv) = current()?;
+            let (key, inv) = current()?;
             let id = resolve(&inv, &device)?.id.clone();
             let update = DeviceUpdate {
                 custom_name: name,
@@ -533,20 +639,35 @@ async fn run(cli: Cli) -> Result<()> {
                 },
                 kind,
             };
-            let k = inv.update(&id, update).expect("resolved above");
-            let label = k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone());
-            let trusted = k.trusted;
-            workspace.save(&key, &inv)?;
-            println!("Saved {label}{}.", if trusted { " (trusted)" } else { "" });
+            let (_, saved) = workspace.update(&key, |inv| {
+                inv.update(&id, update)
+                    .map(|k| (k.custom_name.clone().unwrap_or_else(|| k.snapshot.name.clone()), k.trusted))
+            })?;
+            let (label, trusted) = saved.context("that device was just forgotten elsewhere")?;
+            println!("Saved {label}{}.", if trusted { " (marked as yours)" } else { "" });
             Ok(())
         }
-        Command::Merge { device, earlier } => {
-            let (key, mut inv) = current()?;
+        Command::Merge { device, earlier, undo, confirm } => {
+            let (key, inv) = current()?;
             let keep = resolve(&inv, &device)?.id.clone();
+            if undo {
+                let (_, names) = workspace.update(&key, |inv| inv.undo_merge(&keep))?;
+                let (name, earlier) = names?;
+                println!("Split. {name} and {earlier} are separate devices again, and won't be suggested as one.");
+                return Ok(());
+            }
+            if confirm {
+                let (_, name) = workspace.update(&key, |inv| inv.confirm_merge(&keep))?;
+                println!("Confirmed: this is {}.", name?);
+                return Ok(());
+            }
+            let earlier = earlier.context("say which earlier entry it should take over")?;
             let from = resolve(&inv, &earlier)?.id.clone();
-            let name = inv.merge(&keep, &from)?;
-            workspace.save(&key, &inv)?;
-            println!("Merged. {name} keeps its name and history.");
+            let (_, name) = workspace.update(&key, |inv| inv.merge(&keep, &from))?;
+            let name = name?;
+            println!(
+                "Merged. {name} keeps its name and history. `nattowok merge \"{name}\" --undo` splits them again."
+            );
             Ok(())
         }
         Command::Live { interval } => {
@@ -570,7 +691,10 @@ async fn run(cli: Cli) -> Result<()> {
             );
             let mut last: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
             loop {
-                let results = probe::check_many(targets.clone(), Duration::from_millis(900)).await;
+                let results = tokio::select! {
+                    r = probe::check_many(targets.clone(), Duration::from_millis(900)) => r,
+                    _ = tokio::signal::ctrl_c() => return Ok(()),
+                };
                 let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
                 if last.is_empty() {
                     let silent: Vec<String> =
@@ -602,11 +726,36 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Command::Forget { device } => {
-            let (key, mut inv) = current()?;
+        Command::Forget { unseen_for: Some(days), yes, .. } => {
+            let (key, inv) = current()?;
+            let now = chrono::Utc::now();
+            let gone = inv.long_gone(days, now);
+            if gone.is_empty() {
+                println!("Nothing to forget: no unnamed device has been gone for {days} days.");
+                return Ok(());
+            }
+            for k in &gone {
+                let last = k.last_seen.with_timezone(&chrono::Local).format("%Y-%m-%d");
+                println!("  {:<28} {:<16} last seen {last}", k.snapshot.display_name(), k.snapshot.ip.to_string());
+            }
+            let n = gone.len();
+            let what = if n == 1 {
+                "this device and its history".into()
+            } else {
+                format!("these {n} devices and their history")
+            };
+            if !yes && !confirm(&format!("Forget {what}?"))? {
+                bail!("nothing was forgotten");
+            }
+            let (_, gone) = workspace.update(&key, |inv| inv.forget_long_gone(days, now).len())?;
+            println!("Forgot {gone} device{}.", if gone == 1 { "" } else { "s" });
+            Ok(())
+        }
+        Command::Forget { device, .. } => {
+            let device = device.context("say which device to forget")?;
+            let (key, inv) = current()?;
             let id = resolve(&inv, &device)?.id.clone();
-            inv.forget(&id);
-            workspace.save(&key, &inv)?;
+            workspace.update(&key, |inv| inv.forget(&id).is_some())?;
             println!("Forgot {id}.");
             Ok(())
         }
@@ -614,9 +763,23 @@ async fn run(cli: Cli) -> Result<()> {
             let opts = scan_options(&cli.interface, &args);
             println!("Watching the network every {interval} s. Press Ctrl+C to stop.");
             loop {
-                match scan::run(&opts, scan::no_progress()).await {
+                // Ctrl+C works during a scan too; nothing half-done is saved.
+                let result = tokio::select! {
+                    r = scan::run(&opts, scan::no_progress()) => r,
+                    _ = tokio::signal::ctrl_c() => return Ok(()),
+                };
+                match result {
                     Ok(mut report) => {
-                        let (_, _, events) = workspace.record_scan(&mut report)?;
+                        let policy = nattowok::settings::Settings::load(&data_dir).presence_policy();
+                        // A full disk or a locked file shouldn't end a watcher
+                        // that's meant to run for days: say so and try next time.
+                        let events = match workspace.record_scan_with(&mut report, policy) {
+                            Ok((_, _, events)) => events,
+                            Err(e) => {
+                                eprintln!("couldn't save this scan, will try again next time: {e:#}");
+                                Vec::new()
+                            }
+                        };
                         let stamp = chrono::Local::now().format("%H:%M:%S");
                         if events.is_empty() {
                             println!(
@@ -650,6 +813,57 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
+        Command::Backup { file } => {
+            let backup = Backup::collect(&data_dir)?;
+            if backup.is_empty() {
+                bail!("there's nothing to back up yet");
+            }
+            let path = file.unwrap_or_else(|| {
+                format!("nattowok-{}.nattowok-backup", chrono::Local::now().format("%Y-%m-%d")).into()
+            });
+            if path.exists() {
+                bail!("{} already exists; choose another name", path.display());
+            }
+            nattowok::files::write_private(&path, &backup.to_bytes()?)?;
+            println!("Backed up {} to {}.", describe_backup(&backup), path.display());
+            println!("Keep it private: it lists your devices and holds the tokens for any phone alerts you set up.");
+            println!("Phone pairings and room checks aren't in it.");
+            Ok(())
+        }
+        Command::Restore { file, yes } => {
+            let bytes = std::fs::read(&file).with_context(|| format!("couldn't read {}", file.display()))?;
+            let backup = Backup::from_bytes(&bytes)?;
+            println!(
+                "Backup from {}: {}.",
+                backup.made.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"),
+                describe_backup(&backup)
+            );
+            if !yes && !confirm("Replace everything NattoWok remembers now with this?")? {
+                bail!("nothing was changed");
+            }
+            let saved = backup.restore(&data_dir)?;
+            println!("Restored.");
+            if let Some(path) = saved {
+                println!("What was there before is in {}.", path.display());
+            }
+            Ok(())
+        }
+        Command::DeleteData { yes } => {
+            println!(
+                "This deletes every device, name, note, history, setting and phone pairing in {}.",
+                data_dir.display()
+            );
+            println!("`nattowok backup` saves a copy first.");
+            if !yes && !confirm("Delete everything? This can't be undone.")? {
+                bail!("nothing was deleted");
+            }
+            let n = nattowok::backup::erase(&data_dir)?;
+            println!("Deleted {n} file{}.", if n == 1 { "" } else { "s" });
+            if nattowok::service::installed() {
+                println!("The background service is still installed; `nattowok service uninstall` removes it.");
+            }
+            Ok(())
+        }
         Command::Export { format, output } => {
             let (_, inv) = current()?;
             let view = inv.current_view().context("nothing to export yet; run `nattowok scan` first")?;
@@ -668,31 +882,94 @@ async fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Command::Phone { off, new_link } => {
-            let mut settings = nattowok::settings::Settings::load(&data_dir);
+        Command::Phone { off, admin, unpair_all } => {
+            use nattowok::pairing::{Pairing, Role};
             if off {
-                settings.phone_access = false;
-                settings.save(&data_dir)?;
+                nattowok::settings::Settings::update(&data_dir, |s| s.phone_access = false)?;
                 println!("Phone access is off. A running NattoWok stops accepting phones within 20 seconds.");
+                println!(
+                    "{}",
+                    paint.dim("Paired phones stay paired for next time; `nattowok paired --all` removes them.")
+                );
                 return Ok(());
             }
-            settings.phone_access = true;
-            if new_link || settings.phone_key.is_none() {
-                settings.phone_key = Some(web::random_token());
-            }
-            settings.save(&data_dir)?;
-            let ip = netinfo::detect(cli.interface.as_deref(), None)?.ip;
-            let url = format!("http://{ip}:7878/?key={}", settings.phone_key.as_deref().unwrap_or_default());
-            let code = qrcode::QrCode::new(url.as_bytes())?;
-            let qr = code
-                .render::<qrcode::render::unicode::Dense1x2>()
-                .dark_color(qrcode::render::unicode::Dense1x2::Light)
-                .light_color(qrcode::render::unicode::Dense1x2::Dark)
-                .build();
-            println!("\n{qr}\n");
-            println!("  Scan this with your phone's camera, or open: {url}\n");
+            let info = netinfo::detect(cli.interface.as_deref(), None)?;
+            let here = workspace.key_for(Some(&info));
+            nattowok::settings::Settings::update(&data_dir, |s| {
+                s.phone_access = true;
+                s.phone_network = Some(here);
+            })?;
+            let role = if admin { Role::Admin } else { Role::Viewer };
+            let code = Pairing::update(&data_dir, |p| {
+                if unpair_all {
+                    p.revoke_all();
+                }
+                p.new_code(role, chrono::Utc::now())
+            })?;
+            let (port, _) = nattowok::service::dashboard_port(&data_dir).await;
+            let address = format!("http://{}:{port}/pair", info.ip);
+            print_pairing(&paint, &code, role, &address)?;
             println!("  {}", paint.dim("Your phone must be on the same Wi-Fi, and NattoWok must be running here (`nattowok` or the background service)."));
-            println!("  {}", paint.dim("Anyone on your network with this link can use the dashboard. `nattowok phone --new-link` replaces it; `--off` turns it off."));
+            println!("  {}", paint.dim("Phone access only works on this network and pauses elsewhere. `nattowok paired` lists paired phones; `--off` turns access off."));
+            Ok(())
+        }
+        Command::Pair { admin } => {
+            use nattowok::pairing::{Pairing, Role};
+            let role = if admin { Role::Admin } else { Role::Viewer };
+            let code = Pairing::update(&data_dir, |p| p.new_code(role, chrono::Utc::now()))?;
+            let ip = netinfo::detect(cli.interface.as_deref(), None)
+                .map(|i| i.ip.to_string())
+                .unwrap_or_else(|_| "<this computer>".into());
+            let (port, _) = nattowok::service::dashboard_port(&data_dir).await;
+            print_pairing(&paint, &code, role, &format!("http://{ip}:{port}/pair"))?;
+            Ok(())
+        }
+        Command::Paired { remove, all, json } => {
+            use nattowok::pairing::Pairing;
+            if all {
+                let n = Pairing::update(&data_dir, |p| p.revoke_all())?;
+                if json {
+                    println!("{}", serde_json::json!({ "removed": n }));
+                } else {
+                    println!("Removed {n} paired device{}.", if n == 1 { "" } else { "s" });
+                }
+                return Ok(());
+            }
+            if let Some(id) = remove {
+                anyhow::ensure!(
+                    Pairing::update(&data_dir, |p| p.revoke(&id))?,
+                    "no paired device {id}; see `nattowok paired`"
+                );
+                if json {
+                    println!("{}", serde_json::json!({ "removed": 1 }));
+                } else {
+                    println!("Removed. That device must pair again to open the dashboard.");
+                }
+                return Ok(());
+            }
+            let mut pairing = Pairing::load(&data_dir);
+            pairing.prune(chrono::Utc::now());
+            if json {
+                let list: Vec<_> = pairing
+                    .sessions
+                    .iter()
+                    .map(|s| serde_json::json!({ "id": s.id, "name": s.name, "role": s.role, "created": s.created, "last_used": s.last_used, "last_ip": s.last_ip, "expires": s.expires() }))
+                    .collect();
+                println!("{}", serde_json::to_string_pretty(&list)?);
+                return Ok(());
+            }
+            if pairing.sessions.is_empty() {
+                println!("Nothing is paired. `nattowok phone` pairs a phone.");
+            }
+            for s in &pairing.sessions {
+                println!(
+                    "  {}  {:<24} {:<18} last used {}",
+                    paint.dim(&s.id),
+                    s.name,
+                    s.role.label(),
+                    s.last_used.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
+                );
+            }
             Ok(())
         }
         Command::Alerts { action } => {
@@ -710,8 +987,10 @@ async fn run(cli: Cli) -> Result<()> {
                 }
                 AlertAction::Remove { number } => {
                     anyhow::ensure!(number >= 1 && number <= settings.alerts.len(), "there's no alert target {number}");
+                    // Removed by identity, not position, in case the list changed meanwhile.
                     let removed = settings.alerts.remove(number - 1);
-                    settings.save(&data_dir)?;
+                    let id = removed.id();
+                    nattowok::settings::Settings::update(&data_dir, |s| s.alerts.retain(|a| a.id() != id))?;
                     println!("Removed {}.", removed.describe());
                     return Ok(());
                 }
@@ -743,26 +1022,28 @@ async fn run(cli: Cli) -> Result<()> {
                 );
                 println!("Keep it private: anyone who knows the address can read the alerts.");
             }
-            settings.alerts.push(target);
-            settings.save(&data_dir)?;
+            nattowok::settings::Settings::update(&data_dir, |s| s.alerts.push(target))?;
             println!(
                 "Saved. Alerts are sent for new devices, new open ports and new security issues found by automatic scans (`nattowok service install`) or `nattowok watch`. Try `nattowok alerts test`."
             );
             Ok(())
         }
         Command::Service { action } => match action {
-            ServiceAction::Install { every, no_notifications } => {
-                let what = nattowok::service::install(&data_dir, cli.interface.as_deref())?;
-                let mut settings = nattowok::settings::Settings::load(&data_dir);
-                settings.auto_scan_minutes = every;
-                settings.notifications = !no_notifications;
-                settings.save(&data_dir)?;
+            ServiceAction::Install { every, no_notifications, listen } => {
+                let what = nattowok::service::install(&data_dir, cli.interface.as_deref(), listen)?;
+                nattowok::settings::Settings::update(&data_dir, |s| {
+                    s.auto_scan_minutes = every;
+                    s.notifications = !no_notifications;
+                })?;
                 println!("{what}.");
                 println!(
                     "NattoWok now runs in the background and scans every {every} minutes{}.",
                     if no_notifications { "" } else { ", notifying you about new devices and security issues" }
                 );
-                println!("Dashboard: http://localhost:7878/  (running `nattowok` opens it too)");
+                match listen.map(|l| l.port()).filter(|p| *p != nattowok::service::DEFAULT_PORT) {
+                    Some(port) => println!("Dashboard: http://localhost:{port}/"),
+                    None => println!("Dashboard: http://localhost:7878/  (running `nattowok` opens it too)"),
+                }
                 if !no_notifications
                     && let Err(e) = nattowok::notify::send(
                         "NattoWok is watching your network",
@@ -781,13 +1062,13 @@ async fn run(cli: Cli) -> Result<()> {
             ServiceAction::Status => {
                 let installed = nattowok::service::installed();
                 let settings = nattowok::settings::Settings::load(&data_dir);
-                let running =
-                    nattowok::http::get("127.0.0.1:7878".parse()?, "localhost:7878", "/", Duration::from_secs(2))
-                        .await
-                        .is_ok_and(|r| r.body.contains("nattowok-token"));
+                let (port, running) = nattowok::service::dashboard_port(&data_dir).await;
                 let yes_no = |b: bool| if b { paint.green("yes") } else { paint.dim("no") };
                 println!("  Installed       {}", yes_no(installed));
                 println!("  Dashboard up    {}", yes_no(running));
+                if running {
+                    println!("  Address         http://localhost:{port}/");
+                }
                 println!(
                     "  Auto-scan       {}",
                     if settings.auto_scan_minutes == 0 {
@@ -909,9 +1190,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::CheckUpdate { daily } => {
             if let Some(d) = daily {
-                let mut s = nattowok::settings::Settings::load(&data_dir);
-                s.update_check = d == "on";
-                s.save(&data_dir)?;
+                let (s, ()) = nattowok::settings::Settings::update(&data_dir, |s| s.update_check = d == "on")?;
                 println!(
                     "{}",
                     if s.update_check {

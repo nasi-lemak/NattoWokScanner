@@ -1,5 +1,7 @@
 //! Data for the Internet tab: the outage log and the Wi-Fi coverage walk.
 
+use chrono::DurationRound;
+
 use super::*;
 
 #[derive(Deserialize)]
@@ -19,20 +21,31 @@ pub(super) async fn outages(State(state): State<Shared>, Query(q): Query<DaysQue
 }
 
 pub(super) fn outage_view(state: &AppState, key: &str, days: Option<i64>) -> serde_json::Value {
-    let summary = outage_summary(state, key, days);
-    let live = state.outage_live.lock().unwrap().clone();
+    let log = crate::outages::Log::load(&state.workspace.dir(key));
+    let days = days.unwrap_or(7).clamp(1, 90);
+    // The window moves a minute at a time, and its exact ends are left out,
+    // so that a poll with nothing new gives the same answer.
+    let now = Utc::now();
+    let since = now - chrono::TimeDelta::days(days);
+    let since = since.duration_trunc(chrono::TimeDelta::minutes(1)).unwrap_or(since);
+    let mut summary = crate::outages::summarize_from(&log, since, now);
+    summary.period_secs = chrono::TimeDelta::days(days).num_seconds();
+    let live = state.outage_live.locked().clone();
     let by_cause: Vec<_> = summary
         .by_cause
         .iter()
         .map(|(c, (n, secs))| json!({ "cause": c, "label": c.label(), "count": n, "secs": secs }))
         .collect();
-    let log = crate::outages::Log::load(&state.workspace.dir(key));
-    let since = Utc::now() - chrono::TimeDelta::days(days.unwrap_or(7).clamp(1, 90));
     let watched: Vec<_> = log.watched.iter().filter(|w| w.to >= since).collect();
     let causes: Vec<_> = crate::outages::Cause::ALL
         .iter()
         .map(|c| json!({ "cause": c, "label": c.label(), "explain": c.explain() }))
         .collect();
+    let mut summary = json!(summary);
+    if let Some(s) = summary.as_object_mut() {
+        s.remove("from");
+        s.remove("to");
+    }
     json!({
         "enabled": settings(state).outage_log,
         "network": crate::outages::network_label(&state.workspace, key),
@@ -85,19 +98,17 @@ pub(super) async fn measure_coverage(State(state): State<Shared>, Json(body): Js
     let spot = crate::coverage::measure(&body.room, state.scan_opts.interface.as_deref())
         .await
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    let dir = state.workspace.dir(&current(&state).key);
-    let mut survey = crate::coverage::Survey::load(&dir);
-    survey.record(spot);
-    survey.save(&dir)?;
+    let key = current(&state).key.clone();
+    crate::coverage::Survey::update(&state.workspace, &key, |s| s.record(spot))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(super) async fn remove_coverage(State(state): State<Shared>, Path(room): Path<String>) -> ApiResult<StatusCode> {
-    let dir = state.workspace.dir(&current(&state).key);
-    let mut survey = crate::coverage::Survey::load(&dir);
-    if !survey.remove(&room) {
-        return Err(not_found("room"));
-    }
-    survey.save(&dir)?;
-    Ok(StatusCode::NO_CONTENT)
+pub(super) async fn remove_coverage(
+    State(state): State<Shared>,
+    Path(room): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let network = current(&state).key.clone();
+    let spot = crate::coverage::Survey::update(&state.workspace, &network, |s| s.remove(&room))?
+        .ok_or_else(|| not_found("room"))?;
+    Ok(removed(&state, Removed::Room { network, spot: Box::new(spot) }))
 }

@@ -37,6 +37,37 @@ pub async fn tcp_probe(addr: SocketAddr, timeout: Duration) -> (TcpState, Durati
 pub const KNOCK_PORTS: &[u16] = &[80, 443, 22, 445, 62078, 8080, 7000, 554, 139, 9100];
 
 /// Returns the fastest round-trip time if the host proved it is alive.
+/// What a second look at one port found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recheck {
+    Open,
+    /// The device is there and the port can't be reached any more.
+    Closed,
+    /// The device didn't answer at all, or something else has its address
+    /// now, so nothing can be said about the port.
+    NoAnswer,
+}
+
+pub async fn recheck_port(ip: Ipv4Addr, port: u16, mac: Option<&str>) -> Recheck {
+    let timeout = Duration::from_millis(1500);
+    let addr = SocketAddr::new(IpAddr::V4(ip), port);
+    let mut state = tcp_probe(addr, timeout).await.0;
+    if state == TcpState::Silent {
+        state = tcp_probe(addr, timeout).await.0;
+    }
+    // Silence can mean the port is now blocked, or that the device is off.
+    if state == TcpState::Silent && knock(ip, timeout).await.is_none() && system_ping(ip, timeout).await.is_none() {
+        return Recheck::NoAnswer;
+    }
+    if let Some(mac) = mac
+        && let Some(now) = crate::neighbors::read_table().await.get(&ip)
+        && !now.eq_ignore_ascii_case(mac)
+    {
+        return Recheck::NoAnswer;
+    }
+    if state == TcpState::Open { Recheck::Open } else { Recheck::Closed }
+}
+
 pub async fn knock(ip: Ipv4Addr, timeout: Duration) -> Option<Duration> {
     let probes = KNOCK_PORTS.iter().map(|&port| tcp_probe(SocketAddr::new(IpAddr::V4(ip), port), timeout));
     futures_join_all(probes).await.into_iter().filter(|(s, _)| *s != TcpState::Silent).map(|(_, rtt)| rtt).min()
@@ -102,11 +133,17 @@ pub fn ping_available() -> bool {
     static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *AVAILABLE.get_or_init(|| {
         std::process::Command::new("ping")
-            .arg(if cfg!(windows) { "/?" } else { "-V" })
+            // Being installed isn't enough: some systems and containers
+            // don't let it send anything.
+            .args(if cfg!(windows) {
+                ["-n", "1", "-w", "1000", "127.0.0.1"]
+            } else {
+                ["-c", "1", "-W", "1000", "127.0.0.1"]
+            })
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-            .is_ok()
+            .is_ok_and(|s| s.success())
     })
 }
 
@@ -141,8 +178,8 @@ pub fn parse_ping_time(text: &str) -> Option<f64> {
 /// Ports checked on every live device: enough to identify it and spot risks.
 pub const QUICK_PORTS: &[u16] = &[
     21, 22, 23, 25, 53, 80, 81, 135, 139, 443, 445, 515, 548, 554, 631, 1400, 1883, 2375, 3000, 3306, 3389, 5000, 5001,
-    5432, 5900, 6379, 6668, 7000, 8000, 8008, 8009, 8060, 8080, 8123, 8443, 8554, 8883, 9000, 9100, 9200, 27017, 32400,
-    34567, 37777, 49152, 62078,
+    5432, 5555, 5900, 6379, 6668, 7000, 7547, 8000, 8008, 8009, 8060, 8080, 8123, 8443, 8554, 8883, 9000, 9100, 9200,
+    27017, 32400, 34567, 37777, 49152, 62078,
 ];
 
 /// A broader list for on-demand deep scans of a single device.
@@ -272,7 +309,8 @@ pub async fn banner(ip: Ipv4Addr, port: u16) -> Option<String> {
 
 pub async fn describe_ports(ip: Ipv4Addr, open: &[u16]) -> Vec<OpenPort> {
     futures_join_all(open.iter().map(|&port| async move {
-        OpenPort { port, service: service_name(port).to_string(), banner: banner(ip, port).await }
+        let banner = banner(ip, port).await.map(|b| crate::untrusted::clean(&b, crate::untrusted::TEXT));
+        OpenPort { port, service: service_name(port).to_string(), banner: banner.filter(|b| !b.is_empty()) }
     }))
     .await
 }

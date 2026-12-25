@@ -6,6 +6,7 @@
 //! - macOS: a LaunchAgent
 //! - Windows: a Task Scheduler task that runs at log-on
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,13 +15,64 @@ use anyhow::{Context, Result, bail};
 pub const LABEL: &str = "com.nattowok.agent";
 pub const TASK_NAME: &str = "NattoWok";
 
-/// The command the service runs.
-pub fn service_args(data_dir: &Path, interface: Option<&str>) -> Vec<String> {
+/// Where the dashboard is unless `--listen` says otherwise.
+pub const DEFAULT_PORT: u16 = 7878;
+
+/// Remembers the port a dashboard opened on, so `nattowok phone` and the
+/// other commands point at the right one.
+const PORT_FILE: &str = "dashboard.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Dashboard {
+    port: u16,
+}
+
+pub fn remember_port(data_dir: &Path, port: u16) -> Result<()> {
+    if last_port(data_dir) == port {
+        return Ok(());
+    }
+    crate::files::write_json(&data_dir.join(PORT_FILE), &Dashboard { port })
+}
+
+fn last_port(data_dir: &Path) -> u16 {
+    std::fs::read(data_dir.join(PORT_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Dashboard>(&b).ok())
+        .map_or(DEFAULT_PORT, |d| d.port)
+}
+
+/// The port of the dashboard that's running, or the last one used, and
+/// whether it answers now.
+pub async fn dashboard_port(data_dir: &Path) -> (u16, bool) {
+    let last = last_port(data_dir);
+    for port in [last, DEFAULT_PORT] {
+        if answers(SocketAddr::from(([127, 0, 0, 1], port))).await {
+            return (port, true);
+        }
+    }
+    (last, false)
+}
+
+/// Whether a NattoWok dashboard answers at this address.
+pub async fn answers(addr: SocketAddr) -> bool {
+    let addr = if addr.ip().is_unspecified() { SocketAddr::from(([127, 0, 0, 1], addr.port())) } else { addr };
+    let host = format!("localhost:{}", addr.port());
+    crate::http::get(addr, &host, "/manifest.webmanifest", std::time::Duration::from_secs(2))
+        .await
+        .is_ok_and(|r| r.body.contains("NattoWok"))
+}
+
+/// The command the service runs. `listen` is only needed when it isn't the
+/// usual address.
+pub fn service_args(data_dir: &Path, interface: Option<&str>, listen: Option<SocketAddr>) -> Vec<String> {
     let mut args = vec!["--data-dir".to_string(), data_dir.display().to_string()];
     if let Some(i) = interface {
         args.extend(["--interface".to_string(), i.to_string()]);
     }
     args.extend(["ui".into(), "--no-open".into(), "--service".into()]);
+    if let Some(l) = listen.filter(|l| *l != SocketAddr::from(([127, 0, 0, 1], DEFAULT_PORT))) {
+        args.extend(["--listen".to_string(), l.to_string()]);
+    }
     args
 }
 
@@ -126,9 +178,9 @@ fn uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
-pub fn install(data_dir: &Path, interface: Option<&str>) -> Result<String> {
+pub fn install(data_dir: &Path, interface: Option<&str>, listen: Option<SocketAddr>) -> Result<String> {
     let exe = std::env::current_exe().context("couldn't find the nattowok program")?;
-    let args = service_args(data_dir, interface);
+    let args = service_args(data_dir, interface, listen);
     if cfg!(target_os = "macos") {
         #[cfg(unix)]
         {
@@ -227,8 +279,12 @@ mod tests {
     #[test]
     fn builds_service_definitions() {
         let exe = Path::new("/opt/My Apps/nattowok");
-        let args = service_args(Path::new("/home/kim/.local/share/nattowok"), Some("wlan0"));
+        let args = service_args(Path::new("/home/kim/.local/share/nattowok"), Some("wlan0"), None);
         assert_eq!(args.last().map(String::as_str), Some("--service"));
+
+        let at = |listen: &str| service_args(Path::new("/d"), None, Some(listen.parse().unwrap()));
+        assert_eq!(at("127.0.0.1:7878").last().map(String::as_str), Some("--service"));
+        assert!(at("127.0.0.1:9000").ends_with(&["--listen".into(), "127.0.0.1:9000".into()]));
 
         let unit = systemd_unit(exe, &args);
         assert!(unit.contains("ExecStart=\"/opt/My Apps/nattowok\" --data-dir /home/kim/.local/share/nattowok --interface wlan0 ui --no-open --service"));

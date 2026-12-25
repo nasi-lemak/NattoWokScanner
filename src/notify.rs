@@ -11,7 +11,7 @@ use crate::store::{Event, EventKind};
 
 /// Events worth interrupting someone for.
 pub fn is_important(kind: EventKind) -> bool {
-    matches!(kind, EventKind::NewDevice | EventKind::NewFinding | EventKind::NewOpenPort)
+    matches!(kind, EventKind::NewDevice | EventKind::NewFinding | EventKind::NewOpenPort | EventKind::CheckReturning)
 }
 
 /// One notification per important event, or a single summary when there
@@ -21,6 +21,7 @@ pub fn summarize(events: &[Event]) -> Vec<(String, String)> {
     let title = |e: &Event| match e.kind {
         EventKind::NewDevice => "New device on your network",
         EventKind::NewFinding => "New security issue",
+        EventKind::CheckReturning => "Check a returning device",
         _ => "Something changed on your network",
     };
     if important.len() <= 3 {
@@ -55,20 +56,27 @@ pub async fn send(title: &str, body: &str) -> Result<()> {
             .env("NATTOWOK_BODY", body);
         c
     } else {
+        // `--` so a device name starting with "-" isn't read as an option;
+        // notification daemons render <b>, <a> and <img>, so escape them.
+        let markup = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let mut c = tokio::process::Command::new("notify-send");
-        c.args(["--app-name=NattoWok", "--icon=network-wireless", title, body]);
+        c.args(["--app-name=NattoWok", "--icon=network-wireless", "--", &markup(title), &markup(body)]);
         c
     };
-    let out = cmd.output().await.map_err(|e| {
-        let tool = if cfg!(target_os = "macos") {
-            "osascript"
-        } else if cfg!(windows) {
-            "PowerShell"
-        } else {
-            "notify-send (install libnotify-bin / libnotify)"
-        };
-        anyhow::anyhow!("couldn't show a notification: {tool} isn't available ({e})")
-    })?;
+    cmd.kill_on_drop(true);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output())
+        .await
+        .map_err(|_| anyhow::anyhow!("the notification tool didn't finish in time"))?
+        .map_err(|e| {
+            let tool = if cfg!(target_os = "macos") {
+                "osascript"
+            } else if cfg!(windows) {
+                "PowerShell"
+            } else {
+                "notify-send (install libnotify-bin / libnotify)"
+            };
+            anyhow::anyhow!("couldn't show a notification: {tool} isn't available ({e})")
+        })?;
     if !out.status.success() {
         bail!("the notification didn't show: {}", String::from_utf8_lossy(&out.stderr).trim());
     }

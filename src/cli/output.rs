@@ -1,6 +1,7 @@
 //! Printing results in the terminal.
 
 use crate::*;
+use nattowok::model::Review;
 
 #[derive(Clone)]
 pub(crate) struct Paint {
@@ -67,14 +68,17 @@ pub(crate) fn print_devices(paint: &Paint, devices: &[Device], network_findings:
             .filter(|f| !f.ignored && f.severity > Severity::Info)
             .count();
         if issues > 0 {
-            status.push(paint.yellow(&format!("{issues} issue{}", if issues == 1 { "" } else { "s" })));
+            status.push(paint.yellow(&format!("{issues} warning{}", if issues == 1 { "" } else { "s" })));
         }
         if !d.online {
-            status.push(paint.dim("offline"));
-        } else if d.trusted && !d.is_self {
-            status.push(paint.green("trusted"));
-        } else if !d.is_self && !d.is_gateway {
-            status.push(paint.dim("not reviewed"));
+            let label = d.status.map(|s| s.label().to_lowercase()).unwrap_or_else(|| "offline".into());
+            status.push(paint.dim(&label));
+        }
+        match d.review() {
+            Review::Unrecognised => status.push(paint.red("not recognised")),
+            Review::ToReview => status.push(paint.dim("to review")),
+            Review::Yours if d.online && !d.is_self && !d.is_gateway => status.push(paint.green("yours")),
+            _ => {}
         }
         let kind = if d.confidence > 0 && d.confidence < 45 {
             format!("{}?", d.kind.label())
@@ -104,7 +108,12 @@ pub(crate) fn print_exposure(paint: &Paint, report: &ScanReport) {
     let mappings: Vec<_> = exp.mappings.iter().filter(|m| m.enabled).collect();
     let address = exp.external_ip.as_deref().map(|ip| format!(" via {ip}")).unwrap_or_default();
     if mappings.is_empty() {
-        println!("\n  {} {}{address}", paint.bold("Open to the internet"), paint.green("nothing"));
+        println!(
+            "\n  {} {}{address}\n  {}",
+            paint.bold("Open to the internet"),
+            paint.green("no automatic (UPnP) openings"),
+            paint.dim("Ports opened by hand in the router, and IPv6, aren't visible here.")
+        );
         return;
     }
     println!(
@@ -150,7 +159,9 @@ pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event])
     findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
     let score = report.health_score;
     let score_text = format!("{score}/100");
-    let score_text = if score >= 85 {
+    let score_text = if score >= 85 && !report.score_gaps.is_empty() {
+        score_text
+    } else if score >= 85 {
         paint.green(&score_text)
     } else if score >= 60 {
         paint.yellow(&score_text)
@@ -158,6 +169,13 @@ pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event])
         paint.red(&score_text)
     };
     println!("\n  {} {score_text}", paint.bold("Health score"));
+    for gap in &report.score_gaps {
+        println!("  {}", paint.dim(gap));
+    }
+    if report.score_with_dismissed < score {
+        let real = report.score_with_dismissed;
+        println!("  {}", paint.dim(&format!("It would be {real} if the warnings you accepted counted.")));
+    }
     for f in findings {
         let sev = match f.severity {
             Severity::High => paint.red("HIGH  "),
@@ -194,11 +212,11 @@ pub(crate) fn print_report(paint: &Paint, report: &ScanReport, events: &[Event])
     for note in &report.notes {
         println!("\n  {} {note}", paint.dim("note:"));
     }
-    let unreviewed = report.devices.iter().filter(|d| !d.trusted && !d.is_self && !d.is_gateway).count();
+    let unreviewed = report.devices.iter().filter(|d| d.review() == Review::ToReview).count();
     if unreviewed > 0 {
         println!(
             "\n  {}",
-            paint.dim(&format!("Tip: `nattowok label <name|ip> --trust --name \"…\"` marks devices you recognise ({unreviewed} not reviewed). Or run `nattowok` for the dashboard."))
+            paint.dim(&format!("Tip: `nattowok label <name|ip> --trust --name \"…\"` marks a device as yours ({unreviewed} to review). Or run `nattowok` for the dashboard."))
         );
     }
     println!();
@@ -213,26 +231,29 @@ pub(crate) fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
         paint.dim(&format!("({seen} other device{} seen)", if seen == 1 { "" } else { "s" }))
     );
     let headline = &check.headline;
-    let headline = if room::count(check, Verdict::Likely) > 0 {
+    let look = check.devices.iter().any(|d| d.verdict.needs_a_look());
+    let headline = if room::alarming(check) > 0 {
         paint.red(headline)
-    } else if room::count(check, Verdict::Unsure) > 0 || !check.hotspots.is_empty() || check.isolated {
+    } else if look || !check.hotspots.is_empty() || check.assessment != room::Assessment::Assessed {
         paint.yellow(headline)
     } else {
-        paint.green(headline)
+        paint.bold(headline)
     };
-    println!("  {}\n", paint.bold(&headline));
-    if check.isolated {
-        println!(
-            "  {} No other devices are visible. Either nothing else is switched on, or the network hides devices\n    from each other (common on hotel and guest Wi-Fi), and then a camera wouldn't show up either.\n    Do the checks below.\n",
-            paint.yellow("!")
-        );
+    println!("  {}", paint.bold(&headline));
+    println!("  {}\n", paint.dim(room::CAVEAT));
+    for limit in &check.limits {
+        println!("  {} {limit}", paint.yellow("!"));
     }
-    let section = |title: &str, verdict: Verdict, mark: String| {
+    if !check.limits.is_empty() {
+        println!();
+    }
+    let section = |verdict: Verdict, mark: String| {
         let list: Vec<_> = check.devices.iter().filter(|d| d.verdict == verdict).collect();
         if list.is_empty() {
             return;
         }
-        println!("  {}", paint.bold(title));
+        println!("  {}", paint.bold(verdict.label()));
+        println!("  {}", paint.dim(verdict.advice()));
         for d in list {
             let vendor = d.vendor.as_deref().map(|v| format!("  {v}")).unwrap_or_default();
             println!("  {mark} {} {}{}", d.name, paint.dim(&format!("({})", d.ip)), paint.dim(&vendor));
@@ -242,8 +263,10 @@ pub(crate) fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
         }
         println!();
     };
-    section("Likely cameras", Verdict::Likely, paint.red("✗"));
-    section("Find these and have a look", Verdict::Unsure, paint.yellow("!"));
+    section(Verdict::Camera, paint.red("✗"));
+    section(Verdict::Probable, paint.red("✗"));
+    section(Verdict::Possible, paint.yellow("!"));
+    section(Verdict::Unidentified, paint.yellow("?"));
     if !check.hotspots.is_empty() {
         println!("  {}", paint.bold("Wi-Fi networks named like a camera's own hotspot"));
         for h in &check.hotspots {
@@ -251,7 +274,9 @@ pub(crate) fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
             println!("  {} {}{}", paint.yellow("!"), h.ssid, paint.dim(&signal));
         }
         println!("      • Cameras broadcast one while being set up, or to stream without the host's Wi-Fi.");
-        println!("        A stronger signal means it's closer: walk around and run the check again.\n");
+        println!(
+            "        A stronger signal usually means it's closer, but walls change it a lot: walk around and check again.\n"
+        );
     }
     if !check.gone.is_empty() {
         println!("  {}", paint.bold("Gone since the last check (what you unplugged?)"));
@@ -260,10 +285,14 @@ pub(crate) fn print_room_check(paint: &Paint, check: &room::RoomCheck) {
         }
         println!();
     }
-    let fine: Vec<&str> =
-        check.devices.iter().filter(|d| d.verdict == Verdict::Fine).map(|d| d.name.as_str()).collect();
-    if !fine.is_empty() {
-        println!("  {} {}\n", paint.green(&format!("Fine ({}):", fine.len())), fine.join(", "));
+    let quiet: Vec<&str> =
+        check.devices.iter().filter(|d| d.verdict == Verdict::NoIndicators).map(|d| d.name.as_str()).collect();
+    if !quiet.is_empty() {
+        println!(
+            "  {} {}\n",
+            paint.bold(&format!("{} ({}):", Verdict::NoIndicators.label(), quiet.len())),
+            quiet.join(", ")
+        );
     }
     for n in &check.notes {
         println!("  {}", paint.dim(n));
@@ -365,4 +394,50 @@ pub(crate) fn print_coverage(paint: &Paint, survey: &nattowok::coverage::Survey)
         }
     }
     println!();
+}
+
+/// Shows a pairing code with its QR code.
+pub(crate) fn print_pairing(
+    paint: &Paint,
+    code: &str,
+    role: nattowok::pairing::Role,
+    address: &str,
+) -> anyhow::Result<()> {
+    let qr = qrcode::QrCode::new(format!("{address}#code={code}").as_bytes())?
+        .render::<qrcode::render::unicode::Dense1x2>()
+        .dark_color(qrcode::render::unicode::Dense1x2::Light)
+        .light_color(qrcode::render::unicode::Dense1x2::Dark)
+        .build();
+    println!("\n{qr}\n");
+    println!("  Scan this with the phone's camera, or open {address}");
+    println!(
+        "  and enter the code {}  ({}; works once, for {} minutes)\n",
+        paint.bold(&nattowok::pairing::display_code(code)),
+        role.label().to_lowercase(),
+        nattowok::pairing::CODE_MINUTES
+    );
+    println!(
+        "  {}",
+        paint.dim("The connection isn't encrypted: pair only on a network you trust, such as your home Wi-Fi.")
+    );
+    Ok(())
+}
+
+/// Asks a yes/no question on the terminal. Without one, the answer is no.
+pub(crate) fn confirm(question: &str) -> Result<bool> {
+    use std::io::{IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        anyhow::bail!("this needs a yes: add --yes when running without a terminal");
+    }
+    print!("{question} [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
+}
+
+pub(crate) fn describe_backup(backup: &nattowok::backup::Backup) -> String {
+    let c = backup.contents();
+    let s = |n: usize| if n == 1 { "" } else { "s" };
+    format!("{} device{} on {} network{}", c.devices, s(c.devices), c.networks, s(c.networks))
 }

@@ -6,6 +6,9 @@ use crate::*;
 /// Runs entirely on this computer: no account, no cloud.
 #[derive(Parser)]
 #[command(name = "nattowok", version, about, long_about = None)]
+#[command(
+    after_help = "Exit codes: 0 fine, 1 the command failed, 2 it was typed wrong, 3 it worked and found a problem\n(`doctor` or `why` says something is broken, or `scan --fail-on` found a warning that serious).\nWith --json, stdout holds only JSON; a failure is {\"error\": \"...\"}."
+)]
 pub(crate) struct Cli {
     /// Where the device inventory is kept [default: your OS data folder, or $NATTOWOK_DATA]
     #[arg(long, global = true, value_name = "DIR")]
@@ -34,6 +37,15 @@ pub(crate) enum Command {
         #[arg(long, hide = true)]
         service: bool,
     },
+    /// Try the dashboard on a made-up network (demo data; nothing is scanned or kept)
+    Demo {
+        /// Address to serve on
+        #[arg(long, default_value = "127.0.0.1:7879")]
+        listen: SocketAddr,
+        /// Don't open a browser
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Scan the network and show what's on it
     Scan {
         #[command(flatten)]
@@ -41,6 +53,9 @@ pub(crate) enum Command {
         /// Print JSON instead of a table
         #[arg(long)]
         json: bool,
+        /// Exit with code 3 when there's a warning at least this serious
+        #[arg(long, value_name = "SEVERITY")]
+        fail_on: Option<FailOn>,
         /// Don't remember the results
         #[arg(long)]
         no_save: bool,
@@ -63,14 +78,14 @@ pub(crate) enum Command {
         /// How many days to show
         #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i64).range(1..=90))]
         days: i64,
-        #[arg(long)]
+        #[arg(long, global = true)]
         json: bool,
     },
     /// Wi-Fi coverage walk: carry this laptop around and measure room by room
     Coverage {
         #[command(subcommand)]
         action: Option<CoverageAction>,
-        #[arg(long)]
+        #[arg(long, global = true)]
         json: bool,
     },
     /// Look for hidden cameras on the Wi-Fi of a rental or hotel room.
@@ -80,6 +95,9 @@ pub(crate) enum Command {
     RoomCheck {
         #[arg(long)]
         json: bool,
+        /// Delete every kept room check instead of running one
+        #[arg(long)]
+        forget: bool,
     },
     /// Test download/upload speed and lag under load (uses Cloudflare's speed test)
     Speed {
@@ -145,15 +163,38 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TYPE")]
         kind: Option<String>,
     },
-    /// Remove a device and its history
-    Forget { device: String },
+    /// Remove a device and its history, or every device that's long gone
+    Forget {
+        /// Device name, IP or MAC
+        #[arg(required_unless_present = "unseen_for")]
+        device: Option<String>,
+        /// Forget all devices not seen for this many days that you never
+        /// named, tagged or wrote a note about
+        #[arg(long, value_name = "DAYS", conflicts_with = "device", value_parser = clap::value_parser!(u32).range(30..=3650))]
+        unseen_for: Option<u32>,
+        /// Don't ask first
+        #[arg(long, short, requires = "unseen_for")]
+        yes: bool,
+    },
     /// Say two entries are one device (e.g. a phone that changed its private
     /// address); the older entry's name, notes and history move to the first
+    #[command(
+        after_help = "Examples:\n  nattowok merge 192.168.1.88 \"Sam's phone\"   # they're one device\n  nattowok merge \"Sam's phone\" --undo        # they weren't: split them again\n  nattowok merge \"Sam's phone\" --confirm     # NattoWok recognised it correctly"
+    )]
     Merge {
         /// The device as it is now (name, IP or MAC)
         device: String,
         /// The earlier entry it should take over
-        earlier: String,
+        #[arg(required_unless_present_any = ["undo", "confirm"])]
+        earlier: Option<String>,
+        /// Undo the device's latest merge (including one NattoWok made on its
+        /// own) and remember that the two are different devices
+        #[arg(long, conflicts_with_all = ["earlier", "confirm"])]
+        undo: bool,
+        /// Confirm a device NattoWok recognised on its own, so it gets back
+        /// the "recognised" mark the earlier entry had
+        #[arg(long, conflicts_with = "earlier")]
+        confirm: bool,
     },
     /// Watch devices answer in real time. Unplug something and see which one
     /// stops answering: the easy way to work out what a mystery device is
@@ -180,14 +221,36 @@ pub(crate) enum Command {
         #[arg(long)]
         notify: bool,
     },
-    /// Open the dashboard on your phone: shows a link and QR code
+    /// Use the dashboard from your phone: turns phone access on (for this
+    /// network only) and shows a one-time pairing code and QR code
     Phone {
-        /// Turn phone access off
-        #[arg(long, conflicts_with = "new_link")]
+        /// Turn phone access off (paired phones stay paired for next time)
+        #[arg(long, conflicts_with_all = ["admin", "unpair_all"])]
         off: bool,
-        /// Make a new link; the old one stops working
+        /// Let the phone make changes (scan, rename, accept warnings); otherwise it can only look
         #[arg(long)]
-        new_link: bool,
+        admin: bool,
+        /// Remove every paired phone first
+        #[arg(long, alias = "new-link")]
+        unpair_all: bool,
+    },
+    /// Make a one-time pairing code, e.g. for a dashboard started with
+    /// `--listen 0.0.0.0:7878` on a computer without a screen
+    Pair {
+        /// Let the device make changes; otherwise it can only look
+        #[arg(long)]
+        admin: bool,
+    },
+    /// List paired phones and browsers, or remove them
+    Paired {
+        /// Remove the paired device with this id
+        #[arg(long)]
+        remove: Option<String>,
+        /// Remove every paired device
+        #[arg(long, conflicts_with = "remove")]
+        all: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// Get alerts on your phone (ntfy, Telegram, Discord or a webhook)
     Alerts {
@@ -206,6 +269,25 @@ pub(crate) enum Command {
         /// Write to a file instead of the terminal
         #[arg(long, short)]
         output: Option<PathBuf>,
+    },
+    /// Save everything NattoWok remembers to one file: settings, devices, outages, coverage and speed tests.
+    /// Leaves out phone pairings and room checks
+    Backup {
+        /// Where to write it (default: nattowok-<date>.nattowok-backup in this folder)
+        file: Option<PathBuf>,
+    },
+    /// Replace everything NattoWok remembers with a backup. What's there now is saved first
+    Restore {
+        file: PathBuf,
+        /// Don't ask first
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Delete everything NattoWok remembers. This can't be undone
+    DeleteData {
+        /// Don't ask first
+        #[arg(long, short)]
+        yes: bool,
     },
     /// Where your router keeps the settings NattoWok suggests changing
     Router,
@@ -230,6 +312,45 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
+}
+
+impl Command {
+    /// Whether this command was asked for JSON. Then stdout holds JSON and
+    /// nothing else, errors included.
+    pub(crate) fn json(&self) -> bool {
+        match self {
+            Command::Scan { json, .. }
+            | Command::Devices { json }
+            | Command::Doctor { json }
+            | Command::Outages { json, .. }
+            | Command::Coverage { json, .. }
+            | Command::RoomCheck { json, .. }
+            | Command::Speed { json, .. }
+            | Command::Plan { json, .. }
+            | Command::Ports { json, .. }
+            | Command::Why { json, .. }
+            | Command::Paired { json, .. }
+            | Command::Info { json } => *json,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum FailOn {
+    Low,
+    Medium,
+    High,
+}
+
+impl FailOn {
+    pub(crate) fn severity(self) -> Severity {
+        match self {
+            FailOn::Low => Severity::Low,
+            FailOn::Medium => Severity::Medium,
+            FailOn::High => Severity::High,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -268,6 +389,9 @@ pub(crate) enum ServiceAction {
         /// Don't show desktop notifications
         #[arg(long)]
         no_notifications: bool,
+        /// Address for its dashboard [default: 127.0.0.1:7878]
+        #[arg(long)]
+        listen: Option<SocketAddr>,
     },
     /// Stop and remove the background service
     Uninstall,

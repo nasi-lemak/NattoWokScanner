@@ -1,5 +1,6 @@
 "use strict";
-// Translating the dashboard. Loaded first.
+// Translating the dashboard. Loaded first; it then loads the one language
+// the page needs.
 //
 // Pages are written in English. Each language registers a dictionary from
 // English text to its own; text on the page is swapped as it's rendered
@@ -10,14 +11,14 @@
 
 const I18N = {
   lang: "en",
-  languages: { en: "English" },
+  // Each in its own name, so anyone can find theirs.
+  languages: { en: "English", ms: "Bahasa Melayu", "zh-CN": "简体中文", id: "Bahasa Indonesia", ta: "தமிழ்" },
   dicts: {},
   exact: new Map(),
   patterns: [],
 };
 
-function registerLanguage(code, name, dict) {
-  I18N.languages[code] = name;
+function registerLanguage(code, dict) {
   I18N.dicts[code] = dict;
 }
 
@@ -131,7 +132,8 @@ function translateTree(root) {
 }
 
 function startTranslating() {
-  I18N.lang = pickLanguage();
+  // Its file didn't arrive: English is better than nothing.
+  if (!I18N.dicts[I18N.lang]) I18N.lang = "en";
   document.documentElement.lang = I18N.lang;
   if (I18N.lang === "en") return;
   compileDictionary(I18N.dicts[I18N.lang]);
@@ -144,4 +146,11 @@ function startTranslating() {
       else r.addedNodes.forEach((n) => translateTree(n));
     }
   }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+}
+
+// The scripts after this one translate as they start, so the language has to
+// be there first: written into the page, it loads before they run.
+I18N.lang = pickLanguage();
+if (I18N.lang !== "en" && typeof document !== "undefined") {
+  document.write(`<script src="/js/lang-${I18N.lang}.js"></${"script"}>`);
 }

@@ -31,6 +31,17 @@ pub enum AlertTarget {
     },
 }
 
+/// Drops `user:password@` from a URL before showing it.
+fn strip_userinfo(url: &str) -> String {
+    let (scheme, rest) = match url.split_once("://") {
+        Some((scheme, rest)) => (format!("{scheme}://"), rest),
+        None => (String::new(), url),
+    };
+    let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    if path.is_empty() && !rest.contains('/') { format!("{scheme}{host}") } else { format!("{scheme}{host}/{path}") }
+}
+
 fn mask(secret: &str) -> String {
     let tail: String = secret.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
     format!("…{tail}")
@@ -40,17 +51,32 @@ impl AlertTarget {
     /// For showing in lists without revealing the secret parts.
     pub fn describe(&self) -> String {
         match self {
-            AlertTarget::Ntfy { url } => match url.rsplit_once('/') {
+            AlertTarget::Ntfy { url } => match strip_userinfo(url).rsplit_once('/') {
                 Some((server, topic)) => format!("ntfy: {server}/{}", mask(topic)),
                 None => "ntfy".into(),
             },
             AlertTarget::Telegram { chat_id, .. } => format!("Telegram chat {}", mask(chat_id)),
             AlertTarget::Discord { .. } => "Discord channel webhook".into(),
             AlertTarget::Webhook { url } => {
-                let host = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or(url);
+                let url = strip_userinfo(url);
+                let host = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or(&url).to_string();
                 format!("Webhook to {host}")
             }
         }
+    }
+
+    /// A stable identifier for this target that doesn't reveal its secrets,
+    /// so the dashboard removes exactly the one shown (not whatever is at a
+    /// position that may have changed meanwhile).
+    pub fn id(&self) -> String {
+        let text = serde_json::to_string(self).unwrap_or_default();
+        // FNV-1a: not for security, only to tell targets apart.
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in text.bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{h:016x}")
     }
 
     /// Catches typos before the first alert is lost.
@@ -81,11 +107,39 @@ impl AlertTarget {
                 "a Discord webhook address starts with https://discord.com/api/webhooks/"
             ),
             AlertTarget::Webhook { url } => {
-                anyhow::ensure!(url_ok(url), "the webhook address must start with http:// or https://")
+                anyhow::ensure!(url_ok(url), "the webhook address must start with http:// or https://");
+                check_address(url)?;
             }
+        }
+        if let AlertTarget::Ntfy { url } = self {
+            check_address(url)?;
         }
         Ok(())
     }
+}
+
+/// An http(s) address with a host, and nothing that could split or bend
+/// the request it's turned into: no spaces or control characters, no
+/// user name or password, no fragment.
+fn check_address(url: &str) -> Result<()> {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let authority = rest.split(['/', '?']).next().unwrap_or("");
+    anyhow::ensure!(
+        !url.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "the address can't contain spaces or line breaks"
+    );
+    anyhow::ensure!(
+        !authority.contains('@'),
+        "put the user name or password somewhere else; the address can't contain one"
+    );
+    anyhow::ensure!(!url.contains('#'), "the address can't contain a # part");
+    let host =
+        authority.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map_or(authority, |(h, _)| h);
+    anyhow::ensure!(
+        !host.is_empty(),
+        "the address needs a host name, e.g. http://homeassistant.local:8123/api/webhook/…"
+    );
+    Ok(())
 }
 
 /// A hard-to-guess ntfy topic: anyone who knows a topic name can read it.
@@ -149,8 +203,11 @@ async fn post(url: &str, json: &str) -> Result<()> {
         #[cfg(not(feature = "tls"))]
         bail!("this build can only send alerts to http:// addresses")
     };
+    // Only the status: what a server says back isn't shown, so an alert
+    // address can't be used to read pages from other machines.
+    let _ = text;
     if !(200..300).contains(&status) {
-        bail!("the service answered {status}: {}", text.chars().take(200).collect::<String>());
+        bail!("the service answered with HTTP status {status}");
     }
     Ok(())
 }
@@ -187,6 +244,26 @@ mod tests {
         tg.validate().unwrap();
         assert!(!tg.describe().contains("ABC"));
         assert!(random_ntfy_url().starts_with("https://ntfy.sh/nattowok-"));
+    }
+
+    #[test]
+    fn webhook_addresses_must_be_plain() {
+        let hook = |u: &str| AlertTarget::Webhook { url: u.into() }.validate();
+        hook("http://homeassistant.local:8123/api/webhook/abc").unwrap();
+        // Home Assistant on this same machine is a normal setup.
+        hook("http://127.0.0.1:8123/api/webhook/abc").unwrap();
+        for bad in [
+            "http://user:pw@example.com/x",
+            "http://example.com/x y",
+            "http://example.com/x\r\nHost: other",
+            "http://example.com/x#frag",
+            "http:///x",
+            "http://:80/x",
+            "ftp://example.com/x",
+        ] {
+            assert!(hook(bad).is_err(), "{bad}");
+        }
+        assert!(AlertTarget::Ntfy { url: "https://ntfy.sh/top ic".into() }.validate().is_err());
     }
 
     #[test]

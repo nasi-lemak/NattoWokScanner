@@ -68,9 +68,11 @@ function presenceSummary(d) {
     while (len < 24 && usual[(start + len) % 24]) len++;
     if (len > best.len) best = { start, len };
   }
-  const hh = (h) => `${String(h % 24).padStart(2, "0")}:00`;
+  const hh = (h) => fmtTime(new Date(2026, 0, 1, h % 24).getTime());
   let pattern;
-  if (!sessions.length) pattern = "Not seen online in the last week.";
+  // One or two days say nothing about habits.
+  if (days.size < 3 && sessions.length) pattern = "Not enough days yet to show a pattern.";
+  else if (!sessions.length) pattern = "Not seen online in the last week.";
   else if (usual.every(Boolean)) pattern = "Online around the clock.";
   else if (!best.len) pattern = "Online now and then, with no regular pattern.";
   else pattern = `Usually online between ${hh(best.start)} and ${hh(best.start + best.len)}.`;
@@ -107,7 +109,25 @@ function presenceChart(d) {
   }
   const axis = `<div class="pres-row axis"><span class="pres-day"></span><div class="pres-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>`;
   const key = `<div class="pres-key"><span><i class="sw online"></i>Online</span><span><i class="sw watched"></i>Offline</span><span><i class="sw"></i>Not scanning</span></div>`;
-  return `<div class="presence" role="img" aria-label="${esc(presenceSummary(d))}">${rows.join("")}${axis}</div>${key}`;
+  return `<div class="presence" role="img" aria-label="${esc(presenceSummary(d))}">${rows.join("")}${axis}</div>${key}${presenceList(sessions, watched, today.getTime())}`;
+}
+
+// The same week in words, for keyboards, screen readers and small screens.
+function presenceList(sessions, watched, today) {
+  const rows = [];
+  for (let i = 0; i < 7; i++) {
+    const start = today - i * DAY;
+    const end = start + DAY;
+    const during = (list) => list.filter(([a, b]) => b >= start && a < end);
+    const times = during(sessions).map(([a, b]) => {
+      const [from, to] = [fmtTime(Math.max(a, start)), b >= end ? "24:00" : fmtTime(b)];
+      return from === to ? from : `${from}–${to}`;
+    });
+    const day = i === 0 ? "Today" : new Date(start).toLocaleDateString(LOCALE(), { weekday: "long" });
+    const what = times.length ? times.join(", ") : during(watched).length ? "Not seen" : "NattoWok wasn't scanning";
+    rows.push(`<div><dt>${esc(day)}</dt><dd>${esc(what)}</dd></div>`);
+  }
+  return `<details class="times"><summary>Times as a list</summary><dl>${rows.join("")}</dl></details>`;
 }
 
 const PERSON_KINDS = ["phone", "tablet", "wearable"];
@@ -116,35 +136,108 @@ function whosHome(report) {
   if (!report) return "";
   const people = report.devices.filter((d) => PERSON_KINDS.includes(d.kind) && (d.trusted || d.custom_name));
   if (!people.length) {
-    return `<div class="panel"><h3>Who's home</h3><p>Phones are a good stand-in for people. Name your household's phones (or mark them trusted) and this shows who's home and since when.</p></div>`;
+    return `<div class="panel"><h3>Who's home</h3><p>Phones are a good stand-in for people. Name your household's phones (or mark them as yours) and this shows who's home and since when.</p></div>`;
   }
   people.sort((a, b) => b.online - a.online || name(a).localeCompare(name(b)));
   const chips = people.map((d) => {
     const s = sessionsOf(d);
     const last = s[s.length - 1];
-    const since = d.online && last ? `home since ${fmtWhen(last[0])}` : `away · last seen ${ago(d.last_seen)}`;
-    return `<a class="person ${d.online ? "home" : "away"}" data-device="${esc(d.id)}"><span class="pdot"></span><strong translate="no">${esc(name(d))}</strong><span>${esc(since)}</span></a>`;
+    const old = staleReport(state.data?.report);
+    const since = d.online && last
+      ? (old ? `home at the last scan, ${ago(state.data.report.finished_at)}` : `home since ${fmtWhen(last[0])}`)
+      : `away · last seen ${ago(d.last_seen)}`;
+    return `<button type="button" class="person ${d.online ? "home" : "away"}" data-device="${esc(d.id)}"><span class="pdot"></span><strong translate="no">${esc(name(d))}</strong><span>${esc(since)}</span></button>`;
   }).join("");
   return `<div class="panel"><h3>Who's home</h3><div class="people">${chips}</div><p class="hint">Based on when their phones are on the Wi-Fi. Phones that sleep deeply can briefly look away.</p></div>`;
 }
 
+// ---------- what changed: search and filters ----------
+const EVENT_GROUPS = {
+  devices: ["new_device", "returned", "went_offline", "ip_changed", "recognized", "check_returning"],
+  security: ["new_finding", "finding_fixed", "new_open_port"],
+};
+const EVENTS_PAGE = 100;
+const changes = { group: "all", query: "", shown: EVENTS_PAGE, all: null, newest: null };
+
+// The regular refresh carries only the latest events. The rest is fetched
+// once someone searches, filters or asks for more.
+async function loadAllEvents() {
+  const newest = state.data?.events?.[0]?.at || null;
+  if (changes.all && changes.newest === newest) return;
+  try {
+    changes.all = await api("/api/events");
+    changes.newest = newest;
+  } catch (e) { toastError(e.message); }
+  renderTimeline(state.data?.events || []);
+}
+
+function eventMatches(e) {
+  if (changes.group !== "all" && !EVENT_GROUPS[changes.group].includes(e.kind)) return false;
+  if (!changes.query) return true;
+  const d = e.device_id && state.data?.report?.devices.find((x) => x.id === e.device_id);
+  // What's on screen, the original English, and what the device is called now.
+  return [t(e.message), e.message, d ? name(d) : "", d ? d.ip : ""].join(" ").toLowerCase().includes(changes.query);
+}
+
 function renderTimeline(events) {
-  const el = $("#tab-timeline-body");
-  const home = whosHome(state.data?.report);
+  setHTML($("#timeline-home"), whosHome(state.data?.report));
+  $("#timeline-toolbar").hidden = !events.length;
+  const list = $("#timeline-list");
   if (!events.length) {
-    el.innerHTML = `${home}<div class="empty"><h3>Nothing yet</h3><p>After your second scan, this shows devices that joined, left, changed address or opened new ports.</p></div>`;
+    setHTML(list, `<div class="empty"><h3>Nothing yet</h3><p>After your second scan, this shows devices that joined, left, changed address or opened new ports.</p></div>`);
     return;
   }
+  const filtering = changes.group !== "all" || !!changes.query;
+  const source = changes.all && changes.newest === events[0].at ? changes.all : events;
+  const matching = source.filter(eventMatches);
+  const shown = matching.slice(0, changes.shown);
+  $("#timeline-status").hidden = !filtering;
+  setText($("#timeline-count"), !filtering ? "" : matching.length === 1 ? t("1 change matches") : t("{n} changes match", { n: matching.length }));
+  const known = new Set((state.data?.report?.devices || []).map((d) => d.id));
   let lastDay = "";
-  const html = events.map((e) => {
+  const html = shown.map((e) => {
     const day = new Date(e.at).toLocaleDateString(LOCALE(), { weekday: "long", month: "short", day: "numeric" });
-    const head = day !== lastDay ? `<div class="day">${esc(day)}</div>` : "";
+    const head = day !== lastDay ? `<h3 class="day">${esc(day)}</h3>` : "";
     lastDay = day;
     const time = new Date(e.at).toLocaleTimeString(LOCALE(), { hour: "2-digit", minute: "2-digit" });
-    const msg = e.device_id ? `<a data-device="${esc(e.device_id)}">${esc(e.message)}</a>` : esc(e.message);
+    // A forgotten device has nothing to open.
+    const msg = known.has(e.device_id) ? `<button type="button" class="linklike plain" data-device="${esc(e.device_id)}">${esc(e.message)}</button>`
+      : e.kind === "new_finding" ? `<button type="button" class="linklike plain" data-goto-tab="security">${esc(e.message)}</button>` : esc(e.message);
     return `${head}<div class="event ${esc(e.kind)}"><span class="time">${esc(time)}</span><span class="ev-dot"></span><span>${msg}</span></div>`;
   }).join("");
-  el.innerHTML = home + html;
-  const recent = events.filter((e) => ["new_device", "new_finding", "new_open_port"].includes(e.kind) && Date.now() - new Date(e.at) < 86400000).length;
-  $("#tab-timeline-count").textContent = recent || "";
+  // The server keeps more than the regular refresh carries.
+  const more = matching.length > shown.length || (source === events && events.length >= 300);
+  setHTML(list, !shown.length
+    ? `<div class="empty"><h3>No changes match</h3><p>Try another word or filter.</p></div>`
+    : `${html}${more ? `<p class="more"><button type="button" class="btn small" id="events-more">Show older changes</button></p>` : ""}`);
+  const recent = events.filter((e) => ["new_device", "new_finding", "new_open_port", "check_returning"].includes(e.kind) && Date.now() - new Date(e.at) < 86400000).length;
+  setText($("#tab-timeline-count"), recent || "");
 }
+
+function filterChanges(group, query) {
+  changes.group = group;
+  changes.query = query.trim().toLowerCase();
+  changes.shown = EVENTS_PAGE;
+  $("#event-search").value = query;
+  $$("#event-filters .chip").forEach((c) => { const on = c.dataset.eventFilter === group; c.classList.toggle("active", on); c.setAttribute("aria-pressed", String(on)); });
+  renderTimeline(state.data?.events || []);
+  loadAllEvents();
+}
+const showChangesOf = (what) => filterChanges("all", what);
+$("#event-filters").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-event-filter]");
+  if (b) filterChanges(b.dataset.eventFilter, $("#event-search").value);
+});
+$("#events-clear").addEventListener("click", () => filterChanges("all", ""));
+$("#event-search").addEventListener("input", (e) => {
+  changes.query = e.target.value.trim().toLowerCase();
+  changes.shown = EVENTS_PAGE;
+  renderTimeline(state.data?.events || []);
+  if (changes.query) loadAllEvents();
+});
+$("#timeline-list").addEventListener("click", (e) => {
+  if (e.target.id !== "events-more") return;
+  changes.shown += EVENTS_PAGE;
+  renderTimeline(state.data?.events || []);
+  loadAllEvents();
+});

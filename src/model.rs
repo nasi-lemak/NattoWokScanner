@@ -152,6 +152,23 @@ pub enum FixTopic {
     Firmware,
 }
 
+/// The tag that records "I don't recognise this".
+pub const UNRECOGNISED: &str = "unrecognised";
+
+/// What the owner said about a device.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Review {
+    Yours,
+    /// The owner looked and doesn't know it. That's an answer: it isn't
+    /// "to review" any more, and is never marked as theirs in bulk.
+    Unrecognised,
+    /// Connected, and not answered for.
+    ToReview,
+    /// Not answered for and not connected: asked about once it's back.
+    Later,
+}
+
 /// A security or hygiene observation, written for non-experts.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Finding {
@@ -246,6 +263,69 @@ pub struct Device {
     /// When it was online recently (filled in for display only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presence: Vec<Session>,
+    /// Whether it's online right now, as far as NattoWok can tell (filled in
+    /// for display only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Presence>,
+    /// Whose it is, as far as the owner said (filled in for display only,
+    /// from [`Device::review`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
+    /// It was joined with an earlier entry (filled in for display only), so
+    /// people can confirm or undo that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged: Option<MergeInfo>,
+}
+
+/// A device's latest merge with an earlier entry, as the dashboard shows it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MergeInfo {
+    /// The earlier entry's name.
+    pub name: String,
+    pub at: DateTime<Utc>,
+    /// NattoWok did it on its own, recognising a device with a new address.
+    pub automatic: bool,
+    /// Nobody has said yet whether it's really the same device.
+    pub unconfirmed: bool,
+    /// The earlier entry was marked as recognised; that wasn't carried over
+    /// until someone confirms.
+    pub was_trusted: bool,
+    pub reasons: Vec<String>,
+}
+
+/// How sure NattoWok is that a device is online or offline. A single missed
+/// answer isn't proof a device left: phones sleep, Wi-Fi drops packets, and a
+/// scan can miss things.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Presence {
+    /// Answered the latest scan.
+    Online,
+    /// Didn't answer the latest scan(s), but not enough of them in a row to
+    /// call it offline.
+    NotResponding,
+    /// A phone, tablet or watch that stopped answering: these sleep to save
+    /// battery, so it may still be here.
+    Asleep,
+    /// Missed several scans in a row.
+    Offline,
+    /// Its last address is outside the part of the network scanned last.
+    OutsideCoverage,
+    /// No scan has run for a while, so nobody knows.
+    NotWatched,
+}
+
+impl Presence {
+    pub fn label(self) -> &'static str {
+        match self {
+            Presence::Online => "Online",
+            Presence::NotResponding => "Not responding",
+            Presence::Asleep => "Probably asleep",
+            Presence::Offline => "Probably offline",
+            Presence::OutsideCoverage => "Outside the scanned range",
+            Presence::NotWatched => "Not checked recently",
+        }
+    }
 }
 
 /// A stretch of time a device was seen online in consecutive scans.
@@ -302,6 +382,60 @@ impl Device {
             detected_kind: None,
             detected_confidence: None,
             presence: Vec::new(),
+            status: None,
+            review: None,
+            merged: None,
+        }
+    }
+
+    /// Cleans every string the device (or anything pretending to be it)
+    /// sent, before it's kept or shown. See [`crate::untrusted`].
+    pub fn sanitize(&mut self) {
+        use crate::untrusted::{NAME, TEXT, clean_in_place, clean_opt};
+        clean_in_place(&mut self.name, NAME);
+        clean_opt(&mut self.hostname, NAME);
+        clean_opt(&mut self.netbios_name, NAME);
+        clean_opt(&mut self.model, NAME);
+        clean_opt(&mut self.vendor, NAME);
+        for e in &mut self.evidence {
+            clean_in_place(&mut e.detail, TEXT);
+        }
+        for p in &mut self.open_ports {
+            clean_in_place(&mut p.service, NAME);
+            clean_opt(&mut p.banner, TEXT);
+        }
+        // A device can announce any number of services; a few dozen is plenty.
+        self.advertised.truncate(64);
+        for a in &mut self.advertised {
+            clean_in_place(&mut a.service, NAME);
+            clean_in_place(&mut a.description, TEXT);
+            clean_opt(&mut a.instance, NAME);
+        }
+        if let Some(u) = &mut self.upnp {
+            clean_opt(&mut u.friendly_name, NAME);
+            clean_opt(&mut u.manufacturer, NAME);
+            clean_opt(&mut u.model, NAME);
+            clean_opt(&mut u.device_type, NAME);
+            clean_opt(&mut u.server, TEXT);
+        }
+        if self.name.is_empty() {
+            self.name = self.ip.to_string();
+        }
+    }
+
+    /// Whose it is. The one definition behind every counter, filter, badge
+    /// and review queue; see docs/ux-review.md.
+    pub fn review(&self) -> Review {
+        if self.is_self || self.trusted {
+            Review::Yours
+        } else if self.tags.iter().any(|t| t == UNRECOGNISED) {
+            Review::Unrecognised
+        } else if self.is_gateway {
+            Review::Yours
+        } else if self.online {
+            Review::ToReview
+        } else {
+            Review::Later
         }
     }
 
@@ -383,6 +517,12 @@ pub struct ScanReport {
     /// Network-wide findings (per-device ones live on each device too).
     pub findings: Vec<Finding>,
     pub health_score: u8,
+    /// What the score would be if dismissed warnings still counted.
+    #[serde(default = "full_score")]
+    pub score_with_dismissed: u8,
+    /// Things the score can't take into account because they weren't checked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub score_gaps: Vec<String>,
     /// Things that limited this scan, e.g. a missing `ping` command.
     #[serde(default)]
     pub notes: Vec<String>,
@@ -394,6 +534,36 @@ pub struct ScanReport {
     /// Where this router keeps its settings (filled in for display).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub router_guide: Option<crate::routers::RouterGuide>,
+    /// What this scan could and couldn't check.
+    #[serde(default)]
+    pub scope: ScanScope,
+}
+
+fn full_score() -> u8 {
+    100
+}
+
+/// What a scan covered, so a partial scan isn't mistaken for a full one:
+/// devices it didn't look at aren't called offline, and issues it didn't
+/// check aren't called fixed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScanScope {
+    /// Open ports were checked.
+    #[serde(default = "default_true")]
+    pub ports: bool,
+    /// Hardware (MAC) addresses could be read. Without them devices can't be
+    /// told apart reliably, so nobody new is added and nobody goes offline.
+    #[serde(default = "default_true")]
+    pub hardware_addresses: bool,
+    /// The scanned range is part of this computer's own network.
+    #[serde(default = "default_true")]
+    pub own_network: bool,
+}
+
+impl Default for ScanScope {
+    fn default() -> Self {
+        ScanScope { ports: true, hardware_addresses: true, own_network: true }
+    }
 }
 
 impl ScanReport {

@@ -12,7 +12,7 @@
 //! A copy is built in; `nattowok update-flaws` downloads the current list.
 
 use std::path::{Path, PathBuf};
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
@@ -156,48 +156,82 @@ pub fn init(data_dir: &Path) {
 }
 
 /// The loaded list and the modification time of the downloaded file it came
-/// from; replaced when the file changes (see `oui::refresh`).
-static CATALOG: RwLock<Option<(&'static Catalog, Option<SystemTime>)>> = RwLock::new(None);
+/// from; replaced when the file changes (see `oui::refresh`). Callers hold an
+/// `Arc`, so an old list is freed once nobody uses it.
+static CATALOG: RwLock<Option<(Arc<Catalog>, Option<SystemTime>)>> = RwLock::new(None);
 
 fn downloaded_mtime() -> Option<SystemTime> {
     let dir = OVERRIDE_DIR.get()?;
     std::fs::metadata(dir.join(UPDATED_FILE)).and_then(|m| m.modified()).ok()
 }
 
-pub fn catalog() -> &'static Catalog {
-    if let Some((c, _)) = *CATALOG.read().unwrap() {
-        return c;
+pub fn catalog() -> Arc<Catalog> {
+    if let Some((c, _)) = &*CATALOG.read().unwrap() {
+        return Arc::clone(c);
     }
     let mut w = CATALOG.write().unwrap();
-    if let Some((c, _)) = *w {
-        return c;
+    if let Some((c, _)) = &*w {
+        return Arc::clone(c);
     }
-    let c: &'static Catalog = Box::leak(Box::new(load_catalog()));
-    *w = Some((c, downloaded_mtime()));
+    let c = Arc::new(load_catalog(OVERRIDE_DIR.get().map(PathBuf::as_path)));
+    *w = Some((Arc::clone(&c), downloaded_mtime()));
     c
 }
 
 /// Re-reads the list if a newer download has been saved since it was loaded.
 pub fn refresh() {
     let now = downloaded_mtime();
-    let stale = CATALOG.read().unwrap().is_some_and(|(_, loaded)| loaded != now);
+    let stale = CATALOG.read().unwrap().as_ref().is_some_and(|(_, loaded)| *loaded != now);
     if stale {
-        let c: &'static Catalog = Box::leak(Box::new(load_catalog()));
+        let c = Arc::new(load_catalog(OVERRIDE_DIR.get().map(PathBuf::as_path)));
         *CATALOG.write().unwrap() = Some((c, now));
     }
 }
 
-fn load_catalog() -> Catalog {
-    {
-        let built_in: Catalog = serde_json::from_str(BUILT_IN).unwrap_or_default();
-        let downloaded = OVERRIDE_DIR
-            .get()
-            .and_then(|d| std::fs::read_to_string(d.join(UPDATED_FILE)).ok())
-            .and_then(|t| serde_json::from_str::<Catalog>(&t).ok());
-        match downloaded {
-            Some(d) if d.version >= built_in.version => d,
-            _ => built_in,
-        }
+/// A catalog version ("2026.11.20", CISA's dates) as numbers, so that
+/// "2026.11.20" is newer than "2026.9.30". None if it isn't one.
+fn parse_version(version: &str) -> Option<Vec<u64>> {
+    let parts: Option<Vec<u64>> = version.trim().split(['.', '-']).map(|p| p.parse().ok()).collect();
+    parts.filter(|p| !p.is_empty())
+}
+
+/// Whether catalog version `a` is older than `b`. Missing parts count as 0.
+/// None if either isn't a version.
+fn is_older(a: &str, b: &str) -> Option<bool> {
+    let (mut a, mut b) = (parse_version(a)?, parse_version(b)?);
+    let len = a.len().max(b.len());
+    a.resize(len, 0);
+    b.resize(len, 0);
+    Some(a < b)
+}
+
+/// Which list to use: a download unless it's older than the built-in one
+/// (after an upgrade) or its version can't be read.
+fn choose(built_in: Catalog, downloaded: Option<Catalog>) -> Catalog {
+    match downloaded {
+        Some(d) if is_older(&d.version, &built_in.version) == Some(false) => d,
+        _ => built_in,
+    }
+}
+
+fn load_catalog(dir: Option<&Path>) -> Catalog {
+    let built_in: Catalog = serde_json::from_str(BUILT_IN).unwrap_or_default();
+    let downloaded = dir
+        .and_then(|d| std::fs::read_to_string(d.join(UPDATED_FILE)).ok())
+        .and_then(|t| serde_json::from_str::<Catalog>(&t).ok());
+    choose(built_in, downloaded)
+}
+
+/// Refuses a downloaded catalog older than the one in use: older lists can
+/// leave out flaws that attackers have started using since.
+#[cfg(any(feature = "tls", test))]
+fn check_not_older(downloaded: &str, current: &str) -> Result<()> {
+    match is_older(downloaded, current) {
+        Some(false) => Ok(()),
+        Some(true) => anyhow::bail!(
+            "the downloaded list (catalog {downloaded}) is older than the one in use (catalog {current}); keeping the current list"
+        ),
+        None => anyhow::bail!("the downloaded list has no catalog date NattoWok understands; keeping the current list"),
     }
 }
 
@@ -214,11 +248,9 @@ pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
         "the download looks incomplete ({} entries); keeping the current list",
         catalog.flaws.len()
     );
-    std::fs::create_dir_all(data_dir)?;
-    let path = data_dir.join(UPDATED_FILE);
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&catalog)?)?;
-    std::fs::rename(&tmp, &path)?;
+    // Nor may an older one (a stale mirror, or someone replaying an old copy).
+    check_not_older(&catalog.version, &load_catalog(Some(data_dir)).version)?;
+    crate::files::write_json(&data_dir.join(UPDATED_FILE), &catalog)?;
     refresh();
     Ok(format!(
         "catalog {} with {} entries for home routers, cameras and storage (was {before})",
@@ -227,10 +259,48 @@ pub async fn download(data_dir: &Path) -> anyhow::Result<String> {
     ))
 }
 
-/// Whether `token` appears in `hay` and isn't the start of a longer model
-/// number ("AC15" isn't in "AC1500").
-fn has_model(hay: &str, token: &str) -> bool {
-    hay.match_indices(token).any(|(i, _)| !hay[i + token.len()..].starts_with(|c: char| c.is_ascii_digit()))
+/// Whether a model name (from [`norm`]) appears in `text` as a name of its
+/// own: "AC15" is in "Tenda AC-15 V2" and "TendaAC15", but not in "AC1500"
+/// or "MAC15".
+fn has_model(text: &str, token: &str) -> bool {
+    let mut hay = String::new();
+    // Where in `hay` a name can start.
+    let mut starts = Vec::new();
+    let mut before = None::<char>;
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            starts.push(
+                before.is_none_or(|b| !b.is_ascii_alphanumeric() || (b.is_ascii_lowercase() && c.is_ascii_uppercase())),
+            );
+            hay.push(c.to_ascii_uppercase());
+        }
+        before = Some(c);
+    }
+    hay.match_indices(token)
+        .any(|(i, _)| starts[i] && !hay[i + token.len()..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// Short stable code for a set of flaws, so that dismissing today's flaws
+/// doesn't hide one found later.
+fn set_code(flaws: &[&Flaw]) -> String {
+    let mut ids: Vec<&str> = flaws.iter().map(|f| f.cve.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let hash =
+        ids.join(",").bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{:08x}", hash as u32)
+}
+
+/// The id a flaw warning had before it named the set of flaws.
+pub fn old_id(id: &str) -> Option<String> {
+    let (kind, device) = id.split_once(':')?;
+    if kind.starts_with("flaw-brand-") {
+        Some(format!("flaw-brand:{device}"))
+    } else if kind.starts_with("flaw-") && kind != "flaw-brand" {
+        Some(format!("flaw:{device}"))
+    } else {
+        None
+    }
 }
 
 /// The flaws that apply to a device: (matched by model, the model name
@@ -253,13 +323,12 @@ pub fn matching<'a>(d: &Device, catalog: &'a Catalog) -> (Vec<(&'a Flaw, String)
         texts.extend(u.model.as_deref());
         texts.extend(u.friendly_name.as_deref());
     }
-    texts.extend(d.hostname.as_deref());
+    // Not the hostname: people choose those themselves.
     texts.extend(d.open_ports.iter().filter_map(|p| p.banner.as_deref()));
-    let hay = norm(&texts.join(" "));
     let mut by_model = Vec::new();
     let mut by_family = Vec::new();
     for f in catalog.flaws.iter().filter(|f| f.vendor == *brand) {
-        if let Some(m) = f.models.iter().find(|m| has_model(&hay, m)) {
+        if let Some(m) = f.models.iter().find(|m| texts.iter().any(|t| has_model(t, m))) {
             by_model.push((f, m.clone()));
         } else if d.kind == *kind
             && family.iter().any(|p| *p == "*" || f.product.to_lowercase().contains(&p.to_lowercase()))
@@ -280,7 +349,7 @@ fn cves(list: &[&Flaw]) -> String {
 }
 
 pub fn findings(d: &Device) -> Vec<Finding> {
-    findings_with(d, catalog())
+    findings_with(d, &catalog())
 }
 
 pub fn findings_with(d: &Device, catalog: &Catalog) -> Vec<Finding> {
@@ -304,10 +373,10 @@ pub fn findings_with(d: &Device, catalog: &Catalog) -> Vec<Finding> {
         let fix = if unsupported {
             "The maker no longer fixes this model. Replace it when you can. Until then, make sure remote management is off and its admin page isn't reachable from the internet."
         } else {
-            "Update its firmware to the latest version, from its app or admin page, and turn on automatic updates if it has them. NattoWok can't see which version it runs, so if it's already up to date you may be safe."
+            "Update its firmware to the latest version, from its app or admin page, and turn on automatic updates if it has them. NattoWok can't see which version it runs: if it's up to date, accept this, and you'll be told if another flaw is added."
         };
         return vec![Finding {
-            id: format!("flaw:{}", d.id),
+            id: format!("flaw-{}:{}", set_code(&flaws), d.id),
             severity: if unsupported { Severity::High } else { Severity::Medium },
             title: format!("{name} is a model attackers are targeting"),
             explanation: format!(
@@ -324,8 +393,9 @@ pub fn findings_with(d: &Device, catalog: &Catalog) -> Vec<Finding> {
     }
     if let Some(latest) = by_family.first() {
         return vec![Finding {
-            id: format!("flaw-brand:{}", d.id),
-            severity: Severity::Low,
+            id: format!("flaw-brand-{}:{}", set_code(&by_family), d.id),
+            // Advice, not a known problem: this model may not be affected.
+            severity: Severity::Info,
             title: format!("Keep {name} updated: attackers target {} {}", latest.vendor, latest.product),
             explanation: format!(
                 "The US cybersecurity agency (CISA) lists {} in {} {} that attackers have used, most recently added {}: {} ({}).",
@@ -449,7 +519,7 @@ mod tests {
         let c = from_kev(KEV).unwrap();
         let router = findings_with(&device("Routerboard.com", Some("hAP ax2"), DeviceKind::Router), &c);
         assert_eq!(router.len(), 1);
-        assert_eq!(router[0].severity, Severity::Low);
+        assert_eq!(router[0].severity, Severity::Info, "it may not be affected");
         assert!(router[0].title.contains("MikroTik RouterOS"));
         assert!(findings_with(&device("Routerboard.com", None, DeviceKind::Computer), &c).is_empty());
     }
@@ -458,5 +528,73 @@ mod tests {
     fn built_in_list_loads() {
         let c: Catalog = serde_json::from_str(BUILT_IN).unwrap();
         assert!(c.flaws.len() > 50, "built-in list looks empty");
+        assert!(parse_version(&c.version).is_some_and(|v| v.len() == 3), "{} isn't YYYY.MM.DD", c.version);
+    }
+
+    #[test]
+    fn parses_catalog_versions() {
+        assert_eq!(parse_version("2026.11.20"), Some(vec![2026, 11, 20]));
+        assert_eq!(parse_version("2026-09-30"), Some(vec![2026, 9, 30]));
+        assert_eq!(parse_version(""), None);
+        assert_eq!(parse_version("2026.11.x"), None);
+        assert_eq!(parse_version("latest"), None);
+        // Compared as numbers, not text: "2026.9.30" < "2026.11.20".
+        assert_eq!(is_older("2026.9.30", "2026.11.20"), Some(true));
+        assert_eq!(is_older("2026.11.20", "2026.9.30"), Some(false));
+        assert_eq!(is_older("2026.11.20", "2026.11.20"), Some(false));
+        assert_eq!(is_older("2027.1", "2026.12.31"), Some(false));
+        assert_eq!(is_older("2026.11", "2026.11.1"), Some(true));
+        assert_eq!(is_older("junk", "2026.11.20"), None);
+    }
+
+    #[test]
+    fn older_downloads_are_refused() {
+        let err = check_not_older("2026.10.01", "2026.11.20").unwrap_err().to_string();
+        assert_eq!(
+            err,
+            "the downloaded list (catalog 2026.10.01) is older than the one in use (catalog 2026.11.20); keeping the current list"
+        );
+        assert!(check_not_older("2026.11.20", "2026.11.20").is_ok(), "the same catalog again is fine");
+        assert!(check_not_older("2026.12.01", "2026.11.20").is_ok());
+        assert!(check_not_older("2026.12.1", "2026.9.30").is_ok());
+        assert!(check_not_older("soon", "2026.11.20").is_err());
+
+        // A download older than the built-in list (e.g. after an upgrade) isn't used.
+        let built_in = Catalog { version: "2026.11.20".into(), flaws: vec![] };
+        let old = Catalog { version: "2026.9.30".into(), ..Default::default() };
+        let new = Catalog { version: "2026.12.01".into(), ..Default::default() };
+        assert_eq!(choose(built_in.clone(), Some(old)).version, "2026.11.20");
+        assert_eq!(choose(built_in.clone(), Some(new)).version, "2026.12.01");
+        assert_eq!(choose(built_in.clone(), Some(built_in.clone())).version, "2026.11.20");
+        let junk = Catalog { version: "junk".into(), ..Default::default() };
+        assert_eq!(choose(built_in.clone(), Some(junk)).version, "2026.11.20");
+        assert_eq!(choose(built_in, None).version, "2026.11.20");
+    }
+
+    #[test]
+    fn model_names_match_whole_and_not_across_texts() {
+        for yes in ["AC9", "Tenda AC-9", "TendaAC9", "AC9 V3.0", "router (AC9)"] {
+            assert!(has_model(yes, "AC9"), "{yes}");
+        }
+        for no in ["AC95", "MAC9", "tenda-mac9f3", "A C 95", ""] {
+            assert!(!has_model(no, "AC9"), "{no}");
+        }
+        let c = from_kev(KEV).unwrap();
+        let mut d = device("Shenzhen Tenda Technology", Some("AC1206"), DeviceKind::Router);
+        d.hostname = Some("ac9".into());
+        assert!(findings_with(&d, &c).is_empty(), "people choose hostnames");
+    }
+
+    #[test]
+    fn a_new_flaw_is_a_new_warning() {
+        let mut c = from_kev(KEV).unwrap();
+        let d = device("Shenzhen Tenda Technology", Some("AC15"), DeviceKind::Router);
+        let before = findings_with(&d, &c)[0].id.clone();
+        assert_eq!(findings_with(&d, &c)[0].id, before, "stable");
+        assert_eq!(old_id(&before).unwrap(), format!("flaw:{}", d.id));
+        let mut another = c.flaws.iter().find(|f| f.cve == "CVE-2020-10987").unwrap().clone();
+        another.cve = "CVE-2026-1".into();
+        c.flaws.push(another);
+        assert_ne!(findings_with(&d, &c)[0].id, before);
     }
 }

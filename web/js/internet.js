@@ -16,7 +16,7 @@ function speedPanel(d) {
   const button = `<button class="btn ${last ? "" : "primary"}" id="speed-btn" ${job.running ? "disabled" : ""}>${job.running ? "Testing…" : last ? "Test again" : "Test my speed"}</button>`;
   const head = `<div class="speed-head"><div><h3>Speed and lag under load</h3>
     <p class="hint">Measures download and upload speed, and how much delay grows while the line is busy (the reason calls stutter while someone streams). Uses Cloudflare's speed test: about 15 seconds and up to ~450 MB of data.</p></div>${button}</div>`;
-  if (job.error && !job.running) return `<div class="panel">${head}<p class="badge bad">${esc(job.error)}</p></div>`;
+  if (job.error && !job.running) return `<div class="panel">${head}<p class="badge bad">${esc(errorText(job.error))}</p></div>`;
   if (!last) return `<div class="panel">${head}${planSection(d)}</div>`;
   const busyMs = Math.max(last.loaded_down_ms, last.loaded_up_ms);
   const gradeClass = { A: "good", B: "good", C: "warn", D: "bad", F: "bad" }[last.grade];
@@ -55,20 +55,20 @@ function planSection(d) {
     <p class="hint">${n && !s.speed_tests_here ? "Scheduled tests were set up on another network, so they don't run on this one. Choose again to run them here." : "At different times of day, only on this network and only while NattoWok runs. Each test uses up to ~450 MB, so leave this off on capped plans."}</p>`;
   if (!p) {
     return `<div class="plan"><h4>Are you getting what you pay for?</h4>
-      <p class="hint">Enter the speed your plan promises and NattoWok compares every test with it, by time of day.</p>${form}</div>`;
+      <p class="hint">Enter the speed your plan promises and NattoWok compares every test with it, by time of day.</p>${form}${schedule}</div>`;
   }
   const rows = p.windows.map((w) => {
     const cls = w.down_pct >= 80 ? "good" : w.down_pct >= 50 ? "warn" : "bad";
     const tip = `${w.label}: ${w.median_down} Mbps down${w.up_pct != null ? `, ${w.median_up} Mbps up (${w.up_pct}%)` : ""} · median of ${w.tests} test${w.tests === 1 ? "" : "s"}`;
-    return `<div class="plan-row">
+    return `<div class="plan-row" role="listitem">
       <span>${esc(w.label)}</span>
-      <div class="cov-track plan-track" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, Math.min(100, w.down_pct))}%"></div></div>
+      <div class="cov-track plan-track" aria-hidden="true" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, Math.min(100, w.down_pct))}%"></div></div>
       <span class="cov-val"><strong>${w.down_pct}%</strong> <span class="hint">${w.median_down} Mbps</span></span>
       <span class="hint">${w.tests} test${w.tests === 1 ? "" : "s"}</span>
     </div>`;
   }).join("");
   return `<div class="plan"><h4>${esc(p.headline)}</h4>
-    ${rows ? `<div class="plan-rows" role="table" aria-label="Download speed as a share of your plan, by time of day">${rows}</div><p class="hint">Median download as a share of your plan's ${p.plan_down} Mbps, last ${p.days} days. The full bar is 100%.</p>` : ""}
+    ${rows ? `<div class="plan-rows" role="list" aria-label="Download speed as a share of your plan, by time of day">${rows}</div><p class="hint">Median download as a share of your plan's ${p.plan_down} Mbps, last ${p.days} days. The full bar is 100%.</p>` : ""}
     ${p.notes.map((x) => `<p class="advice-box">💡 ${esc(x)}</p>`).join("")}
     ${form}${schedule}
   </div>`;
@@ -146,10 +146,10 @@ function outagePanel(d) {
     return `<tr><td>${esc(fmtWhen(new Date(x.started).getTime()))}</td><td>${esc(dur)}${x.cut_short ? " <span class=\"hint\">(monitoring stopped)</span>" : ""}</td><td><i class="sw ${OUTAGE_CLASS[x.cause]}"></i> ${esc(label)}</td></tr>`;
   }).join("");
   const running = o.enabled
-    ? `Checking every minute${live.last_check ? ` · last check ${esc(ago(live.last_check))}` : ""} · <a data-outage-log="off">Stop</a>`
-    : `Paused · <a data-outage-log="on">Start again</a>`;
+    ? `Checking every minute${live.last_check ? ` · last check ${esc(ago(live.last_check))}` : ""} · <button type="button" class="linklike" data-outage-log="off">Stop</button>`
+    : `Paused · <button type="button" class="linklike" data-outage-log="on">Start again</button>`;
   const bg = o.enabled && !d.service_mode && !d.background?.installed
-    ? `<br><span>It only checks while NattoWok is open. To keep it going, choose “Run in the background” in the bell menu.</span>` : "";
+    ? `<br><span>It only checks while NattoWok is open. To keep it going, choose “Run in the background” in Settings.</span>` : "";
   return `<div class="panel"><div class="speed-head"><div><h3>Outage log</h3><p class="hint"><span>Network:</span> <span translate="no">${esc(o.network)}</span> · ${running}${bg}</p></div>
       <button class="btn" id="outage-report" ${s.watched_secs ? "" : "disabled"}>Report for your provider</button></div>
     ${status}${tiles}
@@ -185,18 +185,18 @@ function coveragePanel(d) {
       s.bssid ? t("access point …{id}", { id: s.bssid.slice(-5) }) : "",
     ].filter(Boolean).join(" · ");
     const tip = `${s.room}: ${s.reading} (${t(q)})${details ? ` · ${details}` : ""}${s.previous_reading ? ` · ${t("before: {r}", { r: s.previous_reading })}` : ""} · ${t("measured {t_ago}", { t_ago: ago(s.at) })}`;
-    return `<div class="cov-row">
+    return `<div class="cov-row" role="listitem">
       <span class="cov-room" translate="no">${esc(s.room)}</span>
-      <div class="cov-track" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, s.strength ?? 0)}%"></div></div>
+      <div class="cov-track" aria-hidden="true" data-tip="${esc(tip)}"><div class="cov-bar ${cls}" style="width:${Math.max(2, s.strength ?? 0)}%"></div></div>
       <span class="cov-val">${esc(s.reading)} <span class="badge ${cls}">${esc(q)}</span></span>
       <span class="cov-meta hint">${esc(details)}</span>
-      <button class="btn small ghost" data-cov-remove="${esc(s.room)}" aria-label="Remove ${esc(s.room)}">✕</button>
+      <button class="btn small ghost" data-cov-remove="${esc(s.room)}" aria-label="${esc(t("Remove {name}", { name: s.room }))}">✕</button>
     </div>`;
   }).join("");
   const advice = c.advice.map((a) => `<p class="advice-box">💡 ${esc(a)}</p>`).join("");
   return `<div class="panel">${head}${form}
     <h4 class="cov-headline">${esc(c.headline)}</h4>
-    <div class="cov-list" role="table" aria-label="Wi-Fi signal by room">${rows}</div>
+    <div class="cov-list" role="list" aria-label="Wi-Fi signal by room">${rows}</div>
     <p class="hint">Bars show signal strength: longer is stronger. Good is about -67 dBm or better; weak is below -75 dBm.</p>
     ${advice}
   </div>`;
@@ -220,6 +220,8 @@ function internetSection() {
 function selectInternetSection(id) {
   state.internetSection = id;
   try { localStorage.setItem("nattowok-internet-section", id); } catch (_) { /* storage blocked */ }
+  // Its own address, so it can be bookmarked and comes back after a reload.
+  if (state.tab === "doctor") history.replaceState(null, "", `#doctor/${id}`);
   renderDoctor(state.data);
 }
 
@@ -237,7 +239,8 @@ function sectionStatus(id, d) {
   }
   if (id === "speed") {
     if (d.speed?.running) return "running";
-    return d.speed_history?.[0]?.grade || "";
+    const g = d.speed_history?.[0]?.grade;
+    return g ? t("grade {g}", { g }) : "";
   }
   if (id === "wifi") return d.coverage?.spots.length ? String(d.coverage.spots.length) : "";
   return "";
@@ -260,17 +263,19 @@ function renderDoctor(d) {
   const down = d.outages?.live?.down && current !== "outages"
     ? `<div class="banner down-banner"><span><strong>The internet is down right now</strong> (since ${esc(fmtTime(new Date(d.outages.live.down.started).getTime()))}).</span><button class="btn small" data-internet-section="outages">See the outage log</button></div>`
     : "";
-  el.innerHTML = nav + down + body;
+  setHTML(el, nav + down + body);
 }
+
+const CHECK_WORDS = { pass: "Working", warn: "Worth a look", fail: "Not working", skip: "Not checked" };
 
 function diagnoseSection(d) {
   const diag = d.diagnosis;
   const running = d.doctor.running;
   const intro = `<div class="banner" style="background:var(--surface-2)">
-      <span><strong>Is the internet slow or broken?</strong> The doctor tests each step between you and the internet and tells you which one is the problem, and what to try.</span>
-      <button class="btn primary" id="doctor-btn" ${running ? "disabled" : ""}>${running ? "Diagnosing…" : diag ? "Run again" : "Diagnose my connection"}</button>
+      <span><strong>Is the internet slow or broken?</strong> <span>This tests each step between you and the internet, and tells you which one is the problem and what to try.</span></span>
+      <button class="btn primary" id="doctor-btn" ${running ? "disabled" : ""}>${running ? "Checking…" : diag ? "Check again" : "Check my connection"}</button>
     </div>`;
-  if (!diag) return intro + (d.doctor.error ? `<p class="badge bad">${esc(d.doctor.error)}</p>` : "");
+  if (!diag) return intro + (d.doctor.error ? `<p class="badge bad">${esc(errorText(d.doctor.error))}</p>` : "");
   const byId = Object.fromEntries(diag.checks.map((c) => [c.id, c]));
   const hops = HOPS.filter((h) => h.id !== "wifi" || byId.wifi);
   const configuredDns = diag.dns.find((x) => x.configured)?.median_ms;
@@ -280,25 +285,34 @@ function diagnoseSection(d) {
     const ms = c?.latency?.received ? `${c.latency.avg_ms} ms`
       : h.id === "dns" && configuredDns != null ? `${configuredDns} ms`
       : h.id === "wifi" ? wifiReading : "";
-    return `<div class="hop ${c ? c.status : ""}"><div class="dot">${icon(h.icon)}</div><div class="label">${h.label}</div><div class="ms">${esc(ms)}</div></div>`;
+    const said = CHECK_WORDS[c?.status];
+    return `<div class="hop ${c ? c.status : ""}"><div class="dot" aria-hidden="true">${icon(h.icon)}</div><div class="label">${h.label}</div><div class="ms">${esc(ms)}</div>${said ? `<span class="hop-state">${esc(t(said))}</span>` : ""}</div>`;
   }).join("");
-  const checks = diag.checks.map((c) => `<div class="check">
-      <div class="head"><strong>${esc(c.title)}</strong><span class="badge ${{ pass: "good", warn: "warn", fail: "bad", skip: "" }[c.status]}">${esc(c.status)}</span></div>
+  const card = (c) => `<div class="check">
+      <div class="head"><strong>${esc(c.title)}</strong><span class="badge ${{ pass: "good", warn: "warn", fail: "bad", skip: "" }[c.status]}">${esc(CHECK_WORDS[c.status])}</span></div>
       <p>${esc(c.detail)}</p>
-      ${c.latency && c.latency.received ? `<p class="mono" style="color:var(--muted)">min ${c.latency.min_ms} · avg ${c.latency.avg_ms} · max ${c.latency.max_ms} ms · jitter ${c.latency.jitter_ms} ms · loss ${c.latency.loss_pct}%</p>` : ""}
-      ${c.advice ? `<p class="advice">💡 ${esc(c.advice)}</p>` : ""}
+      ${c.advice && c.advice !== diag.summary ? `<p class="advice"><strong>What to try:</strong> <span>${esc(c.advice)}</span></p>` : ""}
       ${routerHelp(c.topic)}
-    </div>`).join("");
+      ${c.latency && c.latency.received ? `<details class="fold" data-key="lat-${esc(c.id)}"><summary>Measurements</summary><p class="mono">min ${c.latency.min_ms} · avg ${c.latency.avg_ms} · max ${c.latency.max_ms} ms · jitter ${c.latency.jitter_ms} ms · loss ${c.latency.loss_pct}%</p></details>` : ""}
+    </div>`;
+  // What needs doing first; what works is one line until it's opened.
+  const wrong = diag.checks.filter((c) => ["warn", "fail"].includes(c.status));
+  const fine = diag.checks.filter((c) => c.status === "pass");
+  const skipped = diag.checks.filter((c) => c.status === "skip");
+  const checks = wrong.map(card).join("") + (fine.length
+    ? `<details class="sec-more" data-key="fine" ${wrong.length ? "" : "open"}><summary><h3 class="sec-head">Nothing wrong here <span class="count">${fine.length}</span></h3></summary>${fine.map(card).join("")}</details>` : "") + (skipped.length
+    ? `<details class="sec-more" data-key="skipped"><summary><h3 class="sec-head">Not checked <span class="count">${skipped.length}</span></h3></summary>${skipped.map(card).join("")}</details>` : "");
   const maxMs = Math.max(1, ...diag.dns.map((x) => x.median_ms || 0));
-  const dns = diag.dns.length ? `<h3 class="day">DNS speed comparison</h3><table class="dns-table"><thead><tr><th>Server</th><th>Answer time</th><th style="width:40%"><span class="sr-only">Compared with the others</span></th></tr></thead><tbody>
+  const dns = diag.dns.length ? `<details class="sec-more" data-key="dns"><summary><h3 class="sec-head">DNS speed comparison</h3></summary>
+    <p class="hint">DNS looks up website names. A few milliseconds make no difference you'd notice; consider switching only if yours is much slower than the others, or fails.</p><table class="dns-table"><thead><tr><th>Server</th><th>Answer time</th><th style="width:40%"><span class="sr-only">Compared with the others</span></th></tr></thead><tbody>
       ${[...diag.dns].sort((a, b) => (a.median_ms ?? 1e9) - (b.median_ms ?? 1e9)).map((x) => `<tr>
         <td>${esc(x.label)} <span class="mono" style="color:var(--muted)">${esc(x.server)}</span> ${x.configured ? '<span class="badge info">in use</span>' : ""}</td>
         <td>${x.median_ms != null ? `${x.median_ms} ms` : "no answer"}${x.failures ? ` <span class="badge warn">${x.failures} failed</span>` : ""}</td>
         <td><div class="bar" style="width:${x.median_ms != null ? Math.max(2, (x.median_ms / maxMs) * 100) : 0}%"></div></td></tr>`).join("")}
-      </tbody></table>` : "";
+      </tbody></table></details>` : "";
+  const old = Date.now() - new Date(diag.at) > 6 * 3600 * 1000;
   return `${intro}
-    <div class="verdict ${diag.status}"><h2>${esc(diag.headline)}</h2><p>${esc(diag.summary)}</p></div>
+    <div class="verdict ${diag.status}"><h2>${esc(diag.headline)}</h2><p>${esc(diag.summary)}</p><p class="hint">${esc(old ? t("Checked {t_ago}. Check again to see how it is now.", { t_ago: ago(diag.at) }) : t("Checked {t_ago}", { t_ago: ago(diag.at) }))}</p></div>
     <div class="chain" style="grid-template-columns:repeat(${hops.length},1fr)">${chain}</div>
-    ${checks}${dns}
-    <p class="note">Checked ${esc(ago(diag.at))}.</p>`;
+    ${checks}${dns}`;
 }

@@ -72,13 +72,11 @@ fn path(dir: &Path) -> PathBuf {
 
 impl Survey {
     pub fn load(dir: &Path) -> Survey {
-        std::fs::read_to_string(path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        crate::files::read_json_or_default(&path(dir))
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
-        std::fs::create_dir_all(dir)?;
-        std::fs::write(path(dir), serde_json::to_vec_pretty(self)?)?;
-        Ok(())
+        crate::files::write_json(&path(dir), self)
     }
 
     /// Adds a reading, replacing an earlier one for the same room (kept as
@@ -94,10 +92,27 @@ impl Survey {
         }
     }
 
-    pub fn remove(&mut self, room: &str) -> bool {
-        let before = self.spots.len();
-        self.spots.retain(|s| !s.room.eq_ignore_ascii_case(room));
-        self.spots.len() != before
+    /// Removes a room and returns what was measured there.
+    pub fn remove(&mut self, room: &str) -> Option<Spot> {
+        let i = self.spots.iter().position(|s| s.room.eq_ignore_ascii_case(room))?;
+        Some(self.spots.remove(i))
+    }
+
+    /// Puts a removed room back, unless it was measured again meanwhile.
+    pub fn restore(&mut self, spot: Spot) {
+        if !self.spots.iter().any(|s| s.room.eq_ignore_ascii_case(&spot.room)) {
+            self.spots.push(spot);
+        }
+    }
+
+    /// Changes a network's survey on disk under the data-folder lock.
+    pub fn update<R>(ws: &crate::store::Workspace, key: &str, change: impl FnOnce(&mut Survey) -> R) -> Result<R> {
+        let _lock = crate::files::lock(ws.root())?;
+        let dir = ws.dir(key);
+        let mut survey = Survey::load(&dir);
+        let result = change(&mut survey);
+        survey.save(&dir)?;
+        Ok(result)
     }
 }
 
@@ -366,7 +381,7 @@ mod tests {
         let (headline, advice) = advise(&s);
         assert_eq!(headline, "Good Wi-Fi in bedroom");
         assert!(advice.iter().any(|a| a == "bedroom: stronger than before (-82 dBm → -60 dBm)."), "{advice:?}");
-        assert!(s.remove("BEDROOM"));
+        assert!(s.remove("BEDROOM").is_some());
         assert_eq!(advise(&s).0, "No rooms measured yet");
     }
 

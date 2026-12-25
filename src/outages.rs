@@ -129,16 +129,11 @@ fn path(dir: &Path) -> PathBuf {
 
 impl Log {
     pub fn load(dir: &Path) -> Log {
-        std::fs::read_to_string(path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        crate::files::read_json_or_default(&path(dir))
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
-        std::fs::create_dir_all(dir)?;
-        let p = path(dir);
-        let tmp = p.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
-        std::fs::rename(&tmp, &p)?;
-        Ok(())
+        crate::files::write_private(&path(dir), &serde_json::to_vec(self)?)
     }
 
     pub fn open_outage(&self) -> Option<&Outage> {
@@ -231,10 +226,30 @@ fn clip(from: DateTime<Utc>, to: DateTime<Utc>, start: DateTime<Utc>, end: DateT
 }
 
 pub fn summarize(log: &Log, days: i64, now: DateTime<Utc>) -> Summary {
-    let from = now - TimeDelta::days(days);
+    summarize_from(log, now - TimeDelta::days(days), now)
+}
+
+/// [`summarize`] for the time between `from` and `now`.
+pub fn summarize_from(log: &Log, from: DateTime<Utc>, now: DateTime<Utc>) -> Summary {
     let watched_secs: i64 = log.watched.iter().map(|w| clip(w.from, w.to, from, now)).sum();
-    let outages: Vec<Outage> =
-        log.outages.iter().filter(|o| o.ended.is_none_or(|e| e >= from) && o.started <= now).cloned().collect();
+    let last_check = log.watched.last().map(|w| w.to);
+    let outages: Vec<Outage> = log
+        .outages
+        .iter()
+        .cloned()
+        .map(|mut o| {
+            // Nobody has checked for a while, so it isn't known to be still
+            // going on: count it up to the last check.
+            if let (None, Some(last)) = (o.ended, last_check)
+                && now - last > MAX_GAP
+            {
+                o.ended = Some(last.max(o.started));
+                o.cut_short = true;
+            }
+            o
+        })
+        .filter(|o| o.ended.is_none_or(|e| e >= from) && o.started <= now)
+        .collect();
     let mut by_cause: BTreeMap<Cause, (usize, i64)> = BTreeMap::new();
     let mut down_secs = 0;
     for o in &outages {
@@ -437,6 +452,14 @@ pub async fn monitor(
     let mut router_answers: Option<bool> = None;
     loop {
         if !enabled() {
+            if let Some(k) = &key
+                && log.open_outage().is_some()
+            {
+                log.offline();
+                if let Err(e) = log.save(&ws.dir(k)) {
+                    eprintln!("outage log: couldn't save: {e:#}");
+                }
+            }
             live(Live::default());
             tokio::time::sleep(Duration::from_secs(5)).await;
             continue;
@@ -634,5 +657,21 @@ mod tests {
         log.checked(t(0) + TimeDelta::days(100));
         assert_eq!(log.watched.len(), 1);
         assert!(log.outages.is_empty());
+    }
+
+    #[test]
+    fn an_outage_isnt_counted_past_the_last_check() {
+        let mut log = Log::default();
+        for m in 0..=10 {
+            log.checked(t(m));
+        }
+        log.down(t(8), Cause::Provider);
+        assert_eq!(summarize(&log, 7, t(11)).outages[0].ended, None, "still being checked");
+        // NattoWok was closed; an hour later nobody knows how it went on.
+        let s = summarize(&log, 7, t(70));
+        assert_eq!(s.outages[0].ended, Some(t(10)));
+        assert!(s.outages[0].cut_short);
+        assert_eq!(s.down_secs, 120);
+        assert_eq!(s.uptime_pct, Some(80.0));
     }
 }

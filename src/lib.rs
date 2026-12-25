@@ -2,11 +2,14 @@
 //! finds. Everything runs locally; nothing leaves your network.
 
 pub mod alerts;
+pub mod backup;
 pub mod coverage;
+pub mod demo;
 pub mod dns;
 pub mod doctor;
 #[cfg(feature = "tls")]
 pub mod fetch;
+pub mod files;
 pub mod flaws;
 pub mod http;
 pub mod identify;
@@ -20,6 +23,7 @@ pub mod notify;
 pub mod onvif;
 pub mod oui;
 pub mod outages;
+pub mod pairing;
 #[cfg(feature = "tls")]
 pub mod plan;
 pub mod probe;
@@ -35,6 +39,7 @@ pub mod settings;
 pub mod speedtest;
 pub mod ssdp;
 pub mod store;
+pub mod untrusted;
 pub mod updates;
 pub mod upnp;
 pub mod web;
