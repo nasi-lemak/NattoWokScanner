@@ -78,18 +78,18 @@ pub fn to_markdown(report: &ScanReport) -> String {
     let n = &report.network;
     let mut out = String::new();
     let _ = writeln!(out, "# Network report\n");
+    if let Some(name) = &report.network_name {
+        let _ = writeln!(out, "**{}**\n", md(name));
+    }
     let _ = writeln!(
         out,
         "Scanned {} on {} by NattoWok Scanner.\n",
         md(&n.scan_range),
         report.finished_at.format("%Y-%m-%d %H:%M UTC")
     );
-    let mut caveats = report.score_gaps.clone();
-    if report.score_with_dismissed < report.health_score {
-        caveats.push(format!("It would be {} if the warnings you accepted counted.", report.score_with_dismissed));
-    }
-    let caveats = if caveats.is_empty() { String::new() } else { format!(" ({})", caveats.join(" ")) };
-    let _ = writeln!(out, "- **Health score:** {}/100{caveats}", report.health_score);
+    let gaps = if report.score_gaps.is_empty() { String::new() } else { format!(" ({})", report.score_gaps.join(" ")) };
+    let _ = writeln!(out, "- **Health score:** {}/100{gaps}", report.health_score);
+    let _ = writeln!(out, "- **Still to do:** {}", report.outstanding.describe());
     let _ =
         writeln!(out, "- **This computer:** {} on {}", n.ip, md(n.interface_label.as_deref().unwrap_or(&n.interface)));
     if let Some(gw) = n.gateway {
@@ -115,6 +115,16 @@ pub fn to_markdown(report: &ScanReport) -> String {
                 md(&f.explanation),
                 md(&f.fix)
             );
+        }
+        out.push('\n');
+    }
+
+    if !report.score_lines.is_empty() {
+        let _ = writeln!(out, "## How the health score adds up\n");
+        let _ = writeln!(out, "It starts at 100. Accepted risks still count.\n");
+        for l in &report.score_lines {
+            let points = if l.points == 0 { "0".to_string() } else { format!("−{}", l.points) };
+            let _ = writeln!(out, "- {points}: {}", md(&l.describe()));
         }
         out.push('\n');
     }
@@ -356,7 +366,9 @@ mod tests {
             devices: vec![d, private],
             findings: vec![],
             health_score: 100,
-            score_with_dismissed: 100,
+            score_lines: Vec::new(),
+            outstanding: Default::default(),
+            network_name: None,
             score_gaps: Vec::new(),
             notes: vec![],
             exposure: None,

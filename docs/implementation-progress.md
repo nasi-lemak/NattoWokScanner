@@ -4,6 +4,20 @@ A dated log of what changed, how it was checked, and what's left. Newest
 first. Item numbers refer to [improvement-backlog.md](improvement-backlog.md);
 finding numbers to [audit.md](audit.md).
 
+## Health score rules and network names
+
+**Backlog:** B-044 · **Findings:** COR-12, V-23
+
+Changed:
+- `security::rate` works out the score once, itemised (`score_lines`), and separately what's left to do (`outstanding`). The page no longer has arithmetic of its own. Rules: [scoring.md](scoring.md).
+- Connected devices marked as not recognised take off 8 each, 24 at most. Unreviewed ones take off nothing; offline ones are listed with 0.
+- Accepted warnings keep counting. `score_with_dismissed` is gone.
+- One problem is subtracted once. Two severities that depended on other warnings or on the review answer don't any more: gadgets sharing the network is always low, and an unknown service opened to the internet is low for every known device.
+- A scan and the stored view now say the same about offline devices with warnings; before, only the page did.
+- A network keeps the Wi-Fi name it was last scanned over, and can be given a name (Settings, `nattowok networks --name`). The name isn't carried over when the router is replaced, because something impersonating the router would get it too. It's never in the anonymised export.
+
+Checked: a unit test for each rule; `web/tests/score.js` in a browser; on a simulated network, `scan`, `scan --json`, the dashboard, the JSON export and the Markdown report gave the same score, lines and to-dos; data written by the version before opened in this one, and the other way round.
+
 ## UX review of every screen, and a second review of the result
 
 **Backlog:** B-039, B-034 · **Findings:** [ux-review.md](ux-review.md) R-01 to R-38, V-01 to V-25
@@ -11,7 +25,7 @@ finding numbers to [audit.md](audit.md).
 Changed:
 - `Device::review` (yours, unrecognised, to review, later) is worked out once on the server. Counts, filters, badges, the review queue, exports and the command line all read it. An answer replaces the previous one and can be taken back.
 - Review: back, skip, change an answer, a summary at the end. Several at once starts with nothing ticked.
-- Security: accepted, active and fixed are told apart; the score lists each subtraction, what was accepted and what wasn't checked. **The arithmetic is unchanged.**
+- Security: accepted, active and fixed are told apart; the score lists each subtraction, what was accepted and what wasn't checked. The arithmetic was unchanged at that point.
 - Devices: filters with counts instead of four cards; Live view separate from filters; Back closes the details; scroll position kept per tab; Internet sections have addresses.
 - First run: no network, nothing answered, failed, stopped and finished scans each say what happened and what to do.
 - `scan.rs`: the router is only listed when it was heard from.

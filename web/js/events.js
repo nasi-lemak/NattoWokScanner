@@ -400,10 +400,33 @@ async function renderNetworks() {
   let nets;
   try { nets = await api("/api/networks"); } catch (e) { setHTML(el, `<p class="hint">${esc(e.message)}</p>`); return; }
   setHTML(el, nets.length
-    ? `<ul class="net-list">${nets.map((n) => `<li data-key="${esc(n.key)}"><span class="net-name"><strong translate="no">${esc((n.current && state.data?.report?.wifi?.ssid) || n.scan_range || n.key)}</strong>${n.current ? ` <span class="badge">${esc(t("This network"))}</span>` : ""}</span>
-        <span class="hint">${n.current && state.data?.report?.wifi?.ssid ? `<span translate="no">${esc(n.scan_range)}</span> · ` : ""}${esc(t("{n} devices", { n: n.devices }))} · ${n.last_scan ? esc(t("scanned {t_ago}", { t_ago: ago(n.last_scan) })) : esc(t("Not scanned yet"))}</span></li>`).join("")}</ul>`
+    ? `<ul class="net-list">${nets.map((n) => `<li data-key="${esc(n.key)}"><span class="net-name"><strong translate="no">${esc(n.name || n.scan_range || n.key)}</strong>${n.current ? ` <span class="badge">${esc(t("This network"))}</span>` : ""}</span>
+        <span class="hint">${n.name ? `<span translate="no">${esc(n.scan_range)}</span> · ` : ""}${esc(t("{n} devices", { n: n.devices }))} · ${n.last_scan ? esc(t("scanned {t_ago}", { t_ago: ago(n.last_scan) })) : esc(t("Not scanned yet"))}</span>
+        <details class="fold changes" data-key="rename-${esc(n.key)}"><summary>${n.name ? "Rename" : "Give it a name"}</summary>
+          <form data-rename="${esc(n.key)}"><input name="name" maxlength="60" autocomplete="off" aria-label="${esc(t("Name for {name}", { name: n.name || n.scan_range || n.key }))}" value="${esc(n.name || "")}">
+          <button class="btn small">Save</button>${n.named ? `<button type="button" class="linklike" data-unname="${esc(n.key)}">Remove my name for it</button>` : ""}</form></details></li>`).join("")}</ul>`
     : `<p class="hint">No networks scanned yet.</p>`);
 }
+async function renameNetwork(key, name) {
+  try {
+    await api(`/api/networks/${encodeURIComponent(key)}`, { method: "PATCH", body: JSON.stringify({ name }) });
+    const open = $(`#set-networks [data-key="rename-${key}"]`);
+    if (open) open.open = false;
+    await refresh();
+    await renderNetworks();
+    toast(name.trim() ? "Name saved" : "Name removed");
+  } catch (e) {
+    toastError(`Couldn't save: ${e.message}`);
+  }
+}
+$("#set-networks").addEventListener("submit", (e) => {
+  e.preventDefault();
+  renameNetwork(e.target.dataset.rename, e.target.elements.name.value);
+});
+$("#set-networks").addEventListener("click", (e) => {
+  const key = e.target.closest("[data-unname]")?.dataset.unname;
+  if (key) renameNetwork(key, "");
+});
 async function saveSettings(patch) {
   try {
     await api("/api/settings", { method: "PATCH", body: JSON.stringify(patch) });

@@ -13,7 +13,7 @@ NattoWok is a network scanner in the spirit of Fing. It's built around a differe
 |---|---|
 | "Unknown device" with no explanation | Every guess comes with its **reasons** ("Reports Apple model iPhone15,2", "Port 9100 is open (printing)") and a **confidence score**, so you can judge it yourself. |
 | Phones showing as "unknown vendor" and looking scary | Recognises **private (randomized) Wi-Fi addresses** and explains that this is a normal privacy feature of phones and laptops. |
-| Security warnings full of jargon | Each finding says **what it means and what to do**, in plain language. If something is intentional, **accept the risk**: it's listed as accepted, never as fixed, and the score shows what it would be with it. The score lists every point it took off, and says when something wasn't checked. |
+| Security warnings full of jargon | Each finding says **what it means and what to do**, in plain language. If something is intentional, **accept the risk**: it leaves your to-do list, but it's never called fixed and still counts in the health score. The score lists every point it took off ([how it works](docs/scoring.md)), and says when something wasn't checked. |
 | "The internet is slow" with no idea why | The **Internet doctor** tests each hop (this computer → Wi-Fi → router → internet provider → DNS), tells you **which one is the problem**, and benchmarks DNS servers to suggest a faster one. On Wi-Fi it reads signal strength and counts neighbouring networks on your channel, so it can say *"weak signal, move closer"* or *"crowded channel, switch to 11"* instead of just "Wi-Fi is bad". It also spots Wi-Fi sign-in pages, and scans flag Wi-Fi with no password or outdated (WEP/WPA1) security. |
 | Having to remember what changed | A **timeline** of devices joining, leaving, changing address, or opening new ports. Say which devices are yours, and anything new stands out. |
 | "Which box is this mystery device?" | Turn on **Live view** and unplug things one at a time. The moment a device stops answering, its row turns red and NattoWok asks *"Is that what you unplugged? Name it."* The name sticks when you plug it back in. |
@@ -124,6 +124,7 @@ nattowok paired                     # paired phones (--remove ID, --all)
 nattowok pair                       # one more pairing code, e.g. for a dashboard on a computer without a screen
 nattowok forget --unseen-for 90     # clear out devices you never named that have been gone for 90 days
 nattowok networks                   # the networks NattoWok remembers
+nattowok networks --name Home       # name the one you're on
 nattowok info                       # this computer's network settings
 nattowok update-vendors             # fetch the latest manufacturer list from the IEEE
 nattowok update-flaws               # fetch CISA's latest list of actively exploited flaws

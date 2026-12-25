@@ -66,6 +66,17 @@ function overviewNetwork(report, d) {
   };
 }
 
+// What's behind the score, in a few words.
+function overviewScore(report, warnings, unknown) {
+  const parts = [
+    warnings === 1 ? t("1 warning") : warnings ? t("{n} warnings", { n: warnings }) : "",
+    unknown === 1 ? t("1 device you don't recognise") : unknown ? t("{n} devices you don't recognise", { n: unknown }) : "",
+  ].filter(Boolean);
+  if ((report.score_gaps || []).length) return t(report.score_gaps[0]);
+  if (parts.length) return parts.join(" · ");
+  return acceptedPoints(report) ? t("Only risks you accepted") : t("No warnings");
+}
+
 // Internet: the outage log is the freshest source, then the doctor.
 function overviewInternet(d) {
   const o = d.outages;
@@ -248,7 +259,7 @@ function renderOverview(d) {
       ${tile("net", "Network", net, 'data-goto-tab="devices"')}
       ${tile("internet", "Internet", internet, `data-goto-internet="${d.outages?.enabled ? "outages" : "diagnose"}"`)}
       ${tile("connected", staleReport(report) ? "Connected at the last scan" : "Devices connected", { ...conn, tone: "" }, 'data-goto-filter="online"')}
-      ${tile("score", "Health score", { tone: report ? scoreTone(report) : "", value: report ? `${report.health_score}/100` : "–", sub: report ? (report.score_gaps || []).length ? t(report.score_gaps[0]) : (report.score_with_dismissed ?? 100) < report.health_score ? t("Not counting what you accepted") : findings.length === 1 ? t("1 warning") : findings.length ? t("{n} warnings", { n: findings.length }) : t("No warnings") : "" }, 'data-goto-tab="security"')}
+      ${tile("score", "Health score", { tone: report ? scoreTone(report) : "", value: report ? `${report.health_score}/100` : "–", sub: report ? overviewScore(report, findings.length, unknown) : "" }, 'data-goto-tab="security"')}
     </div>` : foundList(d)}
     ${renderGuide(d, next)}
     <div class="ov-cols">

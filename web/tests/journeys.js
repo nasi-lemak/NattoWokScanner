@@ -199,11 +199,12 @@ const ok = (n, v, x = "") => {
   await p.locator(".finding.high [data-ignore]").first().click();
   await w(p, 400);
   ok(
-    "7 accept says not fixed, and the new score",
-    /not fixed.*→/.test(await txt(p, "#toast-text")),
+    "7 accept says not fixed, and still counted",
+    /not fixed.*still counts/.test(await txt(p, "#toast-text")),
     await txt(p, "#toast-text"),
   );
-  ok("7 what it would be is said", (await txt(p, ".score-caveats")).includes(String(s0)));
+  ok("7 accepting doesn't change the score", (await p.evaluate(() => state.data.report.health_score)) === s0);
+  ok("7 accepted points are said", /points are off for risks you accepted/.test(await txt(p, ".score-caveats")));
   ok(
     "7 listed as accepted, not under fixed",
     (await txt(p, "[data-key=accepted]")).includes("Telnet") && !(await p.locator("[data-key=fixed]").count()),

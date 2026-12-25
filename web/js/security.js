@@ -92,18 +92,14 @@ function findingCard(f, devices, owner = null) {
   </div>`;
 }
 
-// Accepting isn't fixing: say what it did to the score, and offer it back.
+// Accepting takes a warning off the list, not off the network: say so, and
+// offer it back.
 async function setAccepted(id, accept) {
-  const before = state.data.report.health_score;
   const counted = findingById(id)?.severity !== "info";
   await api(`/api/findings/${encodeURIComponent(id)}/ignore`, { method: accept ? "POST" : "DELETE" });
   await refresh();
-  const after = state.data.report.health_score;
-  const scores = { a: before, b: after };
-  const message = accept
-    ? !counted ? t("Hidden. It's listed under “Accepted”.")
-      : before === after ? t("Accepted, not fixed. It's still there.") : t("Accepted, not fixed. The score no longer counts it: {a} → {b}.", scores)
-    : before === after ? t("Active again") : t("Active again. The score counts it: {a} → {b}.", scores);
+  const message = !accept ? t("Back on your list")
+    : counted ? t("Accepted, not fixed. It's off your list, and the score still counts it.") : t("Hidden. It's listed under “Accepted”.");
   toast(message, { label: t("Undo"), run: () => setAccepted(id, !accept).catch((e) => toastError(e.message)) });
 }
 
@@ -138,38 +134,38 @@ function exposurePanel(report) {
     <table class="dns-table"><thead><tr><th>Device</th><th>Port</th><th>Opened by</th><th>Open</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-// What the score doesn't tell: things that weren't checked, and warnings
-// that were accepted rather than fixed.
-function scoreCaveats(report) {
-  const out = [...(report.score_gaps || [])].map((g) => t(g));
-  if ((report.score_with_dismissed ?? 100) < report.health_score) {
-    out.push(t("It would be {n} if the warnings you accepted counted.", { n: report.score_with_dismissed }));
-  }
-  return out;
+// Points that come from risks the person accepted.
+function acceptedPoints(report) {
+  return (report.score_lines || []).filter((l) => l.accepted).reduce((n, l) => n + l.points, 0);
 }
 
-// Green only when what the score is about was really checked, and isn't
-// mostly the result of accepting things.
+// Green only when what the score is about was really checked.
 function scoreTone(report) {
   const tone = report.health_score >= 85 ? "good" : report.health_score >= 60 ? "warn" : "bad";
-  return tone === "good" && ((report.score_gaps || []).length || (report.score_with_dismissed ?? 100) < 85) ? "" : tone;
+  return tone === "good" && (report.score_gaps || []).length ? "" : tone;
 }
 
-// Points each warning takes off; the same as Severity::penalty in
-// src/model.rs (a test compares them).
-const PENALTY = { high: 20, medium: 8, low: 3, info: 0 };
+const UNCOUNTED = {
+  same_problem: "same problem as another warning, counted once",
+  device_limit: "unrecognised devices take off 24 at most",
+  offline: "offline, so not counted",
+};
 
-function scoreExplained(report, active, accepted) {
-  const counted = active.filter((f) => PENALTY[f.severity]);
-  const off = accepted.filter((f) => PENALTY[f.severity]);
+// The server does the arithmetic; this only shows it.
+function scoreExplained(report) {
   const row = (label, points, note = "") => `<li><span>${label}${note ? ` <span class="hint">${esc(note)}</span>` : ""}</span><span class="mono">${points}</span></li>`;
+  const lines = (report.score_lines || []).map((l) => {
+    const d = l.kind === "unrecognised_device" && report.devices.find((x) => x.id === l.device_id);
+    const label = l.kind === "unrecognised_device" ? t("You don't recognise {name}", { name: d ? name(d) : l.title }) : l.title;
+    return row(esc(label), l.points ? `−${l.points}` : "0", l.uncounted ? t(UNCOUNTED[l.uncounted]) : l.accepted ? t("accepted, still counts") : "");
+  });
   const recent = (state.data.events || []).filter((e) => ["new_finding", "finding_fixed"].includes(e.kind)).slice(0, 4);
   return `<details class="fold score-how" data-key="score-how"><summary>How the score works</summary>
-    <p>It starts at 100. Each active warning takes points off: 20 for a high risk, 8 for a medium one, 3 for a low one.</p>
+    <p>It starts at 100. Each warning takes points off: 20 for a high risk, 8 for a medium one, 3 for a low one. Accepted risks still count, because they're still there.</p>
+    <p>Each connected device you don't recognise takes off 8, up to 24 together. Devices you haven't reviewed don't.</p>
     <ul class="sum">
       ${row(esc(t("Start")), "100")}
-      ${counted.map((f) => row(esc(f.title), `−${PENALTY[f.severity]}`)).join("")}
-      ${off.map((f) => row(esc(f.title), "0", t("accepted by you"))).join("")}
+      ${lines.join("")}
       ${row(`<strong>${esc(t("Health score"))}</strong>`, `<strong>${report.health_score}</strong>`)}
     </ul>
     <p>100 means none of NattoWok's checks found a problem. It doesn't mean nothing can go wrong: no scanner sees everything.</p>
@@ -191,7 +187,12 @@ function renderSecurity(report) {
   const score = report.health_score;
   const tone = scoreTone(report);
   const color = tone ? `var(--${tone})` : "var(--muted)";
-  const caveats = scoreCaveats(report);
+  const unknown = report.outstanding?.unrecognised || 0;
+  const lasting = acceptedPoints(report);
+  const caveats = [
+    ...(report.score_gaps || []).map((g) => t(g)),
+    ...(lasting ? [t("{n} points are off for risks you accepted.", { n: lasting })] : []),
+  ];
   const first = active.filter((f) => f.severity === "high" || f.severity === "medium");
   const low = active.filter((f) => f.severity === "low");
   const later = active.filter((f) => f.severity === "info");
@@ -200,8 +201,9 @@ function renderSecurity(report) {
   const headline = first.length && low.length
     ? t("{n} warnings, {m} to fix first", { n: first.length + low.length, m: first.length })
     : first.length ? `${first.length} thing${first.length > 1 ? "s" : ""} to fix first`
+    : unknown ? (unknown === 1 ? t("1 device you don't recognise") : t("{n} devices you don't recognise", { n: unknown }))
     : low.length ? "Nothing urgent, a few things worth knowing"
-    : accepted.some((f) => f.severity !== "info") ? "Nothing left except what you accepted"
+    : accepted.some((f) => f.severity !== "info") ? "Nothing left to do"
     : (report.score_gaps || []).length ? "No problems found, but not everything was checked" : "No problems found in the checks NattoWok runs";
   // Port-forwarding details only belong at the top when something is forwarded.
   const exposure = report.exposure?.mappings?.some((m) => m.enabled);
@@ -211,8 +213,9 @@ function renderSecurity(report) {
       <div class="ring" style="--p:${score};--c:${color}" role="img" aria-label="Health score ${score} out of 100"><span aria-hidden="true">${score}<small>/100</small></span></div>
       <div class="score-text">
         <h3>${headline}</h3>
+        ${unknown ? `<p><button type="button" class="linklike" data-goto-filter="unknown">${first.length ? esc(unknown === 1 ? t("1 device you don't recognise") : t("{n} devices you don't recognise", { n: unknown })) : esc(t("What to do"))}</button></p>` : ""}
         ${caveats.length ? `<ul class="score-caveats">${caveats.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
-        ${scoreExplained(report, active, accepted)}
+        ${scoreExplained(report)}
       </div>
     </div>
     ${first.length ? `<h3 class="sec-head">Fix these first</h3>${first.map((f) => findingCard(f, report.devices)).join("")}` : ""}
@@ -224,7 +227,7 @@ function renderSecurity(report) {
       ${later.map((f) => findingCard(f, report.devices)).join("")}
     </details>` : ""}
     ${accepted.length ? `<details class="sec-more" data-key="accepted"><summary><h3 class="sec-head">Accepted, still there <span class="count">${accepted.length}</span></h3></summary>
-      <p class="hint">You decided to live with these. They haven't been fixed, and the score doesn't count them.</p>
+      <p class="hint">You decided to live with these. They haven't been fixed, so they still count in the score.</p>
       ${accepted.map((f) => findingCard(f, report.devices)).join("")}</details>` : ""}
     ${fixed.length ? `<details class="sec-more" data-key="fixed"><summary><h3 class="sec-head">Fixed in the last 30 days <span class="count">${fixed.length}</span></h3></summary>
       <p class="hint">NattoWok looked again and the problem was gone.</p>

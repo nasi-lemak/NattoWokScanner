@@ -101,7 +101,7 @@ that needs a benchmark harness on the demo seam (B-002).
 - Presence relies on ARP and answers. Stale ARP entries are confirmed first
   on Linux only (COR-08).
 - Flaw matching has no version evidence (COR-13). The health score says what
-  wasn't checked, but still counts from 100 (COR-12).
+  wasn't checked, but still counts from 100 (COR-12; [scoring.md](scoring.md)).
 - The server builds the whole state for each full poll, even when the
   answer is "nothing changed", and data has no retention limit (COR-20).
 - JSON files, not SQLite; fine at household scale, documented in

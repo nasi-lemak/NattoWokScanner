@@ -111,6 +111,7 @@ function renderReview() {
       <button class="btn" id="rv-find">Help me find it</button>
     </div>
     <p class="hint">Marking it as yours stops NattoWok pointing it out. It doesn't mean it's safe: security checks carry on.</p>
+    <p class="hint">One you don't recognise takes up to 8 points off the health score while it's connected.</p>
     <div class="review-nav">
       <button class="btn ghost" id="rv-back" ${review.i ? "" : "disabled"}>‹ Back</button>
       <button class="btn ghost" id="rv-skip">${said && said !== "later" ? "Next ›" : "Decide later ›"}</button>

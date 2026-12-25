@@ -1144,8 +1144,20 @@ async fn run(cli: Cli) -> Result<()> {
             println!("\n  {}", paint.dim(&format!("As of the last scan, {}.", local(view.finished_at))));
             Ok(())
         }
-        Command::Networks => {
+        Command::Networks { name, key: which } => {
             let (key, _) = current()?;
+            if let Some(name) = name {
+                let which = which.unwrap_or_else(|| key.clone());
+                let inv = workspace.rename_network(&which, &name)?.with_context(|| {
+                    format!("no network called {which}; `nattowok networks` lists them (scan first if it's empty)")
+                })?;
+                match (&inv.name, inv.network_name()) {
+                    (Some(n), _) => println!("This network is now called {n}."),
+                    (None, Some(n)) => println!("Back to its Wi-Fi name, {n}."),
+                    (None, None) => println!("Name removed."),
+                }
+                return Ok(());
+            }
             let networks = workspace.networks(&key);
             if networks.is_empty() {
                 println!("No networks scanned yet. Run `nattowok scan`.");
@@ -1157,7 +1169,8 @@ async fn run(cli: Cli) -> Result<()> {
                     .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_default();
                 println!(
-                    "  {:<20} {:<18} router {:<15} {:>3} devices  last scan {when} {marker}",
+                    "  {:<20} {:<20} {:<18} router {:<15} {:>3} devices  last scan {when} {marker}",
+                    n.name.as_deref().unwrap_or("(no name)"),
                     n.key,
                     n.scan_range,
                     n.gateway.map(|g| g.to_string()).unwrap_or_default(),

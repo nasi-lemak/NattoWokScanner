@@ -167,9 +167,9 @@ function renderHeader(d) {
   if (net) {
     const via = net.interface_label || net.interface;
     const next = d.next_scan_at ? ` · next scan ${until(d.next_scan_at)}` : "";
-    const ssid = d.report.wifi?.ssid;
+    const known = d.report.network_name;
     const label = $("#net-label");
-    const where = ssid ? `<span translate="no">${esc(ssid)}</span>` : `<span>${net.wireless ? "Wi-Fi network" : "Wired network"}</span>`;
+    const where = known ? `<span translate="no">${esc(known)}</span>` : `<span>${net.wireless ? "Wi-Fi network" : "Wired network"}</span>`;
     setHTML(label, `${where} · <span>scanned ${esc(ago(d.report.finished_at))}</span>${next ? ` · <span>${esc(next.replace(/^ · /, ""))}</span>` : ""}`);
     const title = `${net.scan_range} via ${via}, this computer is ${net.ip}`;
     if (label.title !== shown(title, label)) label.title = title;

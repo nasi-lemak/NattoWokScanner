@@ -48,7 +48,7 @@ Everything lives in one data folder (the OS data folder, `$NATTOWOK_DATA` or
 | `settings.json` | settings, alert destinations (with tokens), phone access |
 | `pairing.json` | hashes of pending pairing codes and paired-device sessions |
 | `last-network.json` | the last network seen |
-| `networks/<key>/inventory.json` | devices, events, presence, accepted findings, last scan |
+| `networks/<key>/inventory.json` | the network's name, devices, events, presence, accepted findings, last scan |
 | `networks/<key>/outages.json`, `coverage.json` | outage log and coverage readings per network |
 | `speedtests.json`, `room-checks.json`, `update-check.json` | speed history, recent room checks (one per network, kept 3 days by default), update check |
 | `dashboard.json` | the port the dashboard last opened on, when it isn't 7878 |

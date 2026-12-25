@@ -772,7 +772,7 @@ button.where:hover { text-decoration: underline; }
 
 /* Fingers need more room than a mouse pointer. */
 @media (pointer: coarse) {
-  .btn, .btn.small, .chip, .person, .toolbar select, .toolbar input, .kind-line select, .settings-grid select, .panel select, .check select, summary, .rv-edit input, .rv-edit select { min-height: 44px; }
+  .btn, .btn.small, .chip, .person, .toolbar select, .toolbar input, .kind-line select, .settings-grid select, .panel select, .check select, .net-list input, summary, .rv-edit input, .rv-edit select { min-height: 44px; }
   .btn.small, .chip { padding-left: 14px; padding-right: 14px; font-size: 14px; }
   a.btn { display: inline-flex; align-items: center; }
   .icon-only { width: 44px; min-height: 44px; }
@@ -827,3 +827,6 @@ button.where:hover { text-decoration: underline; }
 .linklike.plain:hover, .linklike.plain:focus-visible { text-decoration: underline; }
 button.person { font-family: inherit; }
 .merged-note { margin: 0 0 12px; }
+.score-hero:has(.score-how[open]) { align-items: flex-start; }
+.net-list form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.net-list form input { flex: 1 1 140px; min-width: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }

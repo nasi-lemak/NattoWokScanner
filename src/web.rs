@@ -801,6 +801,27 @@ async fn networks(State(state): State<Shared>) -> ApiResult<Json<Vec<crate::stor
     Ok(Json(list))
 }
 
+#[derive(Deserialize)]
+struct NetworkUpdate {
+    name: String,
+}
+
+async fn rename_network(
+    State(state): State<Shared>,
+    Path(key): Path<String>,
+    Json(update): Json<NetworkUpdate>,
+) -> ApiResult<StatusCode> {
+    let mut cur = current(&state);
+    let inv = state
+        .workspace
+        .rename_network(&key, &update.name)?
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "NattoWok doesn't remember that network".into()))?;
+    if cur.key == key {
+        *cur = Current::new(&state.workspace, key, inv);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn stop_job(State(state): State<Shared>, Path(name): Path<String>) -> ApiResult<StatusCode> {
     let job = match name.as_str() {
         "scan" => &state.scan,
@@ -831,6 +852,7 @@ pub fn router(state: Shared, access: Access) -> Router {
         .route("/api/state", get(state_json))
         .route("/api/jobs", get(jobs_json))
         .route("/api/networks", get(networks))
+        .route("/api/networks/{key}", patch(rename_network))
         .route("/api/undo/{id}", post(undo))
         .route("/api/data", axum::routing::delete(delete_data))
         .route("/api/scan", post(start_scan))
@@ -1307,6 +1329,10 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(send(post("/api/scan")).await.status(), StatusCode::FORBIDDEN);
+        let mut rename = post("/api/networks/router-000000000001");
+        *rename.method_mut() = axum::http::Method::PATCH;
+        *rename.body_mut() = Body::from(r#"{"name":"x"}"#);
+        assert_eq!(send(rename).await.status(), StatusCode::FORBIDDEN);
 
         // An admin phone may scan but not manage pairing, alerts or the service.
         let code = Pairing::update(&root, |p| p.new_code(Role::Admin, Utc::now())).unwrap();
